@@ -1,7 +1,7 @@
 {
- "versionCode": 235,
+ "versionCode": 237,
  "versionName": "1.0",
  "force": true,
  "url": "https://github.com/muchlis7771-svg/Aplikasi-Kasir-POS-Gratis-.apk/raw/main/jpos/apk-dist/JDATA-Report-latest.apk",
- "notes": "Hitung Order Sales: tombol Salin teks (order lengkap & rekap per SKU)."
+ "notes": "Hitung Order: satuan krtn/ctn/lusin/pecahan, belajar gaya tulisan & singkatan tiap sales, isi per dus dari baris."
 }
