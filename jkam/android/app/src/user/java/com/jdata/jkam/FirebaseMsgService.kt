@@ -25,15 +25,11 @@ class FirebaseMsgService : FirebaseMessagingService() {
         Thread { Api.ackCommand(p, createdAt) }.start()
         when (action) {
             "start" -> if (!RecorderService.running) {
-                if (RecorderService.alive && p.standbyMode) {
-                    // Mode Siaga: layanan sudah hidup dari depan -> mulai langsung TANPA user mengetuk.
-                    // Notifikasi "JKam sedang merekam" + titik hijau tetap tampil (tidak disembunyikan).
-                    RecorderService.start(this)
-                } else {
-                    // Siaga mati / layanan belum hidup: tidak boleh mulai mikrofon dari latar belakang
-                    // (Android 12+). Tampilkan permintaan, user menekan "Ya, mulai".
-                    CommandNotif.showStartRequest(this)
-                }
+                // Mulai langsung TANPA user mengetuk. Kalau layanan sudah siaga, langsung merekam;
+                // kalau mati, coba hidupkan + rekam sekaligus. Hanya bila sistem menolak start dari
+                // latar belakang (mis. Android 14 saat siaga mati) baru tampil permintaan ketuk.
+                // Notifikasi "JKam sedang merekam" + titik hijau tetap tampil (tidak disembunyikan).
+                RecorderService.startOrPrompt(this)
             }
             "stop" -> if (RecorderService.running) {
                 CommandNotif.show(this, "JKam dihentikan Owner", "Owner meminta rekaman dihentikan.")

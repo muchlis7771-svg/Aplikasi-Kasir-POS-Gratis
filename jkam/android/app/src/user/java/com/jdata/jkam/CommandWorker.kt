@@ -31,7 +31,7 @@ class CommandWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
         if (RecorderService.running) return Result.success()
         val cmd = Api.command(p) ?: return Result.success()
         when (cmd.first) {
-            "start" -> { Api.ackCommand(p, cmd.second); CommandNotif.showStartRequest(applicationContext) }
+            "start" -> { Api.ackCommand(p, cmd.second); RecorderService.startOrPrompt(applicationContext) }
             "stop" -> Api.ackCommand(p, cmd.second)   // tidak sedang merekam, anggap selesai
             "release" -> { Api.ackCommand(p, cmd.second); CommandOps.release(applicationContext) }
         }
