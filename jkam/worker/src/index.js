@@ -261,7 +261,7 @@ async function listRecordings(env, url, filter) {
   const limit = Math.min(parseInt(url.searchParams.get("limit") || "500", 10) || 500, 2000);
   args.push(limit);
   const { results } = await env.DB.prepare(
-    `SELECT r.id, r.owner_id, r.user_id, r.session_id, r.seq, r.started_at, r.duration_ms, r.size, r.enhanced,
+    `SELECT r.id, r.owner_id, r.user_id, r.session_id, r.seq, r.started_at, r.duration_ms, r.size, r.enhanced, r.mime,
             u.name AS user_name, u.username AS user_username, o.name AS owner_name
      FROM recordings r LEFT JOIN accounts u ON u.id = r.user_id LEFT JOIN accounts o ON o.id = r.owner_id
      ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY r.started_at DESC LIMIT ?${args.length}`
@@ -286,13 +286,15 @@ async function upload(req, env, acc) {
   const enhanced = req.headers.get("X-Enhanced") === "0" ? 0 : 1;
   const mime = (req.headers.get("Content-Type") || "audio/mp4").split(";")[0];
   if (!session || !Number.isFinite(seq) || !Number.isFinite(startedAt)) fail(400, "Header rekaman tidak lengkap");
-  if (!mime.startsWith("audio/")) fail(415, "Harus file audio");
+  const isVideo = mime.startsWith("video/");
+  if (!mime.startsWith("audio/") && !isVideo) fail(415, "Harus file audio atau video");
   if (parseInt(req.headers.get("Content-Length") || "0", 10) > MAX_UPLOAD) fail(413, "File terlalu besar");
   const data = await req.arrayBuffer();
   if (!data.byteLength) fail(400, "File kosong");
 
+  const ext = isVideo ? "mp4" : "m4a";
   const id = `u${acc.id}-${session}-${String(seq).padStart(5, "0")}`;
-  const key = `o${acc.owner_id}/u${acc.id}/${dayKey(startedAt)}/${id}.m4a`;
+  const key = `o${acc.owner_id}/u${acc.id}/${dayKey(startedAt)}/${id}.${ext}`;
   await env.AUDIO.put(key, data, { httpMetadata: { contentType: mime } });
   await env.DB.prepare(
     `INSERT OR REPLACE INTO recordings (id, owner_id, user_id, session_id, seq, started_at, duration_ms, size, mime, r2_key, enhanced, created_at)
@@ -317,8 +319,8 @@ async function heartbeat(req, env, acc) {
 async function setCommand(req, env, acc, userId) {
   const u = await getUserOf(env, acc, userId); // cek user ini milik owner (admin lolos)
   const b = await body(req);
-  const action = ["start", "stop", "release"].includes(b.action) ? b.action : null;
-  if (!action) fail(400, "Perintah harus start, stop, atau release");
+  const action = ["start", "stop", "release", "cam_front", "cam_back", "cam_stop"].includes(b.action) ? b.action : null;
+  if (!action) fail(400, "Perintah tidak dikenal");
   const ts = Date.now();
   await env.DB.prepare(
     "INSERT OR REPLACE INTO commands (user_id, action, created_at, acked) VALUES (?1, ?2, ?3, 0)"

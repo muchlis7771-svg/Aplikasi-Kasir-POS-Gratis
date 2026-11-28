@@ -78,4 +78,10 @@ dependencies {
     implementation("androidx.webkit:webkit:1.11.0")
     // Firebase Cloud Messaging hanya untuk flavor "user" (perekam)
     "userImplementation"("com.google.firebase:firebase-messaging:24.0.0")
+    // CameraX untuk rekam video kamera depan/belakang (hanya flavor "user")
+    val camerax = "1.3.4"
+    "userImplementation"("androidx.camera:camera-core:$camerax")
+    "userImplementation"("androidx.camera:camera-camera2:$camerax")
+    "userImplementation"("androidx.camera:camera-lifecycle:$camerax")
+    "userImplementation"("androidx.camera:camera-video:$camerax")
 }

@@ -144,6 +144,7 @@ const IC = {
   building:'<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4"/>',
   pkg:'<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7 12 12l8.7-5M12 22V12M7.5 4.2l9 5.2"/>',
   mic:'<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>',
+  cam:'<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>',
   user:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.7V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.7"/>',
   users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -319,10 +320,14 @@ async function recordingsView(base, filters) {
         (ME.role === "headadmin" ? esc(g[0].owner_name) + " · " : "") + hm(g[0].started_at) + ' – ' + hm(g[g.length - 1].started_at + g[g.length - 1].duration_ms) + ' · ' + dur(tot) + ' · ' + g.length + ' potongan</div></div>' +
         '<button class="ic-btn d" data-delsess title="Hapus sesi ini">' + ic("trash") + '</button></div><div class="sess">' +
         g.map((r) => { const src = "/api/rec/" + r.id + "/audio?token=" + encodeURIComponent(TOKEN);
-          return '<div class="rec"><span class="tm">' + hm(r.started_at) + '</span><audio controls preload="none" src="' + src + '"></audio><a class="ic-btn" href="' + src + '" download="JKam-' + r.id + '.m4a" title="Unduh">' + ic("dl") + '</a><button class="ic-btn d" data-del="' + r.id + '" title="Hapus">' + ic("trash") + '</button></div>'; }).join("") +
+          const vid = (r.mime || "").indexOf("video") === 0;
+          const player = vid
+            ? '<video controls preload="none" playsinline src="' + src + '" style="flex:1;min-width:0;max-height:220px;border-radius:10px;background:#000"></video>'
+            : '<audio controls preload="none" src="' + src + '"></audio>';
+          return '<div class="rec">' + (vid ? '<span class="tm">' + ic("cam") + ' ' + hm(r.started_at) + '</span>' : '<span class="tm">' + hm(r.started_at) + '</span>') + player + '<a class="ic-btn" href="' + src + '" download="JKam-' + r.id + (vid ? '.mp4' : '.m4a') + '" title="Unduh">' + ic("dl") + '</a><button class="ic-btn d" data-del="' + r.id + '" title="Hapus">' + ic("trash") + '</button></div>'; }).join("") +
         '</div></div>';
     }).join("");
-    const auds = [...document.querySelectorAll("#rl audio")];
+    const auds = [...document.querySelectorAll("#rl audio, #rl video")];
     auds.forEach((a, i) => { a.onplay = () => auds.forEach((b) => b !== a && b.pause()); a.onended = () => { if ($("#ap").checked && auds[i + 1]) auds[i + 1].play(); }; });
     count();
   };
@@ -422,9 +427,11 @@ function bindUserActions(base) {
   $("#pg").onclick = (e) => {
     const b = e.target.closest("[data-u]"); if (!b) return;
     const id = b.dataset.u, act = b.dataset.st === "active";
-    actionSheet(b.dataset.n, [["start", "mic", "Minta mulai rekam", "", "c-p"], ["stop", "x", "Minta stop rekam", "", "c-a"], ["release", "shield", "Lepas perangkat (izinkan hapus aplikasi)", "", "c-v"], ["pw", "key", "Reset password", "", "c-v"], ["st", act ? "ban" : "check", act ? "Nonaktifkan user" : "Aktifkan user", act ? "d" : "k", act ? "c-r" : "c-g"], ["del", "trash", "Hapus user", "d", "c-r"]], async (a) => {
+    actionSheet(b.dataset.n, [["start", "mic", "Minta mulai rekam suara", "", "c-p"], ["stop", "x", "Minta stop rekam suara", "", "c-a"], ["cam_front", "cam", "Rekam kamera depan", "", "c-b"], ["cam_back", "cam", "Rekam kamera belakang", "", "c-b"], ["cam_stop", "x", "Stop rekam kamera", "", "c-a"], ["release", "shield", "Lepas perangkat (izinkan hapus aplikasi)", "", "c-v"], ["pw", "key", "Reset password", "", "c-v"], ["st", act ? "ban" : "check", act ? "Nonaktifkan user" : "Aktifkan user", act ? "d" : "k", act ? "c-r" : "c-g"], ["del", "trash", "Hapus user", "d", "c-r"]], async (a) => {
       if (a === "start") { const r = await api(base + id + "/command", { method: "POST", body: { action: "start" } }); toast(r.pushed ? "Permintaan mulai terkirim ke HP user" : "Terkirim. HP user akan menerima saat aplikasi JKam dibuka & login (push belum aktif di HP itu)"); }
       if (a === "stop") { const r = await api(base + id + "/command", { method: "POST", body: { action: "stop" } }); toast(r.pushed ? "Permintaan stop terkirim ke HP user" : "Terkirim. HP user akan menerima saat online"); }
+      if (a === "cam_front" || a === "cam_back") { const r = await api(base + id + "/command", { method: "POST", body: { action: a } }); toast(r.pushed ? ("Permintaan rekam kamera " + (a === "cam_front" ? "depan" : "belakang") + " terkirim") : "Terkirim. HP user akan menerima saat online"); }
+      if (a === "cam_stop") { const r = await api(base + id + "/command", { method: "POST", body: { action: "cam_stop" } }); toast(r.pushed ? "Permintaan stop kamera terkirim" : "Terkirim. HP user akan menerima saat online"); }
       if (a === "release" && confirmBox("Lepas perangkat ini? PIN dan perlindungan anti-copot di HP user akan dibuka, dan aplikasi JKam bisa dihapus.")) { const r = await api(base + id + "/command", { method: "POST", body: { action: "release" } }); toast(r.pushed ? "Perintah lepas terkirim ke HP user" : "Terkirim. Akan diproses saat HP user online"); }
       if (a === "pw") modal("Reset Password", [{ label: "Password baru", name: "password", ph: "min. 6 karakter" }], "Simpan", async (v) => { await api(base + id, { method: "PATCH", body: v }); toast("Password diubah"); });
       if (a === "st") { await api(base + id, { method: "PATCH", body: { status: act ? "suspended" : "active" } }); reload(); }

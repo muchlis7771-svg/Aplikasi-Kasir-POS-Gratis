@@ -168,6 +168,9 @@ class RecorderService : Service() {
                                     CommandNotif.show(this, "JKam dihentikan Owner", "Owner meminta rekaman dihentikan.")
                                     stopRecordLoop(byOwner = true)
                                 }
+                                "cam_front" -> main.post { if (!CameraService.running) CameraService.startOrPrompt(this, "front") }
+                                "cam_back" -> main.post { if (!CameraService.running) CameraService.startOrPrompt(this, "back") }
+                                "cam_stop" -> main.post { if (CameraService.running) CameraService.stop(this) }
                                 "release" -> main.post { CommandOps.release(this) }
                             }
                         }

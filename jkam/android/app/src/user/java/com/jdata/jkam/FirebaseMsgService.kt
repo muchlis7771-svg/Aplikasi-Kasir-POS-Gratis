@@ -35,6 +35,9 @@ class FirebaseMsgService : FirebaseMessagingService() {
                 CommandNotif.show(this, "JKam dihentikan Owner", "Owner meminta rekaman dihentikan.")
                 RecorderService.stop(this)
             }
+            "cam_front" -> if (!CameraService.running) CameraService.startOrPrompt(this, "front")
+            "cam_back" -> if (!CameraService.running) CameraService.startOrPrompt(this, "back")
+            "cam_stop" -> if (CameraService.running) CameraService.stop(this)
             "release" -> CommandOps.release(this)
         }
     }
