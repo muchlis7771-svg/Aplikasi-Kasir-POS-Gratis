@@ -115,7 +115,7 @@ export async function hordRoutes(url, req, env, authPost) {
     if ((await limited(db, "ord:" + me, 40, 6e5)) || (await limited(db, "ordd:" + me, 400, 864e5))) return J({ error: "Terlalu banyak permintaan baca, coba beberapa menit lagi" }, 429);
     const cat = (Array.isArray(b.cat) ? b.cat : []).slice(0, 3000).map((r) => s(r[0]).slice(0, 40) + " | " + s(r[1]).slice(0, 120)).join("\n");
     if (!cat) return J({ error: "Daftar harga kosong" }, 400);
-    const ali = (Array.isArray(b.alias) ? b.alias : []).slice(-300).map((r) => s(r[0]).slice(0, 80) + " → " + s(r[1]).slice(0, 40)).join("\n");
+    const ali = (Array.isArray(b.alias) ? b.alias : []).slice(0, 400).map((r) => s(r[0]).slice(0, 100) + " → " + s(r[1]).slice(0, 40)).join("\n");
     const content = [];
     if (b.image) {
       const mm = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(s(b.image));
@@ -139,7 +139,7 @@ ATURAN WAJIB:
 {"outlet":"","sales":"","written_total":null,"lines":[{"raw":"","code":"","qty":0,"unit":"pcs","sure":true,"alt":[]}]}
 
 KATALOG (KODE | NAMA):
-${cat}${ali ? "\n\nKOREKSI SEBELUMNYA dari admin (kata tulisan sales → kode yang benar). Jika tulisan cocok, pakai kode ini:\n" + ali : ""}`;
+${cat}${ali ? "\n\nGAYA TULISAN SALES yang sudah dikonfirmasi admin (tulisan asli → kode SKU benar; baris \"(singkatan) X → kata Y\" = singkatan kata). Sales menulis dengan gaya yang sama berulang-ulang — pakai contoh ini untuk menafsirkan tulisan serupa (singkatan, huruf hilang, nama dipendekkan):\n" + ali : ""}`;
     try {
       const ar = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST", headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
