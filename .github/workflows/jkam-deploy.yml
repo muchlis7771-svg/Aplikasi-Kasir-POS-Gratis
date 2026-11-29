@@ -43,6 +43,16 @@ jobs:
           else
             echo "::warning::Secret FCM_SERVICE_ACCOUNT belum diisi — perintah tetap jalan via polling (tanpa push instan)"
           fi
+      - name: Simpan merchant key lynk.id (opsional, untuk kode lisensi otomatis)
+        env:
+          LYNK_MERCHANT_KEY: ${{ secrets.LYNK_MERCHANT_KEY }}
+        run: |
+          if [ -n "$LYNK_MERCHANT_KEY" ]; then
+            printf '%s' "$LYNK_MERCHANT_KEY" | npx --yes wrangler@4 secret put LYNK_MERCHANT_KEY
+            echo "Webhook lynk.id aktif — kode lisensi dibuat otomatis saat ada pembayaran"
+          else
+            echo "::warning::Secret LYNK_MERCHANT_KEY belum diisi — kode otomatis lynk.id nonaktif (kode manual tetap bisa)"
+          fi
       - name: Tes server hidup
         run: |
           sleep 6

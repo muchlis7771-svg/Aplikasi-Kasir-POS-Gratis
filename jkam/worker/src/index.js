@@ -531,6 +531,67 @@ async function adminApprove(req, env, acc, id, approve) {
   return json({ ok: true });
 }
 
+// ---------- INTEGRASI OTOMATIS lynk.id (webhook pembayaran) ----------
+// Saat pembeli bayar di lynk.id, lynk mengirim notifikasi (refId, amount, message_id)
+// ke sini. Kita verifikasi tanda tangannya, lalu otomatis buat kode lisensi untuk paket
+// yang harganya cocok. Pembeli mengambil kodenya di halaman /klaim pakai Nomor Order (refId).
+//
+// Tanda tangan lynk.id: SHA-256 hex dari (amount + refId + message_id + MERCHANT_KEY).
+// MERCHANT_KEY disimpan sebagai secret Cloudflare "LYNK_MERCHANT_KEY".
+async function lynkWebhook(req, env) {
+  const key = env.LYNK_MERCHANT_KEY;
+  if (!key) fail(503, "Integrasi lynk.id belum dikonfigurasi (LYNK_MERCHANT_KEY kosong)");
+  const b = await body(req);
+  const refId = String(b.refId || b.ref_id || "");
+  const amountRaw = b.amount != null ? b.amount : (b.grandTotal != null ? b.grandTotal : "");
+  const msgId = String(b.message_id || b.messageId || "");
+  if (!refId || amountRaw === "" || !msgId) fail(400, "Payload tidak lengkap");
+  const sig = (req.headers.get("X-Lynk-Signature") || req.headers.get("x-lynk-signature") || "").toLowerCase();
+  const expect = (await sha256(String(amountRaw) + refId + msgId + key)).toLowerCase();
+  if (!sig || sig !== expect) fail(401, "Tanda tangan tidak sah");
+
+  // Idempoten: order yang sama tidak membuat kode dobel.
+  const tag = "lynk:" + refId;
+  const existing = await env.DB.prepare("SELECT code FROM license_codes WHERE note = ?1 LIMIT 1").bind(tag).first();
+  if (existing) return json({ ok: true, code: existing.code, duplicate: true });
+
+  // Cocokkan nominal bayar -> paket. Utama: harga sama persis. Cadangan: harga tertinggi yang <= nominal
+  // (mis. bila ada biaya admin ditambahkan ke pembeli).
+  const amount = parseInt(String(amountRaw).replace(/[^0-9]/g, ""), 10) || 0;
+  let pkg = await env.DB.prepare("SELECT id,name FROM packages WHERE active=1 AND price = ?1 ORDER BY id LIMIT 1").bind(amount).first();
+  if (!pkg) pkg = await env.DB.prepare("SELECT id,name FROM packages WHERE active=1 AND price <= ?1 ORDER BY price DESC LIMIT 1").bind(amount).first();
+  if (!pkg) {
+    // Nominal tak dikenali: simpan jejak agar Head Admin bisa tindak lanjut manual.
+    await env.DB.prepare("INSERT INTO license_codes (code, package_id, status, created_at, created_by, note) VALUES (?1, (SELECT id FROM packages ORDER BY price LIMIT 1), 'unused', ?2, 0, ?3)")
+      .bind("TANPA-PAKET-" + refId.slice(0, 16), Date.now(), "lynk-nominal-tak-cocok:" + refId + ":Rp" + amount).run();
+    return json({ ok: true, matched: false });
+  }
+
+  // Buat kode unik untuk order ini.
+  let code = "";
+  for (let tries = 0; tries < 8; tries++) {
+    const c = genLicenseCode();
+    try {
+      await env.DB.prepare("INSERT INTO license_codes (code, package_id, status, created_at, created_by, note) VALUES (?1, ?2, 'unused', ?3, 0, ?4)")
+        .bind(c, pkg.id, Date.now(), tag).run();
+      code = c; break;
+    } catch (_) { /* tabrakan kode -> coba lagi */ }
+  }
+  if (!code) fail(500, "Gagal membuat kode");
+  return json({ ok: true, code, package: pkg.name });
+}
+
+// Halaman klaim memanggil ini dengan Nomor Order -> kembalikan kodenya.
+async function lynkClaim(env, url) {
+  const order = String(url.searchParams.get("order") || "").trim().replace(/[^A-Za-z0-9\-_]/g, "");
+  if (!order) fail(400, "Masukkan Nomor Order");
+  const row = await env.DB.prepare(
+    "SELECT c.code, c.status, p.name AS package_name FROM license_codes c JOIN packages p ON p.id = c.package_id WHERE c.note = ?1 LIMIT 1"
+  ).bind("lynk:" + order).first();
+  if (!row) fail(404, "Order belum ditemukan. Jika baru saja bayar, tunggu 1-2 menit lalu coba lagi.");
+  return json({ ok: true, code: row.code, package_name: row.package_name, status: row.status });
+}
+
 // ---------- KODE LISENSI (voucher untuk dijual, mis. di lynk.id) ----------
 // Alfabet tanpa huruf/angka yang mirip (0/O, 1/I) supaya kode gampang disalin pembeli.
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -667,6 +728,8 @@ async function route(req, env, url) {
     const { results } = await env.DB.prepare("SELECT id,name,max_users,storage_gb,duration_days,price,description FROM packages WHERE active=1 ORDER BY price").all();
     return json({ packages: results });
   }
+  if (p === "/api/lynk/webhook" && M === "POST") return lynkWebhook(req, env);
+  if (p === "/api/lynk/claim" && M === "GET") return lynkClaim(env, url);
   if (p === "/api/auth/login" && M === "POST") return login(req, env);
   if (p === "/api/auth/register" && M === "POST") return registerOwner(req, env);
 
@@ -737,9 +800,84 @@ async function route(req, env, url) {
   fail(404, "Tidak ditemukan");
 }
 
+// Halaman klaim kode untuk pembeli lynk.id (dibuka dari teks produk / email lynk.id).
+const CLAIM_HTML = String.raw`<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ambil Kode Lisensi JKam</title>
+<style>
+  *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#F4F2FB;color:#1e1b2e;display:flex;justify-content:center;padding:20px}
+  .card{background:#fff;max-width:460px;width:100%;border-radius:20px;padding:26px 22px;box-shadow:0 10px 40px rgba(60,40,120,.12);margin-top:14px}
+  h1{font-size:21px;margin:0 0 4px}.sub{color:#6b6880;font-size:14px;margin:0 0 18px}
+  label{font-size:13px;font-weight:600;color:#4b4860}
+  input{width:100%;padding:13px 14px;border:1px solid #e3e0ef;border-radius:12px;font-size:16px;margin-top:6px;text-transform:uppercase}
+  button{width:100%;padding:14px;border:none;border-radius:12px;background:#6D28D9;color:#fff;font-size:16px;font-weight:700;margin-top:14px;cursor:pointer}
+  button.sec{background:#efeafc;color:#6D28D9}
+  .code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:22px;font-weight:700;letter-spacing:1px;background:#F4F2FB;border:1px dashed #b8a8e8;border-radius:12px;padding:16px;text-align:center;margin:8px 0;word-break:break-all}
+  .ok{background:#ecfdf3;border:1px solid #abefc6;color:#067647;padding:12px;border-radius:12px;font-size:14px}
+  .err{background:#fef3f2;border:1px solid #fecdca;color:#b42318;padding:12px;border-radius:12px;font-size:14px;margin-top:12px}
+  ol{padding-left:20px;line-height:1.6;font-size:14px;color:#3b3850}.hide{display:none}
+  .pk{display:inline-block;background:#f0ebff;color:#6D28D9;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;margin-bottom:8px}
+</style></head><body>
+<div class="card">
+  <h1>Ambil Kode Lisensi JKam</h1>
+  <p class="sub">Masukkan Nomor Order dari struk / email pembelian lynk.id kamu.</p>
+  <div id="form">
+    <label for="o">Nomor Order</label>
+    <input id="o" placeholder="mis. INV-xxxxxxxx" autocomplete="off">
+    <button id="go">Ambil Kode Saya</button>
+    <div id="err" class="err hide"></div>
+  </div>
+  <div id="result" class="hide">
+    <div id="pk" class="pk"></div>
+    <div class="ok">Kode lisensi kamu siap. Salin lalu aktifkan di aplikasi JKam.</div>
+    <div class="code" id="code"></div>
+    <button class="sec" id="copy">Salin Kode</button>
+    <p style="font-size:14px;font-weight:600;margin:18px 0 6px">Cara mengaktifkan:</p>
+    <ol>
+      <li>Buka JKam Owner: <a id="ownerlink" href="#">daftar / masuk di sini</a></li>
+      <li>Di halaman <b>Beranda</b>, isi kolom <b>"Punya Kode Lisensi?"</b></li>
+      <li>Tempel kode di atas, tekan <b>Aktifkan</b>. Paket langsung aktif.</li>
+    </ol>
+    <button id="openowner">Buka JKam Owner</button>
+  </div>
+</div>
+<script>
+  var base = location.origin;
+  document.getElementById("ownerlink").href = base + "/?app=owner";
+  var qOrder = new URLSearchParams(location.search).get("order");
+  if (qOrder) document.getElementById("o").value = qOrder;
+  function showErr(m){ var e=document.getElementById("err"); e.textContent=m; e.classList.remove("hide"); }
+  async function claim(){
+    var order=document.getElementById("o").value.trim();
+    if(!order){ showErr("Isi Nomor Order dulu ya."); return; }
+    document.getElementById("err").classList.add("hide");
+    try{
+      var r=await fetch(base+"/api/lynk/claim?order="+encodeURIComponent(order));
+      var d=await r.json();
+      if(!r.ok) throw new Error(d.error||"Gagal");
+      document.getElementById("code").textContent=d.code;
+      document.getElementById("pk").textContent="Paket "+d.package_name;
+      document.getElementById("form").classList.add("hide");
+      document.getElementById("result").classList.remove("hide");
+    }catch(e){ showErr(e.message||"Order tidak ditemukan."); }
+  }
+  document.getElementById("go").onclick=claim;
+  document.getElementById("o").addEventListener("keydown",function(e){ if(e.key==="Enter") claim(); });
+  document.getElementById("copy").onclick=function(){
+    var t=document.getElementById("code").textContent;
+    try{ navigator.clipboard.writeText(t); this.textContent="Tersalin ✓"; }catch(e){ this.textContent="Salin manual: "+t; }
+  };
+  document.getElementById("openowner").onclick=function(){ location.href=base+"/?app=owner"; };
+</script>
+</body></html>`;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === "/klaim")
+      return new Response(CLAIM_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
     // Unduhan APK (diunggah ke R2 oleh workflow build) — dipakai halaman promo HomeTech
     const dl = /^\/download\/(jkam-(?:user|owner|headadmin)\.apk)$/.exec(url.pathname);
