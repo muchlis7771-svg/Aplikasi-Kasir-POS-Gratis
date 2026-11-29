@@ -43,6 +43,22 @@ CREATE TABLE IF NOT EXISTS licenses (
 );
 CREATE INDEX IF NOT EXISTS idx_lic_owner ON licenses(owner_id, status);
 
+-- Kode lisensi (voucher) yang dibuat Head Admin untuk dijual (mis. di lynk.id).
+-- Pembeli menukar kodenya di akun Owner -> paket langsung aktif. Status dipantau di panel.
+CREATE TABLE IF NOT EXISTS license_codes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  code        TEXT NOT NULL UNIQUE COLLATE NOCASE,   -- mis. JKAM-XXXX-XXXX-XXXX
+  package_id  INTEGER NOT NULL REFERENCES packages(id),
+  status      TEXT NOT NULL DEFAULT 'unused' CHECK (status IN ('unused','used')),
+  created_at  INTEGER NOT NULL,
+  created_by  INTEGER,                                -- akun head admin pembuat
+  used_by     INTEGER REFERENCES accounts(id) ON DELETE SET NULL,  -- owner penukar
+  used_at     INTEGER,
+  note        TEXT NOT NULL DEFAULT ''                -- mis. label batch / nama pembeli
+);
+CREATE INDEX IF NOT EXISTS idx_code_status ON license_codes(status);
+CREATE INDEX IF NOT EXISTS idx_code_pkg ON license_codes(package_id);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

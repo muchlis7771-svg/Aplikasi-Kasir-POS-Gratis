@@ -531,6 +531,98 @@ async function adminApprove(req, env, acc, id, approve) {
   return json({ ok: true });
 }
 
+// ---------- KODE LISENSI (voucher untuk dijual, mis. di lynk.id) ----------
+// Alfabet tanpa huruf/angka yang mirip (0/O, 1/I) supaya kode gampang disalin pembeli.
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function genLicenseCode() {
+  const b = crypto.getRandomValues(new Uint8Array(12));
+  let s = "";
+  for (let i = 0; i < 12; i++) { s += CODE_ALPHABET[b[i] % CODE_ALPHABET.length]; if (i === 3 || i === 7) s += "-"; }
+  return "JKAM-" + s; // JKAM-XXXX-XXXX-XXXX
+}
+
+// Head Admin membuat sejumlah kode untuk satu paket.
+async function adminGenCodes(req, env, acc) {
+  const b = await body(req);
+  const pkg = await env.DB.prepare("SELECT id, name FROM packages WHERE id = ?1").bind(b.package_id | 0).first();
+  if (!pkg) fail(400, "Paket tidak ditemukan");
+  const count = Math.max(1, Math.min(100, (b.count | 0) || 1));
+  const note = String(b.note || "").slice(0, 80);
+  const now = Date.now();
+  const made = [];
+  for (let i = 0; i < count; i++) {
+    for (let tries = 0; tries < 6; tries++) {
+      const code = genLicenseCode();
+      try {
+        await env.DB.prepare(
+          "INSERT INTO license_codes (code, package_id, status, created_at, created_by, note) VALUES (?1, ?2, 'unused', ?3, ?4, ?5)"
+        ).bind(code, pkg.id, now, acc.id, note).run();
+        made.push(code); break;
+      } catch (_) { /* tabrakan UNIQUE (sangat jarang) -> coba kode lain */ }
+    }
+  }
+  return json({ ok: true, codes: made, package_name: pkg.name });
+}
+
+// Daftar kode + ringkasan terpakai/belum (untuk monitoring).
+async function adminCodes(env, url) {
+  const status = url.searchParams.get("status");
+  const pkgId = url.searchParams.get("package_id");
+  const where = [], args = [];
+  if (status === "unused" || status === "used") { where.push("c.status = ?" + (args.length + 1)); args.push(status); }
+  if (pkgId) { where.push("c.package_id = ?" + (args.length + 1)); args.push(pkgId | 0); }
+  const w = where.length ? "WHERE " + where.join(" AND ") : "";
+  const { results } = await env.DB.prepare(
+    `SELECT c.id, c.code, c.status, c.created_at, c.used_at, c.note, p.name AS package_name, p.price,
+            a.name AS used_by_name, a.username AS used_by_username
+     FROM license_codes c JOIN packages p ON p.id = c.package_id
+     LEFT JOIN accounts a ON a.id = c.used_by
+     ${w} ORDER BY c.created_at DESC, c.id DESC LIMIT 500`
+  ).bind(...args).all();
+  const perPkg = await env.DB.prepare(
+    `SELECT p.id, p.name, COUNT(c.id) AS total, SUM(CASE WHEN c.status='used' THEN 1 ELSE 0 END) AS used
+     FROM license_codes c JOIN packages p ON p.id = c.package_id GROUP BY p.id ORDER BY p.name`
+  ).all();
+  const sum = await env.DB.prepare(
+    "SELECT COUNT(*) AS total, SUM(CASE WHEN status='used' THEN 1 ELSE 0 END) AS used FROM license_codes"
+  ).first();
+  const total = sum.total || 0, used = sum.used || 0;
+  return json({ codes: results, total, used, unused: total - used, per_package: perPkg.results });
+}
+
+async function adminDeleteCode(env, id) {
+  const c = await env.DB.prepare("SELECT status FROM license_codes WHERE id = ?1").bind(id).first();
+  if (!c) fail(404, "Kode tidak ditemukan");
+  if (c.status === "used") fail(400, "Kode sudah dipakai, tidak bisa dihapus");
+  await env.DB.prepare("DELETE FROM license_codes WHERE id = ?1").bind(id).run();
+  return json({ ok: true });
+}
+
+// Owner menukar kode -> paket langsung aktif (ditambahkan setelah masa aktif sekarang).
+async function ownerRedeem(req, env, acc) {
+  const b = await body(req);
+  const norm = String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!norm) fail(400, "Masukkan kode lisensi");
+  const row = await env.DB.prepare(
+    `SELECT c.*, p.name AS package_name, p.duration_days FROM license_codes c JOIN packages p ON p.id = c.package_id
+     WHERE REPLACE(UPPER(c.code), '-', '') = ?1`
+  ).bind(norm).first();
+  if (!row) fail(404, "Kode lisensi tidak ditemukan");
+  if (row.status === "used") fail(409, "Kode ini sudah pernah dipakai");
+  // Klaim atomik: hanya berhasil bila masih 'unused' (cegah tukar ganda).
+  const claim = await env.DB.prepare(
+    "UPDATE license_codes SET status='used', used_by=?1, used_at=?2 WHERE id=?3 AND status='unused'"
+  ).bind(acc.id, Date.now(), row.id).run();
+  if (!claim.meta.changes) fail(409, "Kode ini baru saja dipakai");
+  const cur = await activeLicense(env, acc.id);
+  const start = cur ? cur.expires_at : Date.now(); // perpanjangan ditumpuk di atas masa aktif
+  const exp = start + row.duration_days * DAY;
+  await env.DB.prepare(
+    "INSERT INTO licenses (owner_id, package_id, status, requested_at, starts_at, expires_at, approved_by, note) VALUES (?1, ?2, 'active', ?3, ?3, ?4, 0, ?5)"
+  ).bind(acc.id, row.package_id, start, exp, ("Kode " + row.code).slice(0, 200)).run();
+  return json({ ok: true, package_name: row.package_name, expires_at: exp });
+}
+
 async function adminGrant(req, env, acc, ownerId) {
   const b = await body(req);
   const pkg = await env.DB.prepare("SELECT * FROM packages WHERE id = ?1").bind(b.package_id | 0).first();
@@ -603,6 +695,7 @@ async function route(req, env, url) {
     need(acc, "owner");
     if (p === "/api/owner/summary") return ownerSummary(env, acc);
     if (p === "/api/owner/license" && M === "POST") return ownerRequestLicense(req, env, acc);
+    if (p === "/api/owner/redeem" && M === "POST") return ownerRedeem(req, env, acc);
     if (p === "/api/owner/users" && M === "GET") return json({ users: await ownerUsers(env, acc.id) });
     if (p === "/api/owner/users" && M === "POST") return ownerCreateUser(req, env, acc);
     if ((m = /^\/api\/owner\/users\/(\d+)\/command$/.exec(p)) && M === "POST") return setCommand(req, env, acc, m[1] | 0);
@@ -633,6 +726,9 @@ async function route(req, env, url) {
     if (p === "/api/admin/licenses") return adminLicenses(env, url);
     if ((m = /^\/api\/admin\/licenses\/(\d+)\/(approve|reject)$/.exec(p)) && M === "POST")
       return adminApprove(req, env, acc, m[1] | 0, m[2] === "approve");
+    if (p === "/api/admin/codes" && M === "GET") return adminCodes(env, url);
+    if (p === "/api/admin/codes/generate" && M === "POST") return adminGenCodes(req, env, acc);
+    if ((m = /^\/api\/admin\/codes\/(\d+)$/.exec(p)) && M === "DELETE") return adminDeleteCode(env, m[1] | 0);
     if (p === "/api/admin/packages") return adminPackages(req, env, null);
     if ((m = /^\/api\/admin\/packages\/(\d+)$/.exec(p)) && M === "PATCH") return adminPackages(req, env, m[1] | 0);
     if (p === "/api/admin/recordings" && M === "GET") return listRecordings(env, url, {});

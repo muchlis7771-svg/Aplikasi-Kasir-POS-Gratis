@@ -157,6 +157,8 @@ const IC = {
   trash:'<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>',
   more:'<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   key:'<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
+  tag:'<path d="M20.6 13.4 12 22l-9-9V4a1 1 0 0 1 1-1h9l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
   ban:'<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
   ok:'<path d="M20 6 9 17l-5-5"/>',
   x:'<path d="M18 6 6 18M6 6l12 12"/>',
@@ -413,12 +415,22 @@ async function ownerTab(t) {
       '<div class="stat">' + ib("db", "c-a") + '<div class=\"v\">' + gb(s.usage.bytes) + '</div><div class="l">Terpakai</div></div></div>' +
       (L ? '<div class="card" style="margin-top:14px"><div class="row"><span class="fx">Penyimpanan</span><span class="mut">' + gb(s.usage.bytes) + ' / ' + L.storage_gb + ' GB</span></div><div class="bar"><i style="width:' + Math.min(100, s.usage.bytes / (L.storage_gb * 1e7)).toFixed(1) + '%"></i></div>' +
         '<div class="row" style="margin-top:10px"><span class="fx">User</span><span class="mut">' + s.users.total + ' / ' + L.max_users + '</span></div><div class="bar"><i style="width:' + Math.min(100, s.users.total * 100 / L.max_users) + '%"></i></div></div>' : "") +
+      '<div class="card" style="margin-top:14px"><div class="sec">' + ib("ticket", "c-g") + '<h2>Punya Kode Lisensi?</h2></div>' +
+        '<p class="mut" style="margin:0 0 10px">Masukkan kode dari pembelian Anda untuk mengaktifkan paket langsung.</p>' +
+        '<div class="row"><input id="rc" placeholder="JKAM-XXXX-XXXX-XXXX" style="flex:1;text-transform:uppercase"><button class="btn" id="rcBtn">' + ic("ok") + 'Aktifkan</button></div></div>' +
       '<div class="card" style="margin-top:14px"><div class="sec">' + ib("pkg", "c-v") + '<h2>' + (L ? "Perpanjang / Upgrade Paket" : "Pilih Paket") + '</h2></div><div class="pkrow" id="pks">' +
       PACKAGES.map((p) => '<div class="pk sm" data-id="' + p.id + '"><b>' + esc(p.name) + '</b><div class="pr">' + rp(p.price) + '</div><div class="d">' + p.max_users + ' user · ' + p.storage_gb + ' GB · ' + p.duration_days + ' hari</div></div>').join("") +
       '</div><p class="mut" style="margin:10px 0 0">Setelah mengajukan, lakukan pembayaran & hubungi Head Admin untuk aktivasi.</p></div>' +
       '<div class="card"><div class="sec">' + ib("ticket", "c-s") + '<h2>Riwayat Lisensi</h2></div><div class="list">' + (s.history.map((h) => '<div class="it"><div class="m"><b>' + esc(h.package_name) + ' · ' + rp(h.price) + '</b><span class="mut">' + dt(h.requested_at) + (h.expires_at ? " · s/d " + dshort(h.expires_at) : "") + '</span></div>' + statusPill(h) + '</div>').join("") || '<div class="mut">-</div>') + '</div></div>';
     $("#pks").onclick = async (e) => { const c = e.target.closest(".pk"); if (!c) return; const p = PACKAGES.find((x) => x.id == c.dataset.id);
       if (confirmBox("Ajukan paket " + p.name + " (" + rp(p.price) + ")?")) { await api("/api/owner/license", { method: "POST", body: { package_id: p.id } }); toast("Pengajuan terkirim"); reload(); } };
+    $("#rcBtn").onclick = async () => {
+      const code = $("#rc").value.trim();
+      if (!code) { toast("Masukkan kode lisensi"); return; }
+      try { const d = await api("/api/owner/redeem", { method: "POST", body: { code } });
+        toast("Paket " + d.package_name + " aktif s/d " + dshort(d.expires_at)); reload();
+      } catch (e) { toast(e.message || "Kode tidak valid"); }
+    };
   }
   if (t === "users") {
     const { users } = await api("/api/owner/users");
@@ -522,7 +534,7 @@ async function adminTab(t) {
     $("#ol").onclick = (e) => {
       const b = e.target.closest("[data-o]"); if (!b) return;
       const id = b.dataset.o, act = b.dataset.st === "active";
-      actionSheet(b.dataset.n, [["grant", "cal", "Beri / perpanjang lisensi", "", "c-v"], ["users", "users", "Lihat user perekam", "", "c-b"], ["rec", "mic", "Lihat rekaman", "", "c-p"], ["pw", "key", "Reset password", "", "c-s"],
+      actionSheet(b.dataset.n, [["grant", "cal", "Beri / perpanjang lisensi", "", "c-v"], ["users", "users", "Lihat user perekam", "", "c-b"], ["pw", "key", "Reset password", "", "c-s"],
         ["st", act ? "ban" : "check", act ? "Suspend owner" : "Aktifkan owner", act ? "d" : "k", act ? "c-r" : "c-g"], ["del", "trash", "Hapus owner & semua datanya", "d", "c-r"]], async (a) => {
           if (a === "grant") modal("Beri Lisensi", [{ label: "Paket", name: "package_id", options: PACKAGES.map((p) => [p.id, p.name + " · " + rp(p.price)]) }, { label: "Masa aktif (hari)", name: "days", type: "number", value: 30 }], "Aktifkan",
             async (v) => { await api("/api/admin/owners/" + id + "/grant", { method: "POST", body: { package_id: +v.package_id, days: +v.days } }); toast("Lisensi diberikan"); reload(); });
@@ -530,7 +542,6 @@ async function adminTab(t) {
           if (a === "st") { await api("/api/admin/owners/" + id, { method: "PATCH", body: { status: act ? "suspended" : "active" } }); reload(); }
           if (a === "del" && confirmBox("HAPUS owner beserta semua user & rekamannya? Tidak bisa dibatalkan.")) { await api("/api/admin/owners/" + id, { method: "DELETE" }); toast("Owner dihapus"); reload(); }
           if (a === "users") { const { users } = await api("/api/admin/owners/" + id + "/users"); $("#ou").innerHTML = '<h2>User milik ' + esc(b.dataset.n) + '</h2><div class="card"><div class="list">' + (users.map(userRow).join("") || '<div class="mut">Belum ada user</div>') + '</div></div>'; $("#ou").scrollIntoView({ behavior: "smooth" }); }
-          if (a === "rec") { window._ow = id; document.querySelector("[data-t=rec]").click(); }
       });
     };
     bindUserActions("/api/admin/users/");
@@ -547,21 +558,89 @@ async function adminTab(t) {
     $("#np").onclick = () => modal("Paket Baru", form(), "Simpan", async (v) => { await api("/api/admin/packages", { method: "POST", body: num(v) }); reload(); });
     pg.querySelectorAll("[data-p]").forEach((c) => c.onclick = () => { const p = packages.find((x) => x.id == c.dataset.p); modal("Edit " + p.name, form(p), "Simpan", async (v) => { await api("/api/admin/packages/" + p.id, { method: "PATCH", body: num(v) }); reload(); }); });
   }
-  if (t === "rec") {
-    const { owners } = await api("/api/admin/owners");
-    await recordingsView("/api/admin/recordings", '<select data-f="owner_id" class="fx"><option value="">Semua owner</option>' + owners.map((o) => '<option value="' + o.id + '"' + (window._ow == o.id ? " selected" : "") + '>' + esc(o.name) + '</option>').join("") + '</select>');
-    window._ow = null;
+  if (t === "code") {
+    const [{ packages }, data] = await Promise.all([api("/api/admin/packages"), api("/api/admin/codes")]);
+    PACKAGES = packages;
+    const codes = data.codes || [];
+    pg.innerHTML =
+      '<div class="grid g3">' +
+        stat("tag", data.total, "Total kode", "c-v") + stat("check", data.used, "Terpakai", "c-g") + stat("hour", data.unused, "Belum dipakai", "c-a") + '</div>' +
+      '<div class="card" style="margin-top:14px"><div class="sec">' + ib("plus", "c-v") + '<h2>Buat Kode Lisensi</h2></div>' +
+        '<p class="mut" style="margin:0 0 10px">Buat kode untuk dijual (mis. di lynk.id). Pembeli menukar kode di akun Owner untuk mengaktifkan paket.</p>' +
+        '<button class="btn w" id="gen">' + ic("plus") + 'Buat kode baru</button></div>' +
+      '<div class="row" style="margin:16px 0 10px"><h2 class="fx" style="margin:0">Daftar Kode</h2>' +
+        '<select id="cf" style="max-width:150px"><option value="">Semua</option><option value="unused">Belum dipakai</option><option value="used">Terpakai</option></select></div>' +
+      '<div class="card"><div class="list" id="cl">' + (codes.length ? codes.map(codeRow).join("") : '' + emptyBox("tag", "Belum ada kode. Buat kode baru untuk mulai menjual.") + '') + '</div></div>';
+
+    $("#gen").onclick = () => modal("Buat Kode Lisensi",
+      [{ label: "Paket", name: "package_id", options: PACKAGES.filter((p) => p.active).map((p) => [p.id, p.name + " · " + rp(p.price)]) },
+       { label: "Jumlah kode", name: "count", type: "number", value: 1 },
+       { label: "Catatan (opsional)", name: "note", req: false, ph: "mis. batch lynk.id Nov" }], "Buat",
+      async (v) => {
+        const d = await api("/api/admin/codes/generate", { method: "POST", body: { package_id: +v.package_id, count: +v.count, note: v.note } });
+        showCodes(d.codes, d.package_name); reload();
+      });
+
+    $("#cf").onchange = async (e) => {
+      const d = await api("/api/admin/codes" + (e.target.value ? "?status=" + e.target.value : ""));
+      $("#cl").innerHTML = (d.codes.length ? d.codes.map(codeRow).join("") : '' + emptyBox("tag", "Tidak ada kode.") + '');
+    };
+
+    $("#cl").onclick = async (e) => {
+      const cp = e.target.closest("[data-copy]");
+      if (cp) { copyText(cp.dataset.copy); toast("Kode disalin"); return; }
+      const dl = e.target.closest("[data-del]");
+      if (dl && confirmBox("Hapus kode " + dl.dataset.code + "? (hanya yang belum dipakai)")) {
+        try { await api("/api/admin/codes/" + dl.dataset.del, { method: "DELETE" }); dl.closest(".it").remove(); toast("Kode dihapus"); }
+        catch (err) { toast(err.message || "Gagal menghapus"); }
+      }
+    };
   }
   if (t === "acc") accountTab();
 }
 const stat = (i, v, l, c) => '<div class="stat">' + ib(i, c || "c-v") + '<div class="v">' + v + '</div><div class="l">' + l + '</div></div>';
+
+// Satu baris kode lisensi di panel Head Admin.
+function codeRow(c) {
+  const used = c.status === "used";
+  const sub = used
+    ? "Dipakai " + (c.used_by_name ? esc(c.used_by_name) + " (@" + esc(c.used_by_username) + ")" : "owner") + " · " + dt(c.used_at)
+    : "Belum dipakai · dibuat " + dt(c.created_at) + (c.note ? " · " + esc(c.note) : "");
+  return '<div class="it"><div class="m"><b style="font-family:monospace;letter-spacing:.5px">' + esc(c.code) + '</b>' +
+    '<span class="mut">' + esc(c.package_name) + ' · ' + rp(c.price) + '<br>' + sub + '</span></div>' +
+    '<div style="display:flex;gap:6px;align-items:center">' + (used ? '<span class="pill p-ok">TERPAKAI</span>' : '<span class="pill p-warn">BELUM</span>') +
+    '<button class="ic-btn" data-copy="' + esc(c.code) + '" title="Salin kode">' + ic("copy") + '</button>' +
+    (used ? "" : '<button class="ic-btn d" data-del="' + c.id + '" data-code="' + esc(c.code) + '" title="Hapus">' + ic("trash") + '</button>') +
+    '</div></div>';
+}
+
+// Tampilkan kode yang baru dibuat agar bisa langsung disalin semua.
+function showCodes(codes, pkgName) {
+  if (!codes || !codes.length) { toast("Tidak ada kode dibuat"); return; }
+  const text = codes.join("\n");
+  const box = document.createElement("div");
+  box.className = "modal";
+  box.innerHTML = '<div class="sheet"><h3>' + codes.length + ' Kode ' + esc(pkgName) + '</h3>' +
+    '<p class="mut" style="margin:0 0 10px">Salin kode ini untuk dikirim ke pembeli / dipasang di lynk.id.</p>' +
+    '<textarea readonly style="width:100%;min-height:120px;font-family:monospace;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:10px;box-sizing:border-box">' + esc(text) + '</textarea>' +
+    '<div class="row" style="margin-top:12px"><button class="btn o fx" id="cCls">Tutup</button><button class="btn fx" id="cCpy">' + ic("copy") + 'Salin semua</button></div></div>';
+  document.body.appendChild(box);
+  box.querySelector("#cCpy").onclick = () => { copyText(text); toast("Semua kode disalin"); };
+  box.querySelector("#cCls").onclick = () => box.remove();
+  box.onclick = (e) => { if (e.target === box) box.remove(); };
+}
+
+function copyText(t) {
+  try { navigator.clipboard.writeText(t); }
+  catch (_) { const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand("copy"); } catch (e) {} a.remove(); }
+}
 
 // ===================== BOOT =====================
 async function boot() {
   if (!TOKEN) return renderLogin();
   try { ME = (await api("/api/me")).account; } catch (_) { return; }
   if (APP && ME.role !== APP) return logout(true);
-  if (ME.role === "headadmin") layout([["dash", "dash", "Dashboard"], ["lic", "ticket", "Lisensi"], ["own", "building", "Owner"], ["pkg", "pkg", "Paket"], ["rec", "mic", "Rekaman"], ["acc", "user", "Akun"]], adminTab);
+  if (ME.role === "headadmin") layout([["dash", "dash", "Dashboard"], ["lic", "ticket", "Lisensi"], ["code", "tag", "Kode"], ["own", "building", "Owner"], ["pkg", "pkg", "Paket"], ["acc", "user", "Akun"]], adminTab);
   else if (ME.role === "owner") layout([["home", "home", "Beranda"], ["users", "users", "User"], ["rec", "mic", "Rekaman"], ["acc", "user", "Akun"]], ownerTab);
   else { shell('<div class="login"><div class="box" style="text-align:center"><img class="logo" src="/logo.svg"><h1>JKam User</h1><p class="sub">Akun user dipakai di aplikasi <b>JKam User</b> untuk merekam.</p><button class="btn" onclick="logout()">Keluar</button></div></div>'); }
 }
