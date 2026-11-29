@@ -279,7 +279,16 @@ function layout(tabs, render) {
   // Lewati auto-refresh selama ada audio/video yang sedang diputar — membangun ulang
   // daftar akan membuat elemen pemutar lama diganti baru, sehingga terasa "reset ke 0:00".
   const anyPlaying = () => [...document.querySelectorAll("#rl audio, #rl video")].some((m) => !m.paused);
-  window._jkTimer = setInterval(() => { if (autoTabs[TAB] && !document.querySelector(".modal") && document.visibilityState === "visible" && !(TAB === "rec" && anyPlaying())) go(TAB); }, 8000);
+  // Refresh otomatis DI BELAKANG LAYAR: tidak lewat go() (yang mengosongkan tampilan
+  // dengan ikon muter dulu — bikin dashboard "berkedip"/terasa mengganggu tiap 8 dtk).
+  // Panggil render(TAB) langsung dan jaga posisi scroll, supaya isi hanya diperbarui
+  // diam-diam begitu data baru siap.
+  const silentRefresh = async () => {
+    const y = window.scrollY;
+    await render(TAB).catch(() => {});
+    window.scrollTo(0, y);
+  };
+  window._jkTimer = setInterval(() => { if (autoTabs[TAB] && !document.querySelector(".modal") && document.visibilityState === "visible" && !(TAB === "rec" && anyPlaying())) silentRefresh(); }, 8000);
   go(TAB && tabs.some((t) => t[0] === TAB) ? TAB : tabs[0][0]);
 }
 

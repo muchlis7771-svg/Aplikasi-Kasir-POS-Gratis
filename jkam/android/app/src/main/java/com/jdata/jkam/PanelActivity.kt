@@ -80,21 +80,25 @@ class PanelActivity : AppCompatActivity() {
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(loading, FrameLayout.LayoutParams(120, 120, android.view.Gravity.CENTER))
 
-        // Tombol pembaruan manual (kecil, pojok bawah)
+        // Tombol pembaruan manual — pil melayang DI ATAS nav bar (dulu menimpa nav bawah).
         val dp = resources.displayMetrics.density
         val upd = android.widget.TextView(this).apply {
             text = "⟳ Perbarui"
             setTextColor(Color.parseColor("#6D28D9"))
-            setBackgroundColor(Color.parseColor("#F1ECFB"))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#F1ECFB")); cornerRadius = 20 * dp
+            }
             setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
             textSize = 13f
+            elevation = 4 * dp
             isClickable = true
             setOnClickListener { checkUpdateManual() }
         }
         root.addView(upd, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
-            setMargins(0, 0, (12 * dp).toInt(), (14 * dp).toInt())
+            // 78dp: cukup tinggi untuk melewati nav bar panel (ikon+label+safe-area ≈ 64dp)
+            setMargins(0, 0, (12 * dp).toInt(), (78 * dp).toInt())
         })
         setContentView(root)
 
