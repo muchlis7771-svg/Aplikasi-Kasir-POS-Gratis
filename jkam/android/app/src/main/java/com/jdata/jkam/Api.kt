@@ -36,10 +36,10 @@ object Api {
         }
     }
 
-    fun heartbeat(p: Prefs, recording: Boolean) {
+    fun heartbeat(p: Prefs, recording: Boolean, mode: String = "audio") {
         if (!p.loggedIn) return
         call(p.serverUrl, "/api/user/heartbeat", "POST", p.token,
-            JSONObject().put("recording", recording).put("device", deviceName))
+            JSONObject().put("recording", recording).put("mode", mode).put("device", deviceName))
     }
 
     /** Perintah mulai/stop dari Owner. Kembalikan Pair(action, createdAt) atau null. */

@@ -421,13 +421,21 @@ function userRow(u) {
   const rec = online && u.is_recording;
   return '<div class="it"><div class="av">' + initials(u.name) + '<span class="dot ' + (rec ? "rec" : online ? "on" : "") + '"></span></div><div class="m"><b>' + esc(u.name) +
     (u.status === "suspended" ? '<span class="pill p-bad">NONAKTIF</span>' : rec ? '<span class="pill p-bad">' + ic("live", "") + 'REKAM</span>' : "") + '</b><span class="mut">@' + esc(u.username) + ' · ' + ago(u.last_seen) + ' · ' + dur(u.ms) + (u.device_info ? " · " + esc(u.device_info) : "") + '</span></div>' +
-    '<button class="btn o s" data-u="' + u.id + '" data-st="' + u.status + '" data-n="' + esc(u.name) + '">' + ic("more") + '</button></div>';
+    '<button class="btn o s" data-u="' + u.id + '" data-st="' + u.status + '" data-rec="' + (rec ? u.is_recording : 0) + '" data-n="' + esc(u.name) + '">' + ic("more") + '</button></div>';
 }
 function bindUserActions(base) {
   $("#pg").onclick = (e) => {
     const b = e.target.closest("[data-u]"); if (!b) return;
     const id = b.dataset.u, act = b.dataset.st === "active";
-    actionSheet(b.dataset.n, [["start", "mic", "Minta mulai rekam suara", "", "c-p"], ["stop", "x", "Minta stop rekam suara", "", "c-a"], ["cam_front", "cam", "Rekam kamera depan", "", "c-b"], ["cam_back", "cam", "Rekam kamera belakang", "", "c-b"], ["cam_stop", "x", "Stop rekam kamera", "", "c-a"], ["release", "shield", "Lepas perangkat (izinkan hapus aplikasi)", "", "c-v"], ["pw", "key", "Reset password", "", "c-v"], ["st", act ? "ban" : "check", act ? "Nonaktifkan user" : "Aktifkan user", act ? "d" : "k", act ? "c-r" : "c-g"], ["del", "trash", "Hapus user", "d", "c-r"]], async (a) => {
+    // rec: 0 = diam, 1 = sedang rekam suara, 2 = sedang rekam kamera.
+    // Saat merekam, sembunyikan semua tombol "mulai" dan tampilkan hanya tombol stop
+    // yang sesuai — supaya tidak terjadi perintah ganda / overload di HP perekam.
+    const rec = +b.dataset.rec || 0;
+    let recCtl;
+    if (rec === 1) recCtl = [["stop", "x", "Stop rekam suara (sedang merekam)", "", "c-r"]];
+    else if (rec === 2) recCtl = [["cam_stop", "x", "Stop rekam kamera (sedang merekam)", "", "c-r"]];
+    else recCtl = [["start", "mic", "Minta mulai rekam suara", "", "c-p"], ["cam_front", "cam", "Rekam kamera depan", "", "c-b"], ["cam_back", "cam", "Rekam kamera belakang", "", "c-b"]];
+    actionSheet(b.dataset.n, recCtl.concat([["release", "shield", "Lepas perangkat (izinkan hapus aplikasi)", "", "c-v"], ["pw", "key", "Reset password", "", "c-v"], ["st", act ? "ban" : "check", act ? "Nonaktifkan user" : "Aktifkan user", act ? "d" : "k", act ? "c-r" : "c-g"], ["del", "trash", "Hapus user", "d", "c-r"]]), async (a) => {
       if (a === "start") { const r = await api(base + id + "/command", { method: "POST", body: { action: "start" } }); toast(r.pushed ? "Permintaan mulai terkirim ke HP user" : "Terkirim. HP user akan menerima saat aplikasi JKam dibuka & login (push belum aktif di HP itu)"); }
       if (a === "stop") { const r = await api(base + id + "/command", { method: "POST", body: { action: "stop" } }); toast(r.pushed ? "Permintaan stop terkirim ke HP user" : "Terkirim. HP user akan menerima saat online"); }
       if (a === "cam_front" || a === "cam_back") { const r = await api(base + id + "/command", { method: "POST", body: { action: a } }); toast(r.pushed ? ("Permintaan rekam kamera " + (a === "cam_front" ? "depan" : "belakang") + " terkirim") : "Terkirim. HP user akan menerima saat online"); }

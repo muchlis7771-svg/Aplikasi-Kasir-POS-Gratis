@@ -138,7 +138,7 @@ class CameraService : Service(), LifecycleOwner {
             }
             lifecycleRegistry.currentState = Lifecycle.State.RESUMED
             CommandNotif.clear(this)
-            Thread { Api.heartbeat(Prefs(this), true) }.start()
+            Thread { Api.heartbeat(Prefs(this), true, "cam") }.start()
             openCamera(f)
         }
         // START_NOT_STICKY: kamera jangan menyala ulang sendiri setelah dibunuh sistem.
@@ -273,7 +273,7 @@ class CameraService : Service(), LifecycleOwner {
         try { provider?.unbindAll() } catch (_: Exception) {}
         try { wakeLock?.release() } catch (_: Exception) {}
         wakeLock = null
-        Thread { Api.heartbeat(Prefs(this), false) }.start()
+        Thread { Api.heartbeat(Prefs(this), false, "cam") }.start()
         try { lifecycleRegistry.currentState = Lifecycle.State.CREATED } catch (_: Exception) {}
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()

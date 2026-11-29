@@ -176,7 +176,7 @@ async function ownerSummary(env, acc) {
     `SELECT l.*, p.name AS package_name, p.price FROM licenses l JOIN packages p ON p.id = l.package_id
      WHERE l.owner_id = ?1 AND l.status = 'pending' ORDER BY l.requested_at DESC LIMIT 1`).bind(acc.id).first();
   const users = await env.DB.prepare(
-    "SELECT COUNT(*) AS total, SUM(CASE WHEN is_recording=1 AND last_seen > ?2 THEN 1 ELSE 0 END) AS recording FROM accounts WHERE owner_id = ?1"
+    "SELECT COUNT(*) AS total, SUM(CASE WHEN is_recording>0 AND last_seen > ?2 THEN 1 ELSE 0 END) AS recording FROM accounts WHERE owner_id = ?1"
   ).bind(acc.id, Date.now() - 10 * 60000).first();
   const history = await env.DB.prepare(
     `SELECT l.*, p.name AS package_name, p.price FROM licenses l JOIN packages p ON p.id = l.package_id
@@ -309,8 +309,11 @@ async function upload(req, env, acc) {
 async function heartbeat(req, env, acc) {
   need(acc, "user");
   const b = await body(req);
+  // is_recording: 0 = diam, 1 = rekam suara, 2 = rekam kamera (dipakai panel untuk
+  // menampilkan hanya tombol stop yang relevan, mencegah kirim perintah ganda).
+  const recVal = b.recording ? (String(b.mode || "audio") === "cam" ? 2 : 1) : 0;
   await env.DB.prepare("UPDATE accounts SET last_seen = ?1, is_recording = ?2, device_info = ?3 WHERE id = ?4")
-    .bind(Date.now(), b.recording ? 1 : 0, String(b.device || acc.device_info || "").slice(0, 80), acc.id).run();
+    .bind(Date.now(), recVal, String(b.device || acc.device_info || "").slice(0, 80), acc.id).run();
   const lic = await activeLicense(env, acc.owner_id);
   return json({ ok: true, license_active: !!lic, expires_at: lic ? lic.expires_at : null });
 }
@@ -442,7 +445,7 @@ async function adminSummary(env) {
     q("SELECT COUNT(*) AS files, COALESCE(SUM(size),0) AS bytes, COALESCE(SUM(duration_ms),0) AS ms FROM recordings"),
     q("SELECT COUNT(*) AS n FROM licenses WHERE status='pending'"),
     q("SELECT COUNT(DISTINCT owner_id) AS n FROM licenses WHERE status='active' AND expires_at > ?1", now),
-    q("SELECT COUNT(*) AS n FROM accounts WHERE role='user' AND is_recording=1 AND last_seen > ?1", now - 10 * 60000),
+    q("SELECT COUNT(*) AS n FROM accounts WHERE role='user' AND is_recording>0 AND last_seen > ?1", now - 10 * 60000),
   ]);
   const revenue = await q(
     "SELECT COALESCE(SUM(p.price),0) AS total FROM licenses l JOIN packages p ON p.id=l.package_id WHERE l.status='active' AND l.starts_at > ?1",
@@ -456,7 +459,7 @@ async function adminOwners(env) {
   const { results } = await env.DB.prepare(
     `SELECT a.*,
       (SELECT COUNT(*) FROM accounts u WHERE u.owner_id = a.id) AS user_count,
-      (SELECT COUNT(*) FROM accounts u WHERE u.owner_id = a.id AND u.is_recording = 1 AND u.last_seen > ?1) AS recording_now,
+      (SELECT COUNT(*) FROM accounts u WHERE u.owner_id = a.id AND u.is_recording>0 AND u.last_seen > ?1) AS recording_now,
       (SELECT COALESCE(SUM(size),0) FROM recordings r WHERE r.owner_id = a.id) AS bytes,
       (SELECT p.name FROM licenses l JOIN packages p ON p.id=l.package_id WHERE l.owner_id=a.id AND l.status='active' AND l.expires_at > ?2 ORDER BY l.expires_at DESC LIMIT 1) AS package_name,
       (SELECT l.expires_at FROM licenses l WHERE l.owner_id=a.id AND l.status='active' ORDER BY l.expires_at DESC LIMIT 1) AS expires_at,
