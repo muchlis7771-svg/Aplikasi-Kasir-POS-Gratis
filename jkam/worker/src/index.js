@@ -729,6 +729,8 @@ async function route(req, env, url) {
     const { results } = await env.DB.prepare("SELECT id,name,max_users,storage_gb,duration_days,price,description FROM packages WHERE active=1 ORDER BY price").all();
     return json({ packages: results });
   }
+  if (p === "/api/lynk/webhook" && M === "GET")
+    return json({ ok: true, service: "JKam lynk.id webhook", info: "Endpoint ini hanya menerima notifikasi POST dari lynk.id. Pesan ini tandanya endpoint aktif.", configured: !!env.LYNK_MERCHANT_KEY });
   if (p === "/api/lynk/webhook" && M === "POST") return lynkWebhook(req, env);
   if (p === "/api/lynk/claim" && M === "GET") return lynkClaim(env, url);
   if (p === "/api/auth/login" && M === "POST") return login(req, env);
