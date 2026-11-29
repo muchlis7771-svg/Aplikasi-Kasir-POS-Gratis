@@ -6,6 +6,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
@@ -72,6 +73,9 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                 .setInputData(workDataOf("path" to file.absolutePath))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(net).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                // Expedited: minta Android jalankan SEGERA (bukan ditunda Doze/baterai), supaya
+                // hasil rekaman sampai ke Owner secepat mungkin. Jatuh ke antrean biasa bila kuota habis.
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .addTag("jkam-upload")
                 .build()
             WorkManager.getInstance(ctx).enqueueUniqueWork("up_" + file.name, ExistingWorkPolicy.KEEP, req)

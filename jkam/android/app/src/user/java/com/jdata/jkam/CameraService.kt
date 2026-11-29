@@ -55,7 +55,7 @@ class CameraService : Service(), LifecycleOwner {
         const val EXTRA_FACING = "facing"            // "front" atau "back"
         private const val CHANNEL = "jkam_cam"
         private const val NOTIF_ID = 8
-        private const val CHUNK_MS = 30_000L         // 30 detik per potongan (video jauh lebih besar dari audio)
+        private const val CHUNK_MS = 15_000L         // 15 detik per potongan — hasil lebih cepat sampai ke Owner
 
         @Volatile var running = false
         @Volatile var facing = ""                     // "front"/"back" saat merekam

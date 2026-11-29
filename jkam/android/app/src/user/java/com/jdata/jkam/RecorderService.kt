@@ -258,7 +258,8 @@ class RecorderService : Service() {
         val sessionId = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) +
             "-" + Integer.toHexString((Math.random() * 0xFFFF).toInt())
         val workDir = File(filesDir, "recording").apply { mkdirs() }
-        val chunkSamples = p.chunkMinutes * 60L * SAMPLE_RATE
+        // Potong per DETIK (chunkSeconds, default 30) agar hasil cepat sampai ke Owner.
+        val chunkSamples = p.chunkSeconds.toLong() * SAMPLE_RATE
         val maxMs = p.maxHours * 3600_000L
         val frame = ShortArray(SAMPLE_RATE / 10) // 100 ms
 

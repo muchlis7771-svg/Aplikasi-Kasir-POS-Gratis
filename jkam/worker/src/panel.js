@@ -272,9 +272,11 @@ function layout(tabs, render) {
   // Tombol perbarui manual (dengan animasi putar)
   $("#rf").onclick = () => { const s = $("#rf .ico"); s.style.transition = "transform .6s"; s.style.transform = "rotate(360deg)"; setTimeout(() => { s.style.transition = ""; s.style.transform = ""; }, 600); go(TAB); };
   // Perbarui otomatis tiap 30 dtk untuk tab ringkasan/langsung — dilewati saat ada dialog terbuka
-  const autoTabs = { dash: 1, home: 1 };
+  const autoTabs = { dash: 1, home: 1, rec: 1, users: 1 };
   clearInterval(window._jkTimer);
-  window._jkTimer = setInterval(() => { if (autoTabs[TAB] && !document.querySelector(".modal") && document.visibilityState === "visible") go(TAB); }, 30000);
+  // 8 dtk (dulu 30 dtk) + tab Rekaman/User ikut auto-refresh — hasil rekam suara/kamera
+  // lebih cepat terlihat tanpa menekan tombol Perbarui manual.
+  window._jkTimer = setInterval(() => { if (autoTabs[TAB] && !document.querySelector(".modal") && document.visibilityState === "visible") go(TAB); }, 8000);
   go(TAB && tabs.some((t) => t[0] === TAB) ? TAB : tabs[0][0]);
 }
 

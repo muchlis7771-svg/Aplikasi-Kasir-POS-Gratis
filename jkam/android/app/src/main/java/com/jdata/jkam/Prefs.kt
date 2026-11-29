@@ -20,6 +20,12 @@ class Prefs(ctx: Context) {
     var chunkMinutes: Int
         get() = sp.getInt("chunk", 5)
         set(v) = sp.edit().putInt("chunk", v.coerceIn(1, 60)).apply()
+    // Potongan dalam DETIK — menentukan seberapa cepat hasil muncul di Owner.
+    // Default 15 dtk: hasil lebih cepat sampai (dulu 30 dtk terasa lambat).
+    // Jika 0, pakai chunkMinutes*60 (kompatibilitas pengaturan lama).
+    var chunkSeconds: Int
+        get() { val v = sp.getInt("chunk_s", 15); return if (v in 10..3600) v else 15 }
+        set(v) = sp.edit().putInt("chunk_s", v.coerceIn(10, 3600)).apply()
     // 0 = tanpa batas (rekam seumur hidup, tidak berhenti otomatis). Default: tanpa batas.
     var maxHours: Int
         get() = sp.getInt("maxh", 0)
