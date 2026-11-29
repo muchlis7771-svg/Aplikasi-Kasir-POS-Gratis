@@ -55,7 +55,7 @@ class CameraService : Service(), LifecycleOwner {
         const val EXTRA_FACING = "facing"            // "front" atau "back"
         private const val CHANNEL = "jkam_cam"
         private const val NOTIF_ID = 8
-        private const val CHUNK_MS = 60_000L         // 1 menit per potongan (video jauh lebih besar dari audio)
+        private const val CHUNK_MS = 30_000L         // 30 detik per potongan (video jauh lebih besar dari audio)
 
         @Volatile var running = false
         @Volatile var facing = ""                     // "front"/"back" saat merekam
@@ -91,6 +91,11 @@ class CameraService : Service(), LifecycleOwner {
     private var recording: Recording? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val main = Handler(Looper.getMainLooper())
+    // Tutup potongan berjalan setiap CHUNK_MS supaya langsung difinalisasi & diunggah
+    // (tanpa ini, rekaman berjalan terus tanpa pernah menghasilkan file sampai ditekan Berhenti).
+    private val rotateRunnable = Runnable {
+        if (running && !stopping) { try { recording?.stop() } catch (_: Exception) {} }
+    }
 
     private var sessionId = ""
     private var seq = 0
@@ -209,6 +214,9 @@ class CameraService : Service(), LifecycleOwner {
         recording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
             if (event is VideoRecordEvent.Finalize) onChunkFinalized(event)
         }
+        // Jadwalkan penutupan potongan ini; saat berhenti -> Finalize -> onChunkFinalized (unggah) -> potongan berikutnya.
+        main.removeCallbacks(rotateRunnable)
+        main.postDelayed(rotateRunnable, CHUNK_MS)
     }
 
     private fun onChunkFinalized(event: VideoRecordEvent.Finalize) {
@@ -259,6 +267,7 @@ class CameraService : Service(), LifecycleOwner {
 
     private fun finishService() {
         running = false
+        main.removeCallbacks(rotateRunnable)
         try { recording?.close() } catch (_: Exception) {}
         recording = null
         try { provider?.unbindAll() } catch (_: Exception) {}
@@ -273,6 +282,7 @@ class CameraService : Service(), LifecycleOwner {
     override fun onDestroy() {
         running = false
         stopping = true
+        main.removeCallbacks(rotateRunnable)
         try { recording?.stop() } catch (_: Exception) {}
         try { provider?.unbindAll() } catch (_: Exception) {}
         try { wakeLock?.release() } catch (_: Exception) {}
