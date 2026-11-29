@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application android:label="Kalkulator" tools:replace="android:label">
         <!-- Layar pembuka: kalkulator. Ketik 1111 lalu "=" untuk membuka login. -->
@@ -33,6 +34,13 @@
             android:name=".MainActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+        <activity
+            android:name=".StarterActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:taskAffinity=".starter"
+            android:theme="@style/Theme.JKam.Invisible" />
         <activity
             android:name=".LockActivity"
             android:exported="false"

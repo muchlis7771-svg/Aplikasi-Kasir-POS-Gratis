@@ -32,8 +32,18 @@ class BootReceiver : BroadcastReceiver() {
         }
 
         // Hidupkan kembali layanan siaga agar Owner bisa mulai rekam tanpa user menyentuh HP.
-        if (p.remoteControl && p.standbyMode && !RecorderService.alive) {
-            try { RecorderService.enterStandby(ctx) } catch (_: Throwable) {}
+        if (p.remoteControl && p.standbyMode) {
+            // Bila izin "Tampil di atas aplikasi lain" ada: buka jendela tak terlihat supaya layanan
+            // siaga boleh mengambil akses KAMERA + mikrofon walau HP baru menyala — tanpa perekam
+            // membuka aplikasi. Tanpa izin itu, Android 14 menolak kamera dari boot, jadi cukup
+            // hidupkan siaga mikrofon (rekam suara tetap jalan; kamera menyusul saat JKam dibuka).
+            if (StarterActivity.canStartFromBackground(ctx)) {
+                if (!StarterActivity.launch(ctx)) {
+                    if (!RecorderService.alive) try { RecorderService.enterStandby(ctx) } catch (_: Throwable) {}
+                }
+            } else if (!RecorderService.alive) {
+                try { RecorderService.enterStandby(ctx) } catch (_: Throwable) {}
+            }
         }
     }
 }

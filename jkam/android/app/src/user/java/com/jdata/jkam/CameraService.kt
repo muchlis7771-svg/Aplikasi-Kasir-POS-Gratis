@@ -68,6 +68,18 @@ class CameraService : Service() {
          * permintaan agar perekam mengetuk sekali.
          */
         fun startOrPrompt(ctx: Context, facing: String) {
+            if (CamEngine.running) return
+            val rs = RecorderService.instance
+            // Jalur mulus: layanan siaga sudah bertipe kamera -> rekam langsung di dalamnya.
+            if (rs != null && RecorderService.alive && RecorderService.camCapable) {
+                main.post { rs.startCamera(facing) }
+                return
+            }
+            // Siaga belum bisa kamera (mis. sesudah reboot / izin baru). Bila izin "Tampil di atas
+            // aplikasi lain" ada, buka jendela tak terlihat untuk menyiapkan siaga + mulai kamera
+            // tanpa perekam menyentuh HP. Bila berhasil, selesai.
+            if (StarterActivity.launch(ctx, facing)) return
+            // Jalur lama: coba langsung; bila sistem menolak -> minta perekam mengetuk sekali.
             try {
                 start(ctx, facing)
             } catch (_: Throwable) {

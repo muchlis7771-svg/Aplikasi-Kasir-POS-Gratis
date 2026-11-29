@@ -167,6 +167,11 @@
                 android:text="Izinkan berjalan nonstop (matikan optimasi baterai)"
                 app:icon="@drawable/ic_battery" app:iconTint="#FFFFFF" app:iconGravity="textStart" />
 
+            <Button android:id="@+id/overlay" style="@style/JKam.Button" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                android:text="Izinkan rekam otomatis setelah HP restart"
+                app:icon="@drawable/ic_battery" app:iconTint="#FFFFFF" app:iconGravity="textStart" />
+
             <Button android:id="@+id/btnUpdate" style="@style/JKam.Button" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="12dp"
                 android:text="Perbarui aplikasi"

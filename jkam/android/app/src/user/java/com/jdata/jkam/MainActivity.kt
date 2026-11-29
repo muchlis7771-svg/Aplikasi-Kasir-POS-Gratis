@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPin).setOnClickListener { pinDialog() }
         findViewById<Button>(R.id.btnProtect).setOnClickListener { protectDialog() }
         findViewById<Button>(R.id.battery).setOnClickListener { askBattery() }
+        findViewById<Button>(R.id.overlay).setOnClickListener { askOverlay() }
         findViewById<TextView>(R.id.versionText).text = "Versi " + BuildConfig.VERSION_NAME
         findViewById<Button>(R.id.btnUpdate).setOnClickListener { checkUpdateManual() }
 
@@ -129,6 +130,7 @@ class MainActivity : AppCompatActivity() {
         FirebaseMsgService.registerToken(this)
         applyStandby()
         refreshSecurity()
+        refreshOverlayBtn()
     }
 
     override fun onStop() {
@@ -501,7 +503,38 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Batal", null).show()
     }
 
-    private fun batteryIgnored() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+private fun overlayOk() = android.provider.Settings.canDrawOverlays(this)
+
+    private fun refreshOverlayBtn() {
+        val b = findViewById<Button>(R.id.overlay)
+        if (overlayOk()) {
+            b.text = "Rekam otomatis setelah restart: aktif ✔"
+            b.alpha = 0.6f
+        } else {
+            b.text = "Izinkan rekam otomatis setelah HP restart"
+            b.alpha = 1f
+        }
+    }
+
+    private fun askOverlay() {
+        if (overlayOk()) { Toast.makeText(this, "Sudah diizinkan ✔", Toast.LENGTH_SHORT).show(); return }
+        AlertDialog.Builder(this)
+            .setTitle("Rekam otomatis setelah restart")
+            .setMessage("Agar rekam suara & kamera bisa dimulai Owner tanpa membuka aplikasi " +
+                "(termasuk setelah HP dinyalakan ulang), izinkan JKam tampil di atas aplikasi lain.\n\n" +
+                "Di layar berikutnya, aktifkan izin untuk Kalkulator.")
+            .setPositiveButton("Buka pengaturan") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
+                    catch (_: Exception) { Toast.makeText(this, "Tidak bisa membuka pengaturan izin", Toast.LENGTH_SHORT).show() }
+                }
+            }
+            .setNegativeButton("Nanti", null).show()
+    }
+
+        private fun batteryIgnored() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     @SuppressLint("BatteryLife")
     private fun askBattery() {
