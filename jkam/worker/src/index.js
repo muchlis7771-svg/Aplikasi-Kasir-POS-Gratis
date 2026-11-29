@@ -539,38 +539,66 @@ async function adminApprove(req, env, acc, id, approve) {
 //
 // Tanda tangan lynk.id: SHA-256 hex dari (amount + refId + message_id + MERCHANT_KEY).
 // MERCHANT_KEY disimpan sebagai secret Cloudflare "LYNK_MERCHANT_KEY".
+// Cari nilai field berdasarkan nama di mana pun letaknya dalam objek bersarang.
+function deepFind(obj, names, depth) {
+  if (!obj || typeof obj !== "object" || (depth || 0) > 6) return undefined;
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (names.includes(k.toLowerCase()) && (typeof v === "string" || typeof v === "number") && v !== "") return v;
+  }
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (v && typeof v === "object") { const r = deepFind(v, names, (depth || 0) + 1); if (r !== undefined) return r; }
+  }
+  return undefined;
+}
+
 async function lynkWebhook(req, env) {
   const key = env.LYNK_MERCHANT_KEY;
   const raw = await req.text();
   let b = {}; try { b = JSON.parse(raw) || {}; } catch (_) {}
-  // Penangkap diagnosa yang AMAN PRIVASI: hanya mencatat NAMA field + tipe-nya, tidak
-  // menyimpan nilai apa pun kecuali field non-pribadi (nominal & nomor order) untuk
-  // memverifikasi rumus tanda tangan. Email/nama/telepon pembeli tidak pernah disimpan.
+  // Penangkap diagnosa AMAN PRIVASI: hanya nama field + tipe (rekursif), plus nilai field
+  // non-pribadi (nominal/no-order) utk verifikasi tanda tangan. Email/nama/telepon tak disimpan.
   try {
-    const SAFE = /^(amount|grand_?total|total|gross_amount|nominal|ref_?id|reference_id|invoice\w*|inv_?number|trx_?id|transaction_id|order_?id|message_?id|event_?id)$/i;
-    const describe = (o) => (o && typeof o === "object" && !Array.isArray(o))
-      ? Object.keys(o).map((k) => k + ":" + (o[k] === null ? "null" : typeof o[k])) : [];
-    const sampleSafe = (o) => { const r = {}; if (o && typeof o === "object") for (const k of Object.keys(o)) if (SAFE.test(k) && (typeof o[k] === "string" || typeof o[k] === "number")) r[k] = o[k]; return r; };
+    const SAFE = /^(amount|grand_?total|total|gross_amount|nominal|ref_?id|reference_id|invoice\w*|inv_?number|trx_?id|transaction_id|order_?id|message_?id|event_?id|event)$/i;
+    const walk = (o, pre, out, depth) => {
+      if (!o || typeof o !== "object" || depth > 5) return;
+      for (const k of Object.keys(o)) {
+        const v = o[k], path = pre ? pre + "." + k : k;
+        out.keys.push(path + ":" + (v === null ? "null" : typeof v));
+        if (SAFE.test(k) && (typeof v === "string" || typeof v === "number")) out.safe[path] = v;
+        if (v && typeof v === "object") walk(v, path, out, depth + 1);
+      }
+    };
+    const out = { keys: [], safe: {} }; walk(b, "", out, 0);
     await env.AUDIO.put("lynk-debug.json", JSON.stringify({
       ts: Date.now(),
-      ct: req.headers.get("content-type") || "",
       sigPresent: !!(req.headers.get("x-lynk-signature") || req.headers.get("X-Lynk-Signature")),
-      topKeys: describe(b),
-      dataKeys: describe(b && b.data),
-      safeValues: { ...sampleSafe(b), ...sampleSafe(b && b.data) },
+      keys: out.keys.slice(0, 120),
+      safeValues: out.safe,
     }));
   } catch (_) {}
   if (!key) fail(503, "Integrasi lynk.id belum dikonfigurasi (LYNK_MERCHANT_KEY kosong)");
-  // Cari field lintas kemungkinan nama (termasuk bila dibungkus dalam "data").
-  const d = (b && typeof b.data === "object" && b.data) ? b.data : b;
-  const pick = (...names) => { for (const n of names) { const v = (b && b[n] != null && b[n] !== "") ? b[n] : (d && d[n] != null && d[n] !== "" ? d[n] : undefined); if (v !== undefined) return v; } return ""; };
-  const refId = String(pick("refId", "ref_id", "reference_id", "invoice", "invoiceNumber", "inv_number", "invNumber", "trxId", "trx_id", "transaction_id", "order_id", "orderId") || "");
-  const amountRaw = pick("amount", "grandTotal", "grand_total", "total", "gross_amount", "totalAmount", "nominal");
-  const msgId = String(pick("message_id", "messageId", "msg_id", "event_id", "eventId") || "");
-  if (!refId || amountRaw === "" || !msgId) fail(400, "Payload tidak lengkap");
+
+  const refId = String(deepFind(b, ["refid", "ref_id", "reference_id", "invoice", "invoicenumber", "inv_number", "invnumber", "trxid", "trx_id", "transaction_id", "order_id", "orderid"]) ?? "");
+  const amountRaw = deepFind(b, ["amount", "grandtotal", "grand_total", "total", "gross_amount", "totalamount", "nominal"]);
+  const msgId = String(deepFind(b, ["message_id", "messageid", "msg_id"]) ?? "");
+
+  // Bukan event transaksi (mis. Test URL / ping tanpa data transaksi): balas 200 agar lynk.id
+  // menandai tersambung, tanpa membuat kode apa pun.
+  if (!refId || amountRaw === "" || amountRaw === undefined) {
+    return json({ ok: true, received: true, transaction: false, event: String(b.event || "") });
+  }
+  if (!msgId) fail(400, "message_id tidak ada");
+
+  // Verifikasi tanda tangan: SHA256(amount + refId + message_id + merchant_key).
+  // Coba beberapa bentuk penulisan nominal karena format bisa berbeda (angka/teks/desimal).
   const sig = (req.headers.get("X-Lynk-Signature") || req.headers.get("x-lynk-signature") || "").toLowerCase();
-  const expect = (await sha256(String(amountRaw) + refId + msgId + key)).toLowerCase();
-  if (!sig || sig !== expect) fail(401, "Tanda tangan tidak sah");
+  const amtInt = String(parseInt(String(amountRaw).replace(/[^0-9]/g, ""), 10) || 0);
+  const variants = [String(amountRaw), amtInt, Number(amountRaw).toString()];
+  let okSig = false;
+  for (const a of variants) { if ((await sha256(a + refId + msgId + key)).toLowerCase() === sig) { okSig = true; break; } }
+  if (!sig || !okSig) fail(401, "Tanda tangan tidak sah");
 
   // Idempoten: order yang sama tidak membuat kode dobel.
   const tag = "lynk:" + refId;
