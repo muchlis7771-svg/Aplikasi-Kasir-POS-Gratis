@@ -664,7 +664,12 @@ export default {
     if (url.pathname === "/logo.svg")
       return new Response(LOGO_SVG, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     if (!url.pathname.startsWith("/api/"))
-      return new Response(PANEL_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      // no-store: panel ini sering diperbarui (perbaikan bug dsb.) — tanpa ini, WebView di
+      // app Owner/HeadAdmin bisa menyimpan versi lama dan tidak ambil perbaikan terbaru.
+      return new Response(PANEL_HTML, { headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+        "Pragma": "no-cache" } });
     try {
       await bootstrap(env);
       return await route(req, env, url);
