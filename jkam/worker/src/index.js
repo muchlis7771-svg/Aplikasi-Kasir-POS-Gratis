@@ -2,6 +2,7 @@
 // File audio disimpan di R2, data akun/lisensi/rekaman di D1.
 import { PANEL_HTML } from "./panel.js";
 import { GUIDE_HTML } from "./guide.js";
+import { FLYER_HTML } from "./flyer.js";
 import { LOGO_SVG } from "./logo.js";
 import { sendPush } from "./fcm.js";
 
@@ -936,6 +937,8 @@ export default {
       return new Response(CLAIM_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
     if (url.pathname === "/panduan")
       return new Response(GUIDE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+    if (url.pathname === "/flyer")
+      return new Response(FLYER_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
     // Unduhan APK (diunggah ke R2 oleh workflow build) — dipakai halaman promo HomeTech
     const dl = /^\/download\/(jkam-(?:user|owner|headadmin)\.apk)$/.exec(url.pathname);
