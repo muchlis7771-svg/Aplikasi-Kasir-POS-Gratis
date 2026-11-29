@@ -1,6 +1,7 @@
 // JKam API — Head Admin / Owner / User
 // File audio disimpan di R2, data akun/lisensi/rekaman di D1.
 import { PANEL_HTML } from "./panel.js";
+import { GUIDE_HTML } from "./guide.js";
 import { LOGO_SVG } from "./logo.js";
 import { sendPush } from "./fcm.js";
 
@@ -878,6 +879,8 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/klaim")
       return new Response(CLAIM_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
+    if (url.pathname === "/panduan")
+      return new Response(GUIDE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
     // Unduhan APK (diunggah ke R2 oleh workflow build) — dipakai halaman promo HomeTech
     const dl = /^\/download\/(jkam-(?:user|owner|headadmin)\.apk)$/.exec(url.pathname);
