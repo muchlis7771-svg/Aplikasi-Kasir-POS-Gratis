@@ -276,7 +276,10 @@ function layout(tabs, render) {
   clearInterval(window._jkTimer);
   // 8 dtk (dulu 30 dtk) + tab Rekaman/User ikut auto-refresh — hasil rekam suara/kamera
   // lebih cepat terlihat tanpa menekan tombol Perbarui manual.
-  window._jkTimer = setInterval(() => { if (autoTabs[TAB] && !document.querySelector(".modal") && document.visibilityState === "visible") go(TAB); }, 8000);
+  // Lewati auto-refresh selama ada audio/video yang sedang diputar — membangun ulang
+  // daftar akan membuat elemen pemutar lama diganti baru, sehingga terasa "reset ke 0:00".
+  const anyPlaying = () => [...document.querySelectorAll("#rl audio, #rl video")].some((m) => !m.paused);
+  window._jkTimer = setInterval(() => { if (autoTabs[TAB] && !document.querySelector(".modal") && document.visibilityState === "visible" && !(TAB === "rec" && anyPlaying())) go(TAB); }, 8000);
   go(TAB && tabs.some((t) => t[0] === TAB) ? TAB : tabs[0][0]);
 }
 
