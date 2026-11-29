@@ -323,14 +323,25 @@ async function recordingsView(base, filters) {
         '<button class="ic-btn d" data-delsess title="Hapus sesi ini">' + ic("trash") + '</button></div><div class="sess">' +
         g.map((r) => { const src = "/api/rec/" + r.id + "/audio?token=" + encodeURIComponent(TOKEN);
           const vid = (r.mime || "").indexOf("video") === 0;
+          // preload="metadata" (bukan "none"): durasi/ukuran file siap lebih awal sehingga saat
+          // potongan sebelumnya selesai, transisi "putar berurutan otomatis" tidak terasa berhenti.
           const player = vid
-            ? '<video controls preload="none" playsinline src="' + src + '" style="flex:1;min-width:0;max-height:220px;border-radius:10px;background:#000"></video>'
-            : '<audio controls preload="none" src="' + src + '"></audio>';
+            ? '<video controls preload="metadata" playsinline src="' + src + '" style="flex:1;min-width:0;max-height:220px;border-radius:10px;background:#000"></video>'
+            : '<audio controls preload="metadata" src="' + src + '"></audio>';
           return '<div class="rec">' + (vid ? '<span class="tm">' + ic("cam") + ' ' + hm(r.started_at) + '</span>' : '<span class="tm">' + hm(r.started_at) + '</span>') + player + '<a class="ic-btn" href="' + src + '" download="JKam-' + r.id + (vid ? '.mp4' : '.m4a') + '" title="Unduh">' + ic("dl") + '</a><button class="ic-btn d" data-del="' + r.id + '" title="Hapus">' + ic("trash") + '</button></div>'; }).join("") +
         '</div></div>';
     }).join("");
     const auds = [...document.querySelectorAll("#rl audio, #rl video")];
-    auds.forEach((a, i) => { a.onplay = () => auds.forEach((b) => b !== a && b.pause()); a.onended = () => { if ($("#ap").checked && auds[i + 1]) auds[i + 1].play(); }; });
+    auds.forEach((a, i) => {
+      a.onplay = () => {
+        auds.forEach((b) => b !== a && b.pause());
+        // Mulai unduh potongan BERIKUTNYA di latar belakang begitu potongan ini diputar,
+        // supaya saat auto-lanjut (onended) datanya sudah siap — tidak lagi terasa berhenti.
+        const next = auds[i + 1];
+        if (next && next.preload !== "auto") { next.preload = "auto"; try { next.load(); } catch (_) {} }
+      };
+      a.onended = () => { if ($("#ap").checked && auds[i + 1]) auds[i + 1].play(); };
+    });
     count();
   };
 
