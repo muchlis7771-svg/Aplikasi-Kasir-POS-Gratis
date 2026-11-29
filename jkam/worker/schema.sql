@@ -95,3 +95,17 @@ CREATE TABLE IF NOT EXISTS fcm_tokens (
   token      TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+-- Migrasi tabel commands lama: perlebar daftar aksi yang diizinkan.
+-- D1/SQLite tidak bisa mengubah CHECK lewat ALTER, jadi tabel dibangun ulang
+-- dan isinya (perintah yang masih menunggu) disalin. Aman dijalankan berulang.
+CREATE TABLE IF NOT EXISTS commands_new (
+  user_id    INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  action     TEXT NOT NULL CHECK (action IN ('start','stop','release','cam_front','cam_back','cam_stop')),
+  created_at INTEGER NOT NULL,
+  acked      INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO commands_new (user_id, action, created_at, acked)
+  SELECT user_id, action, created_at, acked FROM commands;
+DROP TABLE commands;
+ALTER TABLE commands_new RENAME TO commands;
