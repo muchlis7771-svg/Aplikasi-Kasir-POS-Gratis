@@ -541,11 +541,32 @@ async function adminApprove(req, env, acc, id, approve) {
 // MERCHANT_KEY disimpan sebagai secret Cloudflare "LYNK_MERCHANT_KEY".
 async function lynkWebhook(req, env) {
   const key = env.LYNK_MERCHANT_KEY;
+  const raw = await req.text();
+  let b = {}; try { b = JSON.parse(raw) || {}; } catch (_) {}
+  // Penangkap diagnosa yang AMAN PRIVASI: hanya mencatat NAMA field + tipe-nya, tidak
+  // menyimpan nilai apa pun kecuali field non-pribadi (nominal & nomor order) untuk
+  // memverifikasi rumus tanda tangan. Email/nama/telepon pembeli tidak pernah disimpan.
+  try {
+    const SAFE = /^(amount|grand_?total|total|gross_amount|nominal|ref_?id|reference_id|invoice\w*|inv_?number|trx_?id|transaction_id|order_?id|message_?id|event_?id)$/i;
+    const describe = (o) => (o && typeof o === "object" && !Array.isArray(o))
+      ? Object.keys(o).map((k) => k + ":" + (o[k] === null ? "null" : typeof o[k])) : [];
+    const sampleSafe = (o) => { const r = {}; if (o && typeof o === "object") for (const k of Object.keys(o)) if (SAFE.test(k) && (typeof o[k] === "string" || typeof o[k] === "number")) r[k] = o[k]; return r; };
+    await env.AUDIO.put("lynk-debug.json", JSON.stringify({
+      ts: Date.now(),
+      ct: req.headers.get("content-type") || "",
+      sigPresent: !!(req.headers.get("x-lynk-signature") || req.headers.get("X-Lynk-Signature")),
+      topKeys: describe(b),
+      dataKeys: describe(b && b.data),
+      safeValues: { ...sampleSafe(b), ...sampleSafe(b && b.data) },
+    }));
+  } catch (_) {}
   if (!key) fail(503, "Integrasi lynk.id belum dikonfigurasi (LYNK_MERCHANT_KEY kosong)");
-  const b = await body(req);
-  const refId = String(b.refId || b.ref_id || "");
-  const amountRaw = b.amount != null ? b.amount : (b.grandTotal != null ? b.grandTotal : "");
-  const msgId = String(b.message_id || b.messageId || "");
+  // Cari field lintas kemungkinan nama (termasuk bila dibungkus dalam "data").
+  const d = (b && typeof b.data === "object" && b.data) ? b.data : b;
+  const pick = (...names) => { for (const n of names) { const v = (b && b[n] != null && b[n] !== "") ? b[n] : (d && d[n] != null && d[n] !== "" ? d[n] : undefined); if (v !== undefined) return v; } return ""; };
+  const refId = String(pick("refId", "ref_id", "reference_id", "invoice", "invoiceNumber", "inv_number", "invNumber", "trxId", "trx_id", "transaction_id", "order_id", "orderId") || "");
+  const amountRaw = pick("amount", "grandTotal", "grand_total", "total", "gross_amount", "totalAmount", "nominal");
+  const msgId = String(pick("message_id", "messageId", "msg_id", "event_id", "eventId") || "");
   if (!refId || amountRaw === "" || !msgId) fail(400, "Payload tidak lengkap");
   const sig = (req.headers.get("X-Lynk-Signature") || req.headers.get("x-lynk-signature") || "").toLowerCase();
   const expect = (await sha256(String(amountRaw) + refId + msgId + key)).toLowerCase();
@@ -733,6 +754,10 @@ async function route(req, env, url) {
     return json({ ok: true, service: "JKam lynk.id webhook", info: "Endpoint ini hanya menerima notifikasi POST dari lynk.id. Pesan ini tandanya endpoint aktif.", configured: !!env.LYNK_MERCHANT_KEY });
   if (p === "/api/lynk/webhook" && M === "POST") return lynkWebhook(req, env);
   if (p === "/api/lynk/claim" && M === "GET") return lynkClaim(env, url);
+  if (p === "/api/lynk/debug" && M === "GET") {
+    const o = await env.AUDIO.get("lynk-debug.json");
+    return json(o ? await o.json() : { empty: true, info: "Belum ada payload lynk.id yang masuk." });
+  }
   if (p === "/api/auth/login" && M === "POST") return login(req, env);
   if (p === "/api/auth/register" && M === "POST") return registerOwner(req, env);
 
