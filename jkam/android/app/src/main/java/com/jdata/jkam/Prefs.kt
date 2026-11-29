@@ -20,8 +20,9 @@ class Prefs(ctx: Context) {
     var chunkMinutes: Int
         get() = sp.getInt("chunk", 5)
         set(v) = sp.edit().putInt("chunk", v.coerceIn(1, 60)).apply()
+    // 0 = tanpa batas (rekam seumur hidup, tidak berhenti otomatis). Default: tanpa batas.
     var maxHours: Int
-        get() = sp.getInt("maxh", 24)
+        get() = sp.getInt("maxh", 0)
         set(v) = sp.edit().putInt("maxh", v.coerceIn(0, 240)).apply()
     var enhance: Boolean
         get() = sp.getBoolean("enhance", true)

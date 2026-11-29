@@ -91,6 +91,13 @@ Tanpa Firebase, perintah mulai/stop tetap jalan (polling: instan saat app terbuk
 
 Saat perintah "mulai" tiba, HP user menampilkan notifikasi **"Owner meminta mulai merekam — Ya, mulai"**. Rekaman hanya mulai setelah user menekannya, dan indikator rekam tetap tampil. Perintah "stop" saat merekam dijalankan otomatis dengan pemberitahuan.
 
+## Rekam kamera depan/belakang (Owner → HP user)
+Selain suara, Owner/Head Admin bisa meminta **rekam video kamera depan** atau **belakang** dari HP user (menu aksi user: "Rekam kamera depan/belakang" dan "Stop rekam kamera"). Konsepnya sama dengan rekam suara: layanan latar depan, notifikasi **permanen "JKam merekam video"**, dipotong per segmen (±1 menit) lalu diunggah otomatis ke R2. Di tab **Rekaman**, potongan video tampil sebagai pemutar video dan bisa diunduh (`.mp4`).
+
+Transparan seperti rekam suara: notifikasi JKam dan **indikator kamera (titik hijau)** tetap tampil selama merekam — tidak disembunyikan. Audio ikut terekam hanya bila izin mikrofon ada dan rekam suara tidak sedang berjalan (hindari rebutan mikrofon).
+
+Batas OS: memulai kamera dari latar belakang dibatasi Android (seperti mikrofon, bahkan lebih ketat). Bila layanan siaga mati / Android 14 menolak start dari background, HP user menampilkan permintaan **"Owner meminta rekam kamera — Ya, mulai"** (layar menyala seperti panggilan); rekaman mulai setelah user menekannya. Menahan kamera siaga 24 jam tidak dilakukan karena boros baterai & panas — kamera hanya aktif saat diminta lalu berhenti saat diminta stop.
+
 ## Update otomatis APK
 APK User memeriksa versi terbaru di `/api/public/apps`. Bila ada versi baru dan izin "Pasang aplikasi tak dikenal" sudah diberikan, JKam **mengunduh sendiri lalu membuka pemasang** (user menekan "Pasang" — ini wajib di Android untuk APK di luar Play Store). Ada juga banner **Perbarui** manual. Head Admin & Owner (panel web) cukup muat ulang halaman karena selalu versi terbaru dari server.
 

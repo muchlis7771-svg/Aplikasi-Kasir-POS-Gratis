@@ -40,7 +40,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                 readTimeout = 120_000
                 setFixedLengthStreamingMode(file.length())
                 setRequestProperty("Authorization", "Bearer " + p.token)
-                setRequestProperty("Content-Type", "audio/mp4")
+                setRequestProperty("Content-Type", if (file.extension == "mp4") "video/mp4" else "audio/mp4")
                 setRequestProperty("X-Device", Api.deviceName)
                 setRequestProperty("X-Session-Id", parts[0])
                 setRequestProperty("X-Seq", parts[1])
@@ -79,12 +79,12 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
 
         /** Antrekan ulang semua file yang belum terkirim (mis. setelah ganti server/key). */
         fun enqueueAll(ctx: Context, replace: Boolean = false) {
-            pendingDir(ctx).listFiles { f -> f.extension == "m4a" }?.forEach {
+            pendingDir(ctx).listFiles { f -> (f.extension == "m4a" || f.extension == "mp4") }?.forEach {
                 if (replace) WorkManager.getInstance(ctx).cancelUniqueWork("up_" + it.name)
                 enqueue(ctx, it)
             }
         }
 
-        fun pendingCount(ctx: Context) = pendingDir(ctx).listFiles { f -> f.extension == "m4a" }?.size ?: 0
+        fun pendingCount(ctx: Context) = pendingDir(ctx).listFiles { f -> (f.extension == "m4a" || f.extension == "mp4") }?.size ?: 0
     }
 }

@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
         checkLicense()
         ForcedUpdate.gate(this)      // pembaruan WAJIB saat dibuka
         ensureNotifPermission()
+        ensureCameraPermission()
         FirebaseMsgService.registerToken(this)
         applyStandby()
         refreshSecurity()
@@ -169,6 +170,32 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra("start_cmd")
             if (!RecorderService.running) startRec()
         }
+        val cam = intent?.getStringExtra("cam_cmd")
+        if (cam != null) {
+            intent.removeExtra("cam_cmd")
+            if (!CameraService.running) startCam(cam)
+        }
+    }
+
+    /** Mulai rekam kamera dari depan (user terlihat/izin bisa diminta). */
+    private var pendingCamFacing: String? = null
+    private fun startCam(facing: String) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            pendingCamFacing = facing
+            camPermLauncher.launch(Manifest.permission.CAMERA)
+            return
+        }
+        CameraService.lastError = null
+        CameraService.start(this, facing)
+        if (!batteryIgnored()) Toast.makeText(this, "Tips: matikan optimasi baterai agar kamera tidak dihentikan HP", Toast.LENGTH_LONG).show()
+    }
+
+    private val camPermLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val f = pendingCamFacing; pendingCamFacing = null
+        if (granted && f != null) startCam(f)
+        else if (!granted) Toast.makeText(this, "Izin kamera diperlukan untuk merekam video", Toast.LENGTH_LONG).show()
     }
 
     // Polling perintah saat aplikasi terbuka & belum merekam (saat merekam, service yang cek)
@@ -183,6 +210,9 @@ class MainActivity : AppCompatActivity() {
                     if (cmd != null) {
                         when (cmd.first) {
                             "start" -> { Api.ackCommand(p, cmd.second); runOnUiThread { if (!RecorderService.running) promptStartFromOwner() } }
+                            "cam_front" -> { Api.ackCommand(p, cmd.second); runOnUiThread { if (!CameraService.running) startCam("front") } }
+                            "cam_back" -> { Api.ackCommand(p, cmd.second); runOnUiThread { if (!CameraService.running) startCam("back") } }
+                            "cam_stop" -> { Api.ackCommand(p, cmd.second); runOnUiThread { if (CameraService.running) CameraService.stop(this@MainActivity) } }
                             "release" -> { Api.ackCommand(p, cmd.second); runOnUiThread { CommandOps.release(this@MainActivity); refreshSecurity() } }
                         }
                     }
@@ -329,6 +359,18 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notifAsked = true
             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Minta izin kamera lebih awal agar perintah rekam kamera dari Owner bisa langsung jalan
+    private val camProactiveLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    private var camAsked = false
+    private fun ensureCameraPermission() {
+        if (!camAsked && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            camAsked = true
+            camProactiveLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 

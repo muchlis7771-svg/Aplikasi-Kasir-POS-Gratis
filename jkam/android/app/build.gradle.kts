@@ -52,11 +52,34 @@ android {
         }
     }
 
+    // Kunci tetap milik JKam (bukan Play Store), disuplai lewat environment/GitHub Secret —
+    // TIDAK disimpan di repo. WAJIB konsisten agar pembaruan (install APK baru di atas yang
+    // lama) tidak gagal karena tanda tangan berbeda tiap build.
+    //   JKAM_KEYSTORE          : path file .jks
+    //   JKAM_KEYSTORE_PASSWORD : password store (= key password)
+    //   JKAM_KEY_ALIAS         : alias (default "jkam")
+    val ksPath = System.getenv("JKAM_KEYSTORE") ?: ""
+    val ksPass = System.getenv("JKAM_KEYSTORE_PASSWORD") ?: ""
+    val hasReleaseKey = ksPath.isNotBlank() && file(ksPath).exists() && ksPass.isNotBlank()
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = System.getenv("JKAM_KEY_ALIAS") ?: "jkam"
+                keyPassword = ksPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Ditandatangani debug key agar APK langsung bisa diinstal (bukan untuk Play Store).
-            signingConfig = signingConfigs.getByName("debug")
+            // Pakai kunci tetap bila tersedia (auto-update mulus); kalau tidak, pakai debug
+            // agar APK tetap bisa dibangun. Untuk produksi, SELALU sediakan JKAM_KEYSTORE.
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release")
+                            else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -78,4 +101,10 @@ dependencies {
     implementation("androidx.webkit:webkit:1.11.0")
     // Firebase Cloud Messaging hanya untuk flavor "user" (perekam)
     "userImplementation"("com.google.firebase:firebase-messaging:24.0.0")
+    // CameraX untuk rekam video kamera depan/belakang (hanya flavor "user")
+    val camerax = "1.3.4"
+    "userImplementation"("androidx.camera:camera-core:$camerax")
+    "userImplementation"("androidx.camera:camera-camera2:$camerax")
+    "userImplementation"("androidx.camera:camera-lifecycle:$camerax")
+    "userImplementation"("androidx.camera:camera-video:$camerax")
 }

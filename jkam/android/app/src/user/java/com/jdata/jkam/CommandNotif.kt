@@ -12,6 +12,11 @@ object CommandNotif {
     private const val CHANNEL = "jkam_cmd"
     private const val ID = 21
 
+    /** Hapus notifikasi permintaan mulai (dipanggil saat rekaman benar-benar berjalan). */
+    fun clear(ctx: Context) {
+        try { ctx.getSystemService(NotificationManager::class.java).cancel(ID) } catch (_: Exception) {}
+    }
+
     private fun channel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
@@ -56,7 +61,40 @@ object CommandNotif {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setAutoCancel(true)
+            .setOngoing(true)                 // tetap tampil sampai ditanggapi (tidak mudah terlewat)
             .setContentIntent(pi)
+            // Nyalakan layar seperti panggilan masuk bila sistem mengizinkan, agar perekam
+            // tidak "lupa" menanggapi saat auto-start tidak memungkinkan.
+            .setFullScreenIntent(pi, true)
+            .addAction(R.drawable.ic_mic, "Ya, mulai", pi)
+            .build()
+        ctx.getSystemService(NotificationManager::class.java).notify(ID, n)
+    }
+
+    /**
+     * Permintaan MULAI rekam KAMERA (depan/belakang). Sama seperti rekam suara: dipakai
+     * hanya bila sistem menolak memulai kamera dari latar belakang; membuka JKam lalu
+     * perekaman dimulai dari depan (indikator kamera tetap tampil — transparan).
+     */
+    fun showCameraRequest(ctx: Context, facing: String) {
+        channel(ctx)
+        val which = if (facing == "front") "kamera depan" else "kamera belakang"
+        val intent = Intent(ctx, MainActivity::class.java)
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("cam_cmd", facing)
+        val pi = PendingIntent.getActivity(
+            ctx, 4, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_mic)
+            .setContentTitle("Owner meminta rekam $which")
+            .setContentText("Tekan \"Ya, mulai\" untuk mulai merekam video.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setAutoCancel(true)
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
             .addAction(R.drawable.ic_mic, "Ya, mulai", pi)
             .build()
         ctx.getSystemService(NotificationManager::class.java).notify(ID, n)

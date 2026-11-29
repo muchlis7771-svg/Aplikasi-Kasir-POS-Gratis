@@ -164,7 +164,7 @@
 
             <Button android:id="@+id/battery" style="@style/JKam.Button" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="16dp"
-                android:text="Izinkan berjalan 24 jam (matikan optimasi baterai)"
+                android:text="Izinkan berjalan nonstop (matikan optimasi baterai)"
                 app:icon="@drawable/ic_battery" app:iconTint="#FFFFFF" app:iconGravity="textStart" />
 
             <Button android:id="@+id/btnUpdate" style="@style/JKam.Button" android:layout_width="match_parent"

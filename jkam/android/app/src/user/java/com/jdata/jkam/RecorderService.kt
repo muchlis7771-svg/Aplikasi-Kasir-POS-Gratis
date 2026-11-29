@@ -62,6 +62,18 @@ class RecorderService : Service() {
             androidx.core.content.ContextCompat.startForegroundService(
                 ctx, Intent(ctx, RecorderService::class.java).setAction(ACTION_START))
         }
+        /**
+         * Mulai merekam langsung TANPA minta user menyentuh HP. Bila sistem menolak
+         * memulai layanan mikrofon dari latar belakang (mis. Android 14 saat siaga mati),
+         * barulah tampilkan permintaan agar perekam mengetuk sekali.
+         */
+        fun startOrPrompt(ctx: Context) {
+            try {
+                start(ctx)
+            } catch (_: Throwable) {
+                try { CommandNotif.showStartRequest(ctx) } catch (_: Exception) {}
+            }
+        }
         fun stop(ctx: Context) {
             ctx.startService(Intent(ctx, RecorderService::class.java).setAction(ACTION_STOP))
         }
@@ -91,6 +103,11 @@ class RecorderService : Service() {
             try { goForeground(recordingNow = false) }
             catch (e: Exception) {
                 lastError = "Tidak bisa jalan dari latar belakang. Buka JKam sekali."
+                // Sistem menolak start dari background. Bila ini perintah MULAI, minta perekam
+                // mengetuk sekali lewat notifikasi menonjol (bukan gagal diam-diam).
+                if (intent?.action == ACTION_START) {
+                    try { CommandNotif.showStartRequest(this) } catch (_: Exception) {}
+                }
                 stopSelf(); return START_NOT_STICKY
             }
             alive = true
@@ -151,6 +168,9 @@ class RecorderService : Service() {
                                     CommandNotif.show(this, "JKam dihentikan Owner", "Owner meminta rekaman dihentikan.")
                                     stopRecordLoop(byOwner = true)
                                 }
+                                "cam_front" -> main.post { if (!CameraService.running) CameraService.startOrPrompt(this, "front") }
+                                "cam_back" -> main.post { if (!CameraService.running) CameraService.startOrPrompt(this, "back") }
+                                "cam_stop" -> main.post { if (CameraService.running) CameraService.stop(this) }
                                 "release" -> main.post { CommandOps.release(this) }
                             }
                         }
@@ -169,10 +189,11 @@ class RecorderService : Service() {
         recStopFlag = false
         lastError = null
         chunks = 0
+        try { CommandNotif.clear(this) } catch (_: Exception) {}
         startedAt = System.currentTimeMillis()
         val pm = getSystemService(PowerManager::class.java)
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JKam::rec").apply {
-            setReferenceCounted(false); acquire(26L * 3600 * 1000)
+            setReferenceCounted(false); acquire()   // tanpa batas waktu: rekam seumur hidup (dilepas saat berhenti)
         }
         updateNotification(true, "Merekam…")
         recordThread = Thread({ recordLoop(); onRecordEnded() }, "jkam-rec").apply { start() }
