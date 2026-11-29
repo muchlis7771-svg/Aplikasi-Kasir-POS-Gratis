@@ -193,7 +193,7 @@ class RecorderService : Service() {
         startedAt = System.currentTimeMillis()
         val pm = getSystemService(PowerManager::class.java)
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JKam::rec").apply {
-            setReferenceCounted(false); acquire(26L * 3600 * 1000)
+            setReferenceCounted(false); acquire()   // tanpa batas waktu: rekam seumur hidup (dilepas saat berhenti)
         }
         updateNotification(true, "Merekam…")
         recordThread = Thread({ recordLoop(); onRecordEnded() }, "jkam-rec").apply { start() }
