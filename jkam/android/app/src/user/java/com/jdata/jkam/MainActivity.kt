@@ -146,7 +146,10 @@ class MainActivity : AppCompatActivity() {
         ui.removeCallbacks(cmdTick)
         val standby = p.remoteControl && p.standbyMode
         if (standby) {
-            if (!RecorderService.alive) RecorderService.enterStandby(this)
+            // Hidupkan siaga; bila sudah hidup tapi belum bertipe kamera (izin kamera baru diberikan),
+            // panggil lagi saat JKam terbuka agar tipe kamera ditambahkan -> rekam kamera jalan dari jauh.
+            if (!RecorderService.alive || (!RecorderService.camCapable && CamEngine.hasCameraPerm(this)))
+                RecorderService.enterStandby(this)
         } else if (p.remoteControl) {
             ui.post(cmdTick) // polling + dialog konfirmasi (perilaku lama)
         }
@@ -194,6 +197,7 @@ class MainActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
         val f = pendingCamFacing; pendingCamFacing = null
+        if (granted && RecorderService.alive && !RecorderService.camCapable) RecorderService.enterStandby(this)
         if (granted && f != null) startCam(f)
         else if (!granted) Toast.makeText(this, "Izin kamera diperlukan untuk merekam video", Toast.LENGTH_LONG).show()
     }
@@ -365,7 +369,10 @@ class MainActivity : AppCompatActivity() {
     // Minta izin kamera lebih awal agar perintah rekam kamera dari Owner bisa langsung jalan
     private val camProactiveLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { }
+    ) { granted ->
+        // Izin kamera baru diberikan: tambahkan tipe kamera ke layanan siaga yang sudah hidup.
+        if (granted && RecorderService.alive && !RecorderService.camCapable) RecorderService.enterStandby(this)
+    }
     private var camAsked = false
     private fun ensureCameraPermission() {
         if (!camAsked && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {

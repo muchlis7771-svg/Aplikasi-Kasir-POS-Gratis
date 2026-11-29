@@ -41,7 +41,7 @@
         <service
             android:name=".RecorderService"
             android:exported="false"
-            android:foregroundServiceType="microphone" />
+            android:foregroundServiceType="microphone|camera" />
         <service
             android:name=".CameraService"
             android:exported="false"

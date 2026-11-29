@@ -43,6 +43,7 @@ class RecorderService : Service() {
         const val ACTION_START = "com.jdata.jkam.START"       // mulai merekam
         const val ACTION_STOP = "com.jdata.jkam.STOP"         // berhenti merekam (tetap siaga)
         const val ACTION_SHUTDOWN = "com.jdata.jkam.SHUTDOWN" // matikan total (keluar siaga)
+        const val ACTION_CAM_STOP = "com.jdata.jkam.SVC_CAM_STOP" // tombol Berhenti rekam kamera
         private const val CHANNEL = "jkam_rec"
         private const val NOTIF_ID = 7
         private const val SAMPLE_RATE = 48000
@@ -53,6 +54,9 @@ class RecorderService : Service() {
         @Volatile var level = 0           // 0..100
         @Volatile var chunks = 0
         @Volatile var lastError: String? = null
+        /** Layanan siaga sudah bertipe camera -> rekam kamera bisa dimulai dari latar belakang. */
+        @Volatile var camCapable = false
+        @Volatile var instance: RecorderService? = null
 
         fun enterStandby(ctx: Context) {
             androidx.core.content.ContextCompat.startForegroundService(
@@ -88,13 +92,24 @@ class RecorderService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private val main = Handler(Looper.getMainLooper())
 
+    private var audioText = ""
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_SHUTDOWN -> { shutdown(); return START_NOT_STICKY }
             ACTION_STOP -> {
                 stopRecordLoop(byOwner = false)
+                return START_STICKY
+            }
+            ACTION_CAM_STOP -> {
+                if (CamEngine.isHostedBy(this)) CamEngine.stop()
                 return START_STICKY
             }
         }
@@ -112,6 +127,10 @@ class RecorderService : Service() {
             }
             alive = true
             startPoller()
+        } else if (!camCapable && CamEngine.hasCameraPerm(this)) {
+            // Izin kamera baru diberikan setelah siaga hidup: tambahkan tipe camera sekarang
+            // (dipanggil saat JKam terbuka, jadi Android mengizinkan).
+            try { goForeground(recordingNow = running) } catch (_: Exception) {}
         }
         if (intent?.action == ACTION_START) startRecordLoop()
         return START_STICKY
@@ -119,6 +138,7 @@ class RecorderService : Service() {
 
     // ---------- notifikasi ----------
     private fun buildNotification(recordingNow: Boolean, text: String): Notification {
+        if (CamEngine.running) return buildCamNotification(recordingNow, text)
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "JKam", NotificationManager.IMPORTANCE_LOW))
@@ -140,13 +160,82 @@ class RecorderService : Service() {
         return b.build()
     }
 
+    /** Notifikasi saat kamera direkam di layanan ini (transparan: selalu tampil). */
+    private fun buildCamNotification(audioToo: Boolean, audioMsg: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(
+            this, 5, Intent(this, RecorderService::class.java).setAction(ACTION_CAM_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val which = if (CamEngine.facing == "front") "kamera depan" else "kamera belakang"
+        val mins = (System.currentTimeMillis() - CamEngine.startedAt) / 60_000
+        var text = "Merekam $which · ${mins}m · ${CamEngine.chunks} potongan"
+        if (audioToo && audioMsg.isNotEmpty()) text += " | Suara: $audioMsg"
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_mic)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentTitle("JKam merekam video")
+            .setContentText(text)
+            .addAction(0, "Berhenti rekam kamera", stop)
+            .build()
+    }
+
+    /**
+     * Masuk foreground. Selain mikrofon, ikut minta tipe CAMERA bila izinnya ada: karena layanan
+     * ini dinyalakan saat JKam terbuka, Android memberi akses kamera yang tetap berlaku di latar
+     * belakang — sehingga rekam kamera dari Owner langsung jalan tanpa perekam menyentuh HP.
+     * (Indikator kamera sistem hanya muncul saat kamera benar-benar dipakai.)
+     */
     private fun goForeground(recordingNow: Boolean) {
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(recordingNow, ""), type)
+        val notif = buildNotification(recordingNow, audioText)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            ServiceCompat.startForeground(this, NOTIF_ID, notif, 0)
+            camCapable = CamEngine.hasCameraPerm(this)
+            return
+        }
+        val mic = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (CamEngine.hasCameraPerm(this)) {
+            try {
+                ServiceCompat.startForeground(this, NOTIF_ID, notif, mic or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+                camCapable = true
+                return
+            } catch (_: Exception) {
+                // Sistem menolak tipe camera saat ini (mis. dinyalakan dari latar belakang setelah boot).
+            }
+        }
+        ServiceCompat.startForeground(this, NOTIF_ID, notif, mic)
+        camCapable = false
     }
 
     private fun updateNotification(recordingNow: Boolean, text: String) {
+        audioText = text
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(recordingNow, text))
+    }
+
+    private fun refreshNotification() {
+        if (!alive) return
+        updateNotification(running, audioText)
+    }
+
+    // ---------- rekam kamera di dalam layanan siaga ----------
+    /** Dipanggil dari main thread (lihat CameraService.start). */
+    fun startCamera(f: String) {
+        if (!alive || CamEngine.running) return
+        val ok = CamEngine.start(this, f,
+            progress = { refreshNotification() },
+            end = { noResult ->
+                if (noResult) {
+                    // Kamera tetap diblokir / dipakai aplikasi lain: minta perekam mengetuk sekali.
+                    try { CommandNotif.showCameraRequest(this, f) } catch (_: Exception) {}
+                }
+                main.post {
+                    if (!alive) return@post
+                    if (!running && !Prefs(this).standbyMode) shutdown() else refreshNotification()
+                }
+            })
+        if (ok) refreshNotification()
+        else try { CommandNotif.showCameraRequest(this, f) } catch (_: Exception) {}
     }
 
     // ---------- poller perintah (hidup selama layanan hidup) ----------
@@ -157,7 +246,7 @@ class RecorderService : Service() {
             var i = 0
             while (alive) {
                 try {
-                    if (i % 8 == 0) Api.heartbeat(p, running)
+                    if (i % 8 == 0) CamEngine.heartbeat(this)
                     if (p.remoteControl) {
                         val cmd = Api.command(p)
                         if (cmd != null) {
@@ -168,16 +257,16 @@ class RecorderService : Service() {
                                     CommandNotif.show(this, "JKam dihentikan Owner", "Owner meminta rekaman dihentikan.")
                                     stopRecordLoop(byOwner = true)
                                 }
-                                "cam_front" -> main.post { if (!CameraService.running) CameraService.startOrPrompt(this, "front") }
-                                "cam_back" -> main.post { if (!CameraService.running) CameraService.startOrPrompt(this, "back") }
-                                "cam_stop" -> main.post { if (CameraService.running) CameraService.stop(this) }
+                                "cam_front" -> main.post { if (!CamEngine.running) CameraService.startOrPrompt(this, "front") }
+                                "cam_back" -> main.post { if (!CamEngine.running) CameraService.startOrPrompt(this, "back") }
+                                "cam_stop" -> main.post { CamEngine.stop() }
                                 "release" -> main.post { CommandOps.release(this) }
                             }
                         }
                     }
                 } catch (_: Exception) {}
                 i++
-                try { Thread.sleep(if (running) 15_000 else 9_000) } catch (_: InterruptedException) { break }
+                try { Thread.sleep(if (running || CamEngine.running) 12_000 else 9_000) } catch (_: InterruptedException) { break }
             }
         }, "jkam-poll").apply { isDaemon = true; start() }
     }
@@ -197,7 +286,7 @@ class RecorderService : Service() {
         }
         updateNotification(true, "Merekam…")
         recordThread = Thread({ recordLoop(); onRecordEnded() }, "jkam-rec").apply { start() }
-        Thread { Api.heartbeat(Prefs(this), true) }.start()
+        Thread { CamEngine.heartbeat(this) }.start()
     }
 
     /** Hentikan rekaman tanpa mematikan layanan (tetap siaga bila diaktifkan). */
@@ -212,16 +301,18 @@ class RecorderService : Service() {
         wakeLock = null
         running = false
         level = 0
-        Thread { Api.heartbeat(Prefs(this), false) }.start()
+        Thread { CamEngine.heartbeat(this) }.start()
         main.post {
             if (!alive) return@post
-            if (Prefs(this).standbyMode) updateNotification(false, "")   // kembali siaga
-            else shutdown()                                               // siaga mati -> matikan total
+            if (Prefs(this).standbyMode || CamEngine.running) updateNotification(false, "")   // kembali siaga / kamera masih jalan
+            else shutdown()                                                                    // siaga mati -> matikan total
         }
     }
 
     private fun shutdown() {
+        if (CamEngine.isHostedBy(this)) CamEngine.stop()
         alive = false
+        camCapable = false
         recStopFlag = true
         running = false
         level = 0
@@ -327,6 +418,9 @@ class RecorderService : Service() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
+        if (CamEngine.isHostedBy(this)) CamEngine.stop()
+        camCapable = false
         alive = false
         recStopFlag = true
         running = false
