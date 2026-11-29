@@ -58,6 +58,12 @@ android {
     //   JKAM_KEYSTORE          : path file .jks
     //   JKAM_KEYSTORE_PASSWORD : password store (= key password)
     //   JKAM_KEY_ALIAS         : alias (default "jkam")
+    // Kunci tanda tangan TETAP agar pembaruan dalam aplikasi (install APK baru di atas
+    // yang lama) tidak gagal "signature mismatch". Disuplai CI lewat environment:
+    //   JKAM_KEYSTORE          : path file keystore (di-decode CI dari signing-key.b64)
+    //   JKAM_KEYSTORE_PASSWORD : password store (= key password)
+    //   JKAM_KEY_ALIAS         : alias (default "jkamci")
+    // Tanpa env (build lokal biasa) -> pakai debug agar APK tetap bisa dibangun.
     val ksPath = System.getenv("JKAM_KEYSTORE") ?: ""
     val ksPass = System.getenv("JKAM_KEYSTORE_PASSWORD") ?: ""
     val hasReleaseKey = ksPath.isNotBlank() && file(ksPath).exists() && ksPass.isNotBlank()
@@ -67,7 +73,7 @@ android {
             create("release") {
                 storeFile = file(ksPath)
                 storePassword = ksPass
-                keyAlias = System.getenv("JKAM_KEY_ALIAS") ?: "jkam"
+                keyAlias = System.getenv("JKAM_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "jkamci"
                 keyPassword = ksPass
             }
         }
@@ -76,8 +82,6 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Pakai kunci tetap bila tersedia (auto-update mulus); kalau tidak, pakai debug
-            // agar APK tetap bisa dibangun. Untuk produksi, SELALU sediakan JKAM_KEYSTORE.
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release")
                             else signingConfigs.getByName("debug")
         }

@@ -30,8 +30,25 @@ jobs:
           else
             echo "::warning::GOOGLE_SERVICES_JSON belum diisi — APK dibangun tanpa Firebase (pakai polling)"
           fi
+      - name: Siapkan kunci tanda tangan tetap (dari GitHub Secret, bila diisi)
+        working-directory: jkam/android
+        env:
+          JKAM_KEYSTORE_B64: ${{ secrets.JKAM_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$JKAM_KEYSTORE_B64" ]; then
+            printf '%s' "$JKAM_KEYSTORE_B64" | base64 -d > jkam-ci.keystore
+            echo "Kunci tetap aktif — APK bertanda tangan konsisten (auto-update mulus)"
+          else
+            echo "::warning::Secret JKAM_KEYSTORE_B64 belum diisi — APK ditandatangani kunci debug (auto-update butuh pasang ulang manual)"
+          fi
       - name: Build 3 APK
         working-directory: jkam/android
+        env:
+          # Kunci tetap supaya tanda tangan SAMA tiap build -> auto-update dalam aplikasi mulus.
+          # Diisi dari GitHub Secret (tidak disimpan di repo). Bila kosong, build pakai kunci debug.
+          JKAM_KEYSTORE: ${{ github.workspace }}/jkam/android/jkam-ci.keystore
+          JKAM_KEYSTORE_PASSWORD: ${{ secrets.JKAM_KEYSTORE_PASSWORD }}
+          JKAM_KEY_ALIAS: ${{ secrets.JKAM_KEY_ALIAS }}
         run: gradle --no-daemon assembleHeadadminRelease assembleOwnerRelease assembleUserRelease
       - name: Kumpulkan APK
         run: |
