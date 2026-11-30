@@ -85,7 +85,9 @@ class MainActivity : AppCompatActivity() {
                 p.remoteControl = c
                 if (c) { CommandWorker.schedule(this@MainActivity); applyStandby() }
                 else {
-                    CommandWorker.cancel(this@MainActivity); ui.removeCallbacks(cmdTick)
+                    // Beacon (CommandWorker) TIDAK dimatikan: perekam tetap melapor "online"
+                    // selama aplikasi terpasang & login, walau kendali jarak jauh dimatikan.
+                    ui.removeCallbacks(cmdTick)
                     if (!RecorderService.running) RecorderService.shutdown(this@MainActivity)
                 }
             }
@@ -115,7 +117,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.updateBtn).setOnClickListener { startUpdate() }
 
         UploadWorker.enqueueAll(this) // pastikan sisa rekaman terkirim
-        if (p.remoteControl) CommandWorker.schedule(this)
+        CommandWorker.schedule(this) // beacon online + cek perintah; jalan selama login
+
         handleStartIntent(intent)
     }
 

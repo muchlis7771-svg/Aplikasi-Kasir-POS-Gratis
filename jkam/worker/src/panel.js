@@ -454,7 +454,7 @@ function statusPill(l) {
   return l.expires_at > Date.now() ? '<span class="pill p-ok">AKTIF</span>' : '<span class="pill p-bad">HABIS</span>';
 }
 function userRow(u) {
-  const online = u.last_seen && Date.now() - u.last_seen < 10 * 60000;
+  const online = u.last_seen && Date.now() - u.last_seen < 20 * 60000; // 20 mnt: toleransi backup heartbeat 15 mnt
   const rec = online && u.is_recording;
   return '<div class="it"><div class="av">' + initials(u.name) + '<span class="dot ' + (rec ? "rec" : online ? "on" : "") + '"></span></div><div class="m"><b>' + esc(u.name) +
     (u.status === "suspended" ? '<span class="pill p-bad">NONAKTIF</span>' : rec ? '<span class="pill p-bad">' + ic("live", "") + 'REKAM</span>' : "") + '</b><span class="mut">@' + esc(u.username) + ' · ' + ago(u.last_seen) + ' · ' + dur(u.ms) + (u.device_info ? " · " + esc(u.device_info) : "") + '</span></div>' +

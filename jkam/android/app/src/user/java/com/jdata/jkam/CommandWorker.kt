@@ -20,8 +20,12 @@ class CommandWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
     override fun doWork(): Result {
         val p = Prefs(applicationContext)
         if (!p.loggedIn) return Result.success()
-        // Mode Siaga: layanan sudah hidup & memeriksa perintah sendiri (termasuk "release").
+        // Mode Siaga: layanan sudah hidup & memeriksa perintah sendiri (termasuk "release"),
+        // sekaligus mengirim heartbeat tiap ~72 detik.
         if (RecorderService.alive) return Result.success()
+        // Layanan latar sedang mati (sering karena OEM membekukan aplikasi saat HP diam, mis.
+        // tengah malam). Kirim heartbeat tiap siklus ini (~15 menit) supaya status tetap "online".
+        try { Api.heartbeat(p, false) } catch (_: Throwable) {}
         if (!p.remoteControl) {
             // Kendali jarak jauh mati: tetap cek, tapi hanya proses "release".
             val c = Api.command(p) ?: return Result.success()
