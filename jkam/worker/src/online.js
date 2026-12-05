@@ -32,7 +32,11 @@ export const ONLINE_HTML = String.raw`<!doctype html>
     HP OPPO/Xiaomi suka <b>membekukan aplikasi latar belakang</b> saat HP diam lama (mis. tengah malam), jadi perekam tampil <b>offline</b>. Ikuti langkah di bawah supaya JKam tidak dibekukan dan tetap online.
   </div>
 
-  <div class="key">⭐ Yang paling penting: set baterai JKam ke <b>"Tidak Dibatasi"</b> (langkah 2). Tanpa ini, langkah lain kurang ampuh.</div>
+  <div class="key">ℹ️ Di pengaturan HP, aplikasi ini bisa muncul dengan nama <b>"Kalkulator"</b> (nama samaran) — carilah itu kalau tidak menemukan "JKam".</div>
+
+  <div class="key">⭐ Yang paling penting: set baterai ke <b>"Tidak Dibatasi"</b> (langkah 2). Tanpa ini, langkah lain kurang ampuh.</div>
+
+  <div class="key" style="background:#FEE2E2;border-color:#fecaca;color:#991b1b">⚠️ Kalau saat menyalakan sebuah izin muncul <b>"Aplikasi tidak diberi akses / setelan dibatasi"</b>, itu wajar untuk aplikasi dari APK. Buka dulu: di halaman <b>Info aplikasi</b> ketuk <b>⋮ (titik tiga di kanan atas)</b> → <b>"Izinkan setelan yang dibatasi"</b>. Setelah itu izinnya bisa dinyalakan.</div>
 
   <div class="sect">Di dalam aplikasi JKam</div>
   <div class="step"><div class="num">A</div><div><h3>Update & nyalakan izin</h3><p>Pastikan JKam versi terbaru. Buka <b>Setelan JKam</b> → tekan <b>"Izinkan berjalan nonstop (matikan optimasi baterai)"</b> dan <b>"Izinkan rekam otomatis setelah HP restart"</b>.</p></div></div>
@@ -43,6 +47,8 @@ export const ONLINE_HTML = String.raw`<!doctype html>
   <div class="step"><div class="num">3</div><div><h3>Jangan Optimalkan</h3><p>Lepas JKam dari optimasi baterai otomatis.</p><span class="path">Pengaturan → Baterai → Pengaturan Baterai Lainnya → Optimalkan Penggunaan Baterai → Semua Aplikasi → JKam → Jangan Optimalkan</span></div></div>
   <div class="step"><div class="num">4</div><div><h3>Izinkan aktivitas latar belakang</h3><span class="path">Pengaturan → Manajemen Aplikasi → JKam → Penggunaan Baterai → Izinkan aktivitas latar belakang</span></div></div>
   <div class="step"><div class="num">5</div><div><h3>Kunci di Aplikasi Terbaru</h3><p>Buka layar <b>aplikasi terbaru</b> (recent) → temukan kartu JKam → <b>geser kartunya ke bawah</b> sampai muncul ikon gembok, lalu ketuk gembok. (Di sebagian ColorOS: ketuk ⋮ di atas kartu → <b>Kunci</b>.) Kartu terkunci tidak ikut terhapus saat "bersihkan semua".</p></div></div>
+  <div class="step"><div class="num">6</div><div><h3>Matikan "Kelola aplikasi jika tidak digunakan"</h3><p>Kalau menyala, HP bisa menjeda aplikasi saat jarang dipakai.</p><span class="path">Pengaturan → Manajemen Aplikasi → JKam (Kalkulator) → matikan "Kelola aplikasi jika tidak digunakan"</span></div></div>
+  <div class="step"><div class="num">7</div><div><h3>Izinkan "Menampilkan di atas aplikasi lainnya"</h3><p>Untuk rekam otomatis setelah HP restart. Kalau diblokir, buka dulu setelan dibatasi (lihat kotak merah di atas).</p><span class="path">Info aplikasi JKam (Kalkulator) → Menampilkan di atas aplikasi lainnya → Izinkan</span></div></div>
 
   <div class="sect">Xiaomi (MIUI/HyperOS)</div>
   <div class="step"><div class="num">1</div><div><h3>Autostart</h3><span class="path">Setelan → Aplikasi → Kelola aplikasi → JKam → Mulai otomatis → aktifkan</span></div></div>
