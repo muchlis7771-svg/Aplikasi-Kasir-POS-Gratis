@@ -35,6 +35,7 @@ button,input,select{font:inherit;color:inherit}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:var(--sh)}
 .stat .v{font-size:22px;font-weight:800;letter-spacing:-.3px;margin-top:10px}.stat .l{font-size:12.5px;color:var(--mut)}
 .stat .v .mut{font-size:14px;font-weight:600}
+.stat.clk{cursor:pointer;transition:transform .12s}.stat.clk:active{transform:scale(.96)}
 .ib{width:40px;height:40px;border-radius:12px;display:grid;place-items:center}
 .c-v{background:#F3EEFF;color:#6D28D9}.c-g{background:#E7F8F1;color:#059669}.c-a{background:#FEF3E2;color:#B45309}
 .c-b{background:#E8F1FE;color:#2563EB}.c-r{background:#FFE9EE;color:#E11D48}.c-s{background:#EEF2F6;color:#475569}.c-p{background:#FDEBF5;color:#DB2777}
@@ -188,6 +189,46 @@ function actionSheet(title, items, onPick) {
   document.body.appendChild(m);
 }
 
+// ===================== PESAN / INBOX (Head Admin <-> Owner) =====================
+function chatHTML() {
+  return '<div id="cmsgs" style="display:flex;flex-direction:column;gap:8px;padding:12px;min-height:180px;max-height:50vh;overflow:auto"></div>' +
+    '<form id="cform" class="row" style="padding:0 12px 12px;gap:8px"><input id="cin" placeholder="Tulis pesan…" style="flex:1" required><button class="btn s">' + ic("ok") + '</button></form>';
+}
+function chatBubble(m, role) {
+  const mine = m.sender === role;
+  return '<div style="align-self:' + (mine ? "flex-end" : "flex-start") + ';max-width:78%;background:' + (mine ? "#6D28D9" : "#F1F5F9") + ';color:' + (mine ? "#fff" : "#0F172A") + ';padding:9px 13px;border-radius:14px;font-size:13.5px;line-height:1.4">' +
+    esc(m.body) + '<div style="font-size:10px;opacity:.65;margin-top:4px">' + dt(m.created_at) + '</div></div>';
+}
+async function wireChat(root, ownerId, role) {
+  const box = $("#cmsgs", root);
+  const load = async () => {
+    const path = role === "admin" ? "/api/admin/messages?owner_id=" + ownerId : "/api/owner/messages";
+    const { messages } = await api(path);
+    box.innerHTML = messages.length ? messages.map((m) => chatBubble(m, role)).join("") : '<div class="mut" style="margin:auto">Belum ada pesan. Mulai percakapan.</div>';
+    box.scrollTop = box.scrollHeight;
+  };
+  await load();
+  $("#cform", root).onsubmit = async (e) => {
+    e.preventDefault();
+    const inp = $("#cin", root); const text = inp.value.trim(); if (!text) return;
+    inp.value = "";
+    const path = role === "admin" ? "/api/admin/messages" : "/api/owner/messages";
+    const b = role === "admin" ? { owner_id: ownerId, body: text } : { body: text };
+    await api(path, { method: "POST", body: b });
+    await load();
+  };
+}
+function chatModal(ownerId, ownerName) {
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = '<div class="sheet" style="display:flex;flex-direction:column;padding:0;overflow:hidden">' +
+    '<div style="padding:16px 16px 0"><h2 style="margin:0 0 4px">' + ic("inbox") + ' Pesan · ' + esc(ownerName) + '</h2></div>' +
+    chatHTML() +
+    '<div style="padding:0 16px 16px"><button class="btn o w" data-x>Tutup</button></div></div>';
+  m.onclick = (e) => { if (e.target === m || e.target.hasAttribute("data-x")) m.remove(); };
+  document.body.appendChild(m);
+  wireChat(m, ownerId, "admin");
+}
+
 function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
 async function api(path, opt = {}) {
   const r = await fetch(path, { ...opt, headers: { "Content-Type": "application/json", ...(TOKEN ? { Authorization: "Bearer " + TOKEN } : {}) }, body: opt.body ? JSON.stringify(opt.body) : undefined });
@@ -262,19 +303,61 @@ function renderLogin(mode) {
   draw();
 }
 
+// Gestur tarik-layar-ke-bawah (pull-to-refresh) untuk dashboard Owner — pengganti tombol
+// "Perbarui" manual. Dipasang sekali saja (dijaga lewat window._jkPTR) karena layout()
+// hanya dipanggil sekali per sesi boot, tapi flag ini berjaga seandainya suatu saat dipanggil ulang.
+function attachPullToRefresh(onRefresh) {
+  if (window._jkPTR) return;
+  window._jkPTR = true;
+  const THRESH = 68;
+  const ind = document.createElement("div");
+  ind.style.cssText = "position:fixed;top:-46px;left:0;right:0;height:46px;display:flex;align-items:center;justify-content:center;transition:top .2s;z-index:80;pointer-events:none;";
+  ind.innerHTML = '<div class="spin" style="width:20px;height:20px"></div>';
+  document.body.appendChild(ind);
+  let startY = 0, dragging = false, busy = false;
+  document.addEventListener("touchstart", (e) => {
+    if (busy || document.querySelector(".modal") || window.scrollY > 0) { dragging = false; return; }
+    startY = e.touches[0].clientY; dragging = true;
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!dragging) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 0) { ind.style.top = "-46px"; return; }
+    ind.style.transition = "none";
+    ind.style.top = Math.min(dy - 46, 24) + "px";
+  }, { passive: true });
+  document.addEventListener("touchend", () => {
+    if (!dragging) return;
+    dragging = false;
+    ind.style.transition = "top .2s";
+    const pulled = parseFloat(ind.style.top || "-46") >= THRESH - 46;
+    ind.style.top = "-46px";
+    if (pulled && !busy) { busy = true; try { onRefresh(); } finally { setTimeout(() => { busy = false; }, 500); } }
+  });
+}
+
 // ===================== LAYOUT =====================
 function layout(tabs, render) {
-  const roleLabel = ME.role === "headadmin" ? "Head Admin" : "Owner";
+  const isAdmin = ME.role === "headadmin";
+  const roleLabel = isAdmin ? "Head Admin" : "Owner";
+  // Dashboard Head Admin tetap pakai tombol "Perbarui" manual. Dashboard Owner TIDAK lagi
+  // punya tombol ini -> diganti gestur tarik-layar-ke-bawah (pull-to-refresh), lebih umum
+  // dipakai di aplikasi mobile dan tidak memenuhi header dengan tombol.
   shell('<div class="top"><img src="/logo.svg" alt=""><div class="t"><b>JKam</b><span>' + esc(ME.name || ME.username) + '</span></div><div class="sp"></div>' +
-    '<button class="ic-btn" id="rf" title="Perbarui">' + ic("refresh") + '</button><span class="badge">' + ic(ME.role === "headadmin" ? "shield" : "store") + roleLabel + '</span></div>' +
+    (isAdmin ? '<button class="ic-btn" id="rf" title="Perbarui">' + ic("refresh") + '</button>' : '') +
+    '<span class="badge">' + ic(isAdmin ? "shield" : "store") + roleLabel + '</span></div>' +
     '<div class="wrap" id="pg"></div><nav class="nav">' + tabs.map((t) => '<button data-t="' + t[0] + '">' + ic(t[1]) + '<span>' + t[2] + '</span></button>').join("") + '</nav>');
   const go = (t) => { TAB = t; $("#pg").onclick = null; [...document.querySelectorAll(".nav button")].forEach((b) => b.classList.toggle("on", b.dataset.t === t)); $("#pg").innerHTML = '<div class="empty"><div class="spin"></div></div>'; render(t).catch(() => {}); scrollTo(0, 0); };
   $(".nav").onclick = (e) => { const b = e.target.closest("button"); if (b) go(b.dataset.t); };
   window.reload = () => go(TAB);
-  // Tombol perbarui manual (dengan animasi putar)
-  $("#rf").onclick = () => { const s = $("#rf .ico"); s.style.transition = "transform .6s"; s.style.transform = "rotate(360deg)"; setTimeout(() => { s.style.transition = ""; s.style.transform = ""; }, 600); go(TAB); };
+  if (isAdmin) {
+    // Tombol perbarui manual (dengan animasi putar) — khusus Head Admin.
+    $("#rf").onclick = () => { const s = $("#rf .ico"); s.style.transition = "transform .6s"; s.style.transform = "rotate(360deg)"; setTimeout(() => { s.style.transition = ""; s.style.transform = ""; }, 600); go(TAB); };
+  } else {
+    attachPullToRefresh(() => go(TAB));
+  }
   // Perbarui otomatis tiap 30 dtk untuk tab ringkasan/langsung — dilewati saat ada dialog terbuka
-  const autoTabs = { dash: 1, home: 1, rec: 1, users: 1 };
+  const autoTabs = { dash: 1, akt: 1, home: 1, rec: 1, users: 1 };
   clearInterval(window._jkTimer);
   // 8 dtk (dulu 30 dtk) + tab Rekaman/User ikut auto-refresh — hasil rekam suara/kamera
   // lebih cepat terlihat tanpa menekan tombol Perbarui manual.
@@ -446,6 +529,10 @@ async function ownerTab(t) {
     const { users } = await api("/api/owner/users");
     await recordingsView("/api/owner/recordings", '<select data-f="user_id" class="fx"><option value="">Semua user</option>' + users.map((u) => '<option value="' + u.id + '">' + esc(u.name) + '</option>').join("") + '</select>');
   }
+  if (t === "pesan") {
+    pg.innerHTML = '<div class="sec">' + ib("inbox", "c-v") + '<h2>Pesan dengan Head Admin</h2></div><div class="card" style="padding:0;overflow:hidden">' + chatHTML() + '</div>';
+    await wireChat(pg, null, "owner");
+  }
   if (t === "acc") accountTab();
 }
 function statusPill(l) {
@@ -499,10 +586,27 @@ async function adminTab(t) {
     const s = await api("/api/admin/summary");
     pg.innerHTML = '<div class="card hero"><div class="lbl">' + ic("wallet") + 'Pendapatan lisensi 30 hari</div><div class="big">' + rp(s.revenue_30d) + '</div><div>' + s.active_owners + ' owner aktif dari ' + s.owners + ' terdaftar</div></div>' +
       '<div class="grid g3">' +
-      stat("building", s.owners, "Owner terdaftar", "c-v") + stat("check", s.active_owners, "Lisensi aktif", "c-g") + stat("hour", s.pending, "Menunggu aktivasi", "c-a") +
-      stat("users", s.users, "User perekam", "c-b") + stat("live", s.recording_now, "Sedang merekam", "c-r") + stat("db", gb(s.recordings.bytes), "Penyimpanan", "c-s") +
+      stat("building", s.owners, "Owner terdaftar", "c-v", "own") + stat("check", s.active_owners, "Lisensi aktif", "c-g", "lic") + stat("hour", s.pending, "Menunggu aktivasi", "c-a", "lic") +
+      stat("users", s.users, "User perekam", "c-b", "akt") + stat("live", s.recording_now, "Sedang merekam", "c-r", "akt") + stat("db", gb(s.recordings.bytes), "Penyimpanan", "c-s") +
       stat("mic", s.recordings.files, "Potongan rekaman", "c-p") + stat("clock", dur(s.recordings.ms), "Total durasi", "c-b") + stat("trend", s.owners ? Math.round(s.active_owners * 100 / s.owners) + "%" : "0%", "Rasio owner aktif", "c-g") + '</div>' +
       (s.pending ? '<button class="btn w" style="margin-top:14px" onclick="document.querySelector(\'[data-t=lic]\').click()">' + ic("ticket") + 'Proses ' + s.pending + ' pengajuan lisensi</button>' : "");
+    // Kartu dengan data-goto bisa diketuk -> langsung pindah ke tab terkait.
+    pg.onclick = (e) => { const g = e.target.closest("[data-goto]"); if (g) document.querySelector('[data-t="' + g.dataset.goto + '"]').click(); };
+  }
+  if (t === "akt") {
+    const { activity, now } = await api("/api/admin/activity");
+    const row = (a) => '<div class="it"><div class="av" style="position:relative">' + initials(a.name || a.username) +
+      '<span style="position:absolute;right:-2px;bottom:-2px;width:11px;height:11px;border-radius:50%;border:2px solid #fff;background:' + (a.online ? "#059669" : "#CBD5E1") + '"></span></div>' +
+      '<div class="m"><b>' + esc(a.name || a.username) + '</b> <span class="mut">· ' + (a.role === "owner" ? "Owner" : "User") + (a.owner_name ? " milik " + esc(a.owner_name) : "") + '</span>' +
+      '<br><span class="mut">' + (a.online ? (a.is_recording ? "🔴 Sedang merekam" : "Online") : "Terakhir aktif " + ago(a.last_seen)) +
+      (a.device_info ? " · " + esc(a.device_info) : "") + '</span></div></div>';
+    const online = activity.filter((a) => a.online);
+    const offline = activity.filter((a) => !a.online);
+    pg.innerHTML =
+      '<div class="sec">' + ib("live", "c-g") + '<h2>Aktif Sekarang (' + online.length + ')</h2></div><div class="card"><div class="list">' +
+      (online.length ? online.map(row).join("") : emptyBox("live", "Tidak ada yang online saat ini")) + '</div></div>' +
+      '<div class="sec">' + ib("clock", "c-b") + '<h2>Baru Saja Aktif</h2></div><div class="card"><div class="list">' +
+      (offline.length ? offline.slice(0, 30).map(row).join("") : emptyBox("check", "Belum ada riwayat")) + '</div></div>';
   }
   if (t === "lic") {
     const [{ licenses: pend }, { licenses: all }] = await Promise.all([api("/api/admin/licenses?status=pending"), api("/api/admin/licenses")]);
@@ -520,18 +624,24 @@ async function adminTab(t) {
     };
   }
   if (t === "own") {
-    const { owners } = await api("/api/admin/owners");
+    const [{ owners }, { unread }] = await Promise.all([api("/api/admin/owners"), api("/api/admin/messages/unread")]);
     if (!PACKAGES.length) PACKAGES = (await api("/api/admin/packages")).packages;
+    const unreadMap = Object.fromEntries(unread.map((u) => [u.owner_id, u.n]));
     pg.innerHTML = '<div class="row" style="margin-bottom:12px"><h2 class="fx" style="margin:0">Semua Owner</h2><input id="q" placeholder="Cari…" style="max-width:180px"></div><div class="card"><div class="list" id="ol">' +
       (owners.length ? owners.map((o) => {
         const act = o.expires_at && o.expires_at > Date.now();
+        const un = unreadMap[o.id] || 0;
         return '<div class="it" data-s="' + esc((o.name + " " + o.username).toLowerCase()) + '"><div class="av">' + initials(o.name) + '<span class="dot ' + (o.recording_now ? "rec" : act ? "on" : "") + '"></span></div><div class="m"><b>' + esc(o.name) +
           (o.status === "suspended" ? '<span class="pill p-bad">SUSPEND</span>' : act ? '<span class="pill p-ok">' + esc(o.package_name) + '</span>' : '<span class="pill p-warn">' + (o.pending ? "MENUNGGU" : "TIDAK AKTIF") + '</span>') + '</b>' +
           '<span class="mut">@' + esc(o.username) + (o.phone ? " · " + esc(o.phone) : "") + '<br>' + o.user_count + ' user · ' + (o.recording_now ? o.recording_now + " merekam · " : "") + gb(o.bytes) + (o.expires_at ? " · s/d " + dshort(o.expires_at) : "") + '</span></div>' +
+          (un ? '<button class="btn k s" data-msg="' + o.id + '" data-n="' + esc(o.name) + '" style="margin-right:6px;position:relative">' + ic("inbox") + '<span style="position:absolute;top:-4px;right:-4px;background:#E11D48;color:#fff;border-radius:9px;font-size:10px;padding:1px 5px">' + un + '</span></button>'
+             : '<button class="btn o s" data-msg="' + o.id + '" data-n="' + esc(o.name) + '" style="margin-right:6px">' + ic("inbox") + '</button>') +
           '<button class="btn o s" data-o="' + o.id + '" data-st="' + o.status + '" data-n="' + esc(o.name) + '">' + ic("more") + '</button></div>';
       }).join("") : '' + emptyBox("building", "Belum ada owner terdaftar") + '') + '</div></div><div id="ou"></div>';
     $("#q").oninput = (e) => document.querySelectorAll("#ol .it").forEach((r) => r.classList.toggle("hide", !r.dataset.s.includes(e.target.value.toLowerCase())));
     $("#ol").onclick = (e) => {
+      const msg = e.target.closest("[data-msg]");
+      if (msg) { chatModal(msg.dataset.msg, msg.dataset.n); return; }
       const b = e.target.closest("[data-o]"); if (!b) return;
       const id = b.dataset.o, act = b.dataset.st === "active";
       actionSheet(b.dataset.n, [["grant", "cal", "Beri / perpanjang lisensi", "", "c-v"], ["users", "users", "Lihat user perekam", "", "c-b"], ["pw", "key", "Reset password", "", "c-s"],
@@ -598,7 +708,7 @@ async function adminTab(t) {
   }
   if (t === "acc") accountTab();
 }
-const stat = (i, v, l, c) => '<div class="stat">' + ib(i, c || "c-v") + '<div class="v">' + v + '</div><div class="l">' + l + '</div></div>';
+const stat = (i, v, l, c, goto) => '<div class="stat' + (goto ? ' clk' : '') + '"' + (goto ? ' data-goto="' + goto + '"' : '') + '>' + ib(i, c || "c-v") + '<div class="v">' + v + '</div><div class="l">' + l + '</div></div>';
 
 // Satu baris kode lisensi di panel Head Admin.
 function codeRow(c) {
@@ -640,8 +750,8 @@ async function boot() {
   if (!TOKEN) return renderLogin();
   try { ME = (await api("/api/me")).account; } catch (_) { return; }
   if (APP && ME.role !== APP) return logout(true);
-  if (ME.role === "headadmin") layout([["dash", "dash", "Dashboard"], ["lic", "ticket", "Lisensi"], ["code", "tag", "Kode"], ["own", "building", "Owner"], ["pkg", "pkg", "Paket"], ["acc", "user", "Akun"]], adminTab);
-  else if (ME.role === "owner") layout([["home", "home", "Beranda"], ["users", "users", "User"], ["rec", "mic", "Rekaman"], ["acc", "user", "Akun"]], ownerTab);
+  if (ME.role === "headadmin") layout([["dash", "dash", "Dashboard"], ["akt", "live", "Aktivitas"], ["lic", "ticket", "Lisensi"], ["code", "tag", "Kode"], ["own", "building", "Owner"], ["pkg", "pkg", "Paket"], ["acc", "user", "Akun"]], adminTab);
+  else if (ME.role === "owner") layout([["home", "home", "Beranda"], ["users", "users", "User"], ["rec", "mic", "Rekaman"], ["pesan", "inbox", "Pesan"], ["acc", "user", "Akun"]], ownerTab);
   else { shell('<div class="login"><div class="box" style="text-align:center"><img class="logo" src="/logo.svg"><h1>JKam User</h1><p class="sub">Akun user dipakai di aplikasi <b>JKam User</b> untuk merekam.</p><button class="btn" onclick="logout()">Keluar</button></div></div>'); }
 }
 boot();

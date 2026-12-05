@@ -112,6 +112,18 @@ CREATE TABLE IF NOT EXISTS fcm_tokens (
   updated_at INTEGER NOT NULL
 );
 
+-- Pesan langsung antara Head Admin dan Owner (satu percakapan per owner).
+CREATE TABLE IF NOT EXISTS messages (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id      INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  sender        TEXT NOT NULL CHECK (sender IN ('admin','owner')),
+  body          TEXT NOT NULL,
+  created_at    INTEGER NOT NULL,
+  read_by_admin INTEGER NOT NULL DEFAULT 0,
+  read_by_owner INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_msg_owner ON messages(owner_id, created_at);
+
 -- Migrasi tabel commands lama: perlebar daftar aksi yang diizinkan.
 -- D1/SQLite tidak bisa mengubah CHECK lewat ALTER, jadi tabel dibangun ulang
 -- dan isinya (perintah yang masih menunggu) disalin. Aman dijalankan berulang.

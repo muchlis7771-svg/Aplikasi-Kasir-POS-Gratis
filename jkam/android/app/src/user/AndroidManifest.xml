@@ -15,10 +15,10 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <application android:label="Kalkulator" tools:replace="android:label">
-        <!-- Layar pembuka: kalkulator. Ketik 1111 lalu "=" untuk membuka login. -->
+    <application>
+        <!-- Layar masuk: nama & ikon aplikasi jujur (JKam), bukan samaran. -->
         <activity
-            android:name=".CalculatorActivity"
+            android:name=".LoginActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -27,9 +27,8 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".LoginActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
+            android:name=".ConsentActivity"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="false"

@@ -51,7 +51,7 @@ class StarterActivity : Activity() {
         val p = Prefs(this)
         val facing = intent?.getStringExtra(EXTRA_CAM)
 
-        if (p.loggedIn) {
+        if (p.loggedIn && p.consentGiven) {
             // Aplikasi kini di depan -> layanan siaga boleh ambil tipe kamera/mikrofon.
             if (p.remoteControl && p.standbyMode) {
                 try { RecorderService.enterStandby(this) } catch (_: Throwable) {}

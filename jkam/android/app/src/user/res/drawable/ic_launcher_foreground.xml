@@ -1,33 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ikon kalkulator (penyamaran aplikasi perekam) -->
+
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-
-    <!-- Badan kalkulator -->
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="3.5"
-        android:strokeLineJoin="round"
-        android:pathData="M31,18 h46 a6,6 0 0 1 6,6 v60 a6,6 0 0 1 -6,6 h-46 a6,6 0 0 1 -6,-6 v-60 a6,6 0 0 1 6,-6 z" />
-
-    <!-- Layar -->
-    <path android:fillColor="#FFFFFF" android:pathData="M35,26 h38 v13 h-38 z" />
-
-    <!-- Baris 1 -->
-    <path android:fillColor="#FFFFFF" android:pathData="M35,48 h8 v8 h-8 z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M46,48 h8 v8 h-8 z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M57,48 h8 v8 h-8 z" />
-    <path android:fillColor="#B3FFFFFF" android:pathData="M68,48 h8 v8 h-8 z" />
-    <!-- Baris 2 -->
-    <path android:fillColor="#FFFFFF" android:pathData="M35,59 h8 v8 h-8 z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M46,59 h8 v8 h-8 z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M57,59 h8 v8 h-8 z" />
-    <path android:fillColor="#B3FFFFFF" android:pathData="M68,59 h8 v8 h-8 z" />
-    <!-- Baris 3 -->
-    <path android:fillColor="#FFFFFF" android:pathData="M35,70 h8 v8 h-8 z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M46,70 h8 v8 h-8 z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M57,70 h8 v8 h-8 z" />
-    <path android:fillColor="#B3FFFFFF" android:pathData="M68,70 h8 v8 h-8 z" />
-    <!-- Baris 4 (tombol "=" lebih tinggi aksen) -->
-    <path android:fillColor="#FFFFFF" android:pathData="M35,81 h8 v8 h-8 z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M46,81 h19 v8 h-19 z" />
-    <path android:fillColor="#FFE08A" android:pathData="M68,81 h8 v8 h-8 z" />
+    <group android:translateX="21" android:translateY="21" android:scaleX="0.1289" android:scaleY="0.1289">
+        <path android:fillColor="#00000000" android:strokeColor="#73FFFFFF" android:strokeWidth="18" android:strokeLineCap="round"
+            android:pathData="M118,196a150,150 0,0 0,0 128M86,168a196,196 0,0 0,0 184" />
+        <path android:fillColor="#00000000" android:strokeColor="#73FFFFFF" android:strokeWidth="18" android:strokeLineCap="round"
+            android:pathData="M394,196a150,150 0,0 1,0 128M426,168a196,196 0,0 1,0 184" />
+        <path android:fillColor="#FFFFFF" android:pathData="M256,78h0a60,60 0,0 1,60 60v88a60,60 0,0 1,-120 0v-88a60,60 0,0 1,60 -60z" />
+        <path android:fillColor="#00000000" android:strokeColor="#59FF3D6E" android:strokeWidth="10" android:strokeLineCap="round"
+            android:pathData="M222,150h68M222,182h68M222,214h68" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="26" android:strokeLineCap="round"
+            android:pathData="M156,232a100,100 0,0 0,200 0" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="26" android:strokeLineCap="round"
+            android:pathData="M256,334v60a46,46 0,0 1,-92 0" />
+        <path android:fillColor="#FFFFFF" android:pathData="M350,398m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+    </group>
 </vector>

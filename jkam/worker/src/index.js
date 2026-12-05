@@ -457,6 +457,61 @@ async function adminSummary(env) {
     recording_now: recording.n, revenue_30d: revenue.total });
 }
 
+/**
+ * Siapa saja yang sedang aktif & kapan terakhir aktif (owner + user), untuk dashboard
+ * Head Admin. HANYA identitas akun & waktu — TIDAK ADA data lokasi/GPS/alamat orang yang
+ * direkam di sini maupun di manapun pada aplikasi ini.
+ */
+async function adminActivity(env) {
+  const now = Date.now();
+  const { results } = await env.DB.prepare(
+    `SELECT a.id, a.role, a.username, a.name, a.status, a.last_seen, a.is_recording, a.device_info,
+            a.owner_id, o.name AS owner_name, o.username AS owner_username
+     FROM accounts a LEFT JOIN accounts o ON o.id = a.owner_id
+     WHERE a.role IN ('owner','user')
+     ORDER BY (a.last_seen IS NULL), a.last_seen DESC`
+  ).all();
+  return json({
+    now,
+    activity: results.map((r) => ({
+      id: r.id, role: r.role, username: r.username, name: r.name, status: r.status,
+      last_seen: r.last_seen, is_recording: r.is_recording, device_info: r.device_info,
+      owner_id: r.owner_id, owner_name: r.owner_name, owner_username: r.owner_username,
+      online: !!(r.last_seen && now - r.last_seen < 10 * 60000),
+    })),
+  });
+}
+
+// ---------- PESAN / INBOX (Head Admin <-> Owner) ----------
+async function listMessages(env, ownerId, markReadFor) {
+  const { results } = await env.DB.prepare(
+    "SELECT id, owner_id, sender, body, created_at FROM messages WHERE owner_id = ?1 ORDER BY created_at ASC LIMIT 200"
+  ).bind(ownerId).all();
+  if (markReadFor === "owner") {
+    await env.DB.prepare("UPDATE messages SET read_by_owner = 1 WHERE owner_id = ?1 AND sender = 'admin' AND read_by_owner = 0").bind(ownerId).run();
+  } else if (markReadFor === "admin") {
+    await env.DB.prepare("UPDATE messages SET read_by_admin = 1 WHERE owner_id = ?1 AND sender = 'owner' AND read_by_admin = 0").bind(ownerId).run();
+  }
+  return json({ messages: results });
+}
+
+async function sendMessage(env, ownerId, sender, body) {
+  const text = String(body || "").trim().slice(0, 2000);
+  if (!text) fail(400, "Pesan kosong");
+  await env.DB.prepare(
+    "INSERT INTO messages (owner_id, sender, body, created_at, read_by_admin, read_by_owner) VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+  ).bind(ownerId, sender, text, Date.now(), sender === "admin" ? 1 : 0, sender === "owner" ? 1 : 0).run();
+  return json({ ok: true });
+}
+
+/** Owner mana saja yang punya pesan belum dibaca Head Admin -> untuk lencana di daftar Owner. */
+async function adminUnreadMessages(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT owner_id, COUNT(*) AS n FROM messages WHERE sender = 'owner' AND read_by_admin = 0 GROUP BY owner_id"
+  ).all();
+  return json({ unread: results });
+}
+
 async function adminOwners(env) {
   const now = Date.now();
   const { results } = await env.DB.prepare(
@@ -826,6 +881,8 @@ async function route(req, env, url) {
     }
     if (p === "/api/owner/recordings" && M === "GET") return listRecordings(env, url, { owner_id: acc.id });
     if (p === "/api/owner/recordings/delete" && M === "POST") return bulkDelete(req, env, acc);
+    if (p === "/api/owner/messages" && M === "GET") return listMessages(env, acc.id, "owner");
+    if (p === "/api/owner/messages" && M === "POST") return sendMessage(env, acc.id, "owner", (await body(req)).body);
   }
 
   // head admin
@@ -833,6 +890,10 @@ async function route(req, env, url) {
     need(acc, "headadmin");
     if (p === "/api/admin/summary") return adminSummary(env);
     if (p === "/api/admin/owners") return adminOwners(env);
+    if (p === "/api/admin/activity") return adminActivity(env);
+    if (p === "/api/admin/messages" && M === "GET") return listMessages(env, +url.searchParams.get("owner_id"), "admin");
+    if (p === "/api/admin/messages" && M === "POST") { const b = await body(req); return sendMessage(env, +b.owner_id, "admin", b.body); }
+    if (p === "/api/admin/messages/unread") return adminUnreadMessages(env);
     if ((m = /^\/api\/admin\/owners\/(\d+)$/.exec(p))) {
       if (M === "PATCH") return adminUpdateOwner(req, env, m[1] | 0);
       if (M === "DELETE") return adminDeleteOwner(env, m[1] | 0);

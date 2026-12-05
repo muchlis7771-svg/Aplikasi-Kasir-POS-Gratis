@@ -66,7 +66,9 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun openMain() {
-        startActivity(Intent(this, MainActivity::class.java))
+        // Lewat ConsentActivity dulu: ia yang memutuskan apakah layar persetujuan perlu
+        // ditampilkan (belum pernah disetujui) atau langsung lanjut ke MainActivity.
+        startActivity(Intent(this, ConsentActivity::class.java))
         finish()
     }
 }

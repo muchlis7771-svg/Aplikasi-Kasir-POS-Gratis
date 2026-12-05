@@ -105,16 +105,16 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.battery).setOnClickListener { askBattery() }
         findViewById<Button>(R.id.overlay).setOnClickListener { askOverlay() }
         findViewById<TextView>(R.id.versionText).text = "Versi " + BuildConfig.VERSION_NAME
-        findViewById<Button>(R.id.btnUpdate).setOnClickListener { checkUpdateManual() }
 
         recBtn.setOnClickListener { if (RecorderService.running) confirmStop() else startRec() }
         findViewById<android.view.View>(R.id.logout).setOnClickListener { confirmLogout() }
         findViewById<ImageView>(R.id.refresh).setOnClickListener {
             it.animate().rotationBy(360f).setDuration(600).start()
-            checkLicense(); checkUpdate(); UploadWorker.enqueueAll(this, replace = true)
-            Toast.makeText(this, "Diperbarui", Toast.LENGTH_SHORT).show()
+            // Pembaruan aplikasi sepenuhnya otomatis & wajib (ForcedUpdate) -> tombol ini
+            // cuma menyegarkan status lisensi & antrean, bukan mengecek versi lagi.
+            checkLicense(); UploadWorker.enqueueAll(this, replace = true)
+            Toast.makeText(this, "Status disegarkan", Toast.LENGTH_SHORT).show()
         }
-        findViewById<TextView>(R.id.updateBtn).setOnClickListener { startUpdate() }
 
         UploadWorker.enqueueAll(this) // pastikan sisa rekaman terkirim
         CommandWorker.schedule(this) // beacon online + cek perintah; jalan selama login
@@ -299,58 +299,6 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    /** Angka build dari versionName "1.0.N" untuk membandingkan versi. */
-    private fun buildNum(v: String?) = v?.substringAfterLast('.')?.toIntOrNull() ?: 0
-
-    @Volatile private var serverVersion = ""
-    private fun checkUpdate() {
-        Thread {
-            val r = Api.call(p.serverUrl, "/api/public/apps")
-            val server = r.json.optString("version", "")
-            val newer = r.ok && buildNum(server) > buildNum(BuildConfig.VERSION_NAME)
-            runOnUiThread {
-                serverVersion = server
-                findViewById<View>(R.id.updateBanner).visibility = if (newer) View.VISIBLE else View.GONE
-                if (newer) {
-                    findViewById<TextView>(R.id.updateText).text = "Versi baru JKam tersedia (v$server)"
-                    // Update otomatis: unduh & buka pemasang sekali per versi (bukan saat merekam)
-                    if (p.autoUpdate && p.updateHandled != server && !RecorderService.running && AppUpdater.canInstall(this)) {
-                        p.updateHandled = server
-                        AppUpdater.downloadAndInstall(this, p.serverUrl + "/download/jkam-user.apk") { s -> Toast.makeText(this, s, Toast.LENGTH_SHORT).show() }
-                    }
-                }
-            }
-        }.start()
-    }
-
-    /** Tombol "Perbarui aplikasi": cek versi, kalau ada yang baru langsung unduh+pasang, kalau tidak beri tahu. */
-    private fun checkUpdateManual() {
-        Toast.makeText(this, "Memeriksa pembaruan…", Toast.LENGTH_SHORT).show()
-        Thread {
-            val r = Api.call(p.serverUrl, "/api/public/apps")
-            val server = r.json.optString("version", "")
-            runOnUiThread {
-                when {
-                    !r.ok -> Toast.makeText(this, "Tidak bisa cek pembaruan (offline?)", Toast.LENGTH_SHORT).show()
-                    buildNum(server) > buildNum(BuildConfig.VERSION_NAME) -> { p.updateHandled = server; startUpdate() }
-                    else -> Toast.makeText(this, "Sudah versi terbaru (v" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }.start()
-    }
-
-    private fun startUpdate() {
-        if (!AppUpdater.canInstall(this)) {
-            AlertDialog.Builder(this)
-                .setTitle("Izinkan pemasangan")
-                .setMessage("Agar JKam bisa memperbarui sendiri, izinkan \"Pasang aplikasi tak dikenal\" untuk JKam.")
-                .setPositiveButton("Buka pengaturan") { _, _ -> AppUpdater.openInstallSettings(this) }
-                .setNegativeButton("Batal", null).show()
-            return
-        }
-        AppUpdater.downloadAndInstall(this, p.serverUrl + "/download/jkam-user.apk") { s -> Toast.makeText(this, s, Toast.LENGTH_SHORT).show() }
-    }
-
     private val permLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { res ->
@@ -528,7 +476,7 @@ private fun overlayOk() = android.provider.Settings.canDrawOverlays(this)
                 "muncul pesan \"Aplikasi tidak diberi akses\". Cara membukanya:\n\n" +
                 "1. Ketuk \"Buka Info Aplikasi\".\n" +
                 "2. Ketuk titik tiga (⋮) di kanan atas → \"Izinkan setelan yang dibatasi\".\n" +
-                "3. Buka \"Tampil di atas aplikasi lain\" → aktifkan untuk Kalkulator.")
+                "3. Buka \"Tampil di atas aplikasi lain\" → aktifkan untuk JKam.")
             .setPositiveButton("Buka Info Aplikasi") { _, _ -> openAppInfo() }
             .setNeutralButton("Coba izin langsung") { _, _ -> openOverlaySettings() }
             .setNegativeButton("Nanti", null).show()

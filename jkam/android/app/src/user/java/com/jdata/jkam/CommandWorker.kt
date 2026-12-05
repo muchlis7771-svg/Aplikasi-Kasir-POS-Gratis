@@ -2,8 +2,11 @@ package com.jdata.jkam
 
 import android.content.Context
 import androidx.work.Constraints
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
@@ -19,7 +22,7 @@ import java.util.concurrent.TimeUnit
 class CommandWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val p = Prefs(applicationContext)
-        if (!p.loggedIn) return Result.success()
+        if (!p.loggedIn || !p.consentGiven) return Result.success()
         // Mode Siaga: layanan sudah hidup & memeriksa perintah sendiri (termasuk "release"),
         // sekaligus mengirim heartbeat tiap ~72 detik.
         if (RecorderService.alive) return Result.success()
@@ -64,6 +67,43 @@ class CommandWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
 
         fun cancel(ctx: Context) {
             WorkManager.getInstance(ctx).cancelUniqueWork("jkam-cmd")
+        }
+    }
+}
+
+/**
+ * Bantuan cepat khusus sesaat setelah HP menyala: alih-alih menunggu sampai 15 menit
+ * (siklus CommandWorker biasa) untuk percobaan berikutnya bila siaga gagal bangkit saat
+ * boot (kondisi sistem belum stabil, race boot, dll), worker ini mencoba ulang tiap ~45
+ * detik selama beberapa menit pertama saja. Setelah itu CommandWorker 15-menit yang
+ * mengambil alih selamanya. Jadi walau HP di-restart ribuan kali, siaga selalu dicoba
+ * dibangkitkan berkali-kali dalam menit-menit pertama tanpa perekam/owner menyentuh HP.
+ */
+class BootKickWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+    override fun doWork(): Result {
+        val p = Prefs(applicationContext)
+        if (!p.loggedIn || !p.consentGiven || !p.remoteControl || !p.standbyMode) return Result.success()
+        if (!RecorderService.alive) {
+            try { RecorderService.enterStandby(applicationContext) } catch (_: Throwable) {}
+        }
+        val attempt = inputData.getInt("attempt", 0)
+        // Tetap jadwalkan percobaan berikutnya walau baru saja mencoba -> startForegroundService
+        // bersifat async, jadi status `alive` belum tentu langsung ter-update di titik ini.
+        // Percobaan ekstra yang ternyata tak perlu (siaga sudah hidup) tidak berbahaya: ia
+        // akan langsung berhenti sendiri di awal fungsi kali berikutnya begitu `alive` true.
+        if (!RecorderService.alive && attempt < 8) scheduleKick(applicationContext, attempt + 1)
+        return Result.success()
+    }
+
+    companion object {
+        fun scheduleKick(ctx: Context, attempt: Int = 0) {
+            val data = Data.Builder().putInt("attempt", attempt).build()
+            val req = OneTimeWorkRequestBuilder<BootKickWorker>()
+                .setInitialDelay(45, TimeUnit.SECONDS)
+                .setInputData(data)
+                .addTag("jkam-cmd-kick")
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("jkam-cmd-kick", ExistingWorkPolicy.REPLACE, req)
         }
     }
 }

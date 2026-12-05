@@ -366,7 +366,7 @@ class RecorderService : Service() {
             if (w.finish()) {
                 val dst = File(UploadWorker.pendingDir(this), "${sessionId}_${seq}_${chunkStart}_${dur}_$enhancedFlag.m4a")
                 if (w.file.renameTo(dst)) {
-                    UploadWorker.enqueue(this, dst)
+                    UploadWorker.enqueue(this, dst); UploadWorker.kickDirect(this, dst)
                     chunks++
                 }
             }

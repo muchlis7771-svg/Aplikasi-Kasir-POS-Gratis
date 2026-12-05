@@ -221,7 +221,7 @@ object CamEngine {
             if (usable && file.length() > 10_000) {
                 val dst = File(UploadWorker.pendingDir(svc), "${sessionId}_${seq}_${chunkStartedAt}_${durMs}_0.mp4")
                 if (file.renameTo(dst)) {
-                    UploadWorker.enqueue(svc, dst)
+                    UploadWorker.enqueue(svc, dst); UploadWorker.kickDirect(svc, dst)
                     chunks++
                     saved = true
                 }

@@ -23,13 +23,12 @@ class BootReceiver : BroadcastReceiver() {
             else -> return
         }
         val p = Prefs(ctx)
-        if (!p.loggedIn) return
+        if (!p.loggedIn || !p.consentGiven) return
 
-        // Daftarkan ulang token FCM & jadwalkan poller cadangan.
+        // Daftarkan ulang token FCM & jadwalkan poller cadangan (beacon online selalu jalan
+        // selama login, sama seperti saat aplikasi dibuka -> konsisten dgn MainActivity).
         try { FirebaseMsgService.registerToken(ctx) } catch (_: Throwable) {}
-        if (p.remoteControl) {
-            try { CommandWorker.schedule(ctx) } catch (_: Throwable) {}
-        }
+        try { CommandWorker.schedule(ctx) } catch (_: Throwable) {}
 
         // Hidupkan kembali layanan siaga agar Owner bisa mulai rekam tanpa user menyentuh HP.
         if (p.remoteControl && p.standbyMode) {
@@ -44,6 +43,10 @@ class BootReceiver : BroadcastReceiver() {
             } else if (!RecorderService.alive) {
                 try { RecorderService.enterStandby(ctx) } catch (_: Throwable) {}
             }
+            // Jaring pengaman: HP baru saja menyala, sistem bisa menolak start layanan sesaat.
+            // Coba lagi tiap ~45 detik selama beberapa menit pertama alih-alih menunggu siklus
+            // 15 menit biasa -> siaga pulih lebih cepat tanpa siapa pun menyentuh HP.
+            try { BootKickWorker.scheduleKick(ctx) } catch (_: Throwable) {}
         }
     }
 }

@@ -70,6 +70,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("protect", false)
         set(v) = sp.edit().putBoolean("protect", v).apply()
 
+    // --- Persetujuan pemantauan (wajib sebelum siaga/rekam aktif) ---
+    var consentGiven: Boolean
+        get() = sp.getBoolean("consent_given", false)
+        set(v) = sp.edit().putBoolean("consent_given", v).apply()
+
     val bitRate: Int get() = when (quality) { 0 -> 32000; 2 -> 96000; else -> 48000 }
     val loggedIn: Boolean get() = token.isNotBlank() && serverUrl.isNotBlank()
 
