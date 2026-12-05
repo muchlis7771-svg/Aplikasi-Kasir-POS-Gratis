@@ -401,31 +401,53 @@ function payModal(){
   var b=openModal('Pembayaran',
    '<div class="flex justify-between mb-3"><span class="text-slate-500 font-bold">Subtotal</span><b>'+rp(sub)+'</b></div>'+
    (S.promos.length?selectField('Promo','promo_id',[['','— Tanpa promo —']].concat(S.promos.map(function(p){return [p.id,p.name+' ('+(p.type==='percent'?p.value+'%':rp(p.value))+')']})),''):'')+
-   field('Diskon manual (Rp)','discount','0','number','inputmode="numeric" min="0"')+
+   '<details class="mb-3 bg-slate-50 rounded-2xl px-3 py-2"><summary class="text-sm font-bold text-slate-600 cursor-pointer">Diskon manual &amp; catatan</summary><div class="pt-2">'+field('Diskon manual (Rp)','discount','0','number','inputmode="numeric" min="0"')+field('Catatan (opsional)','note','','text','placeholder="Meja 3 / bungkus"')+'</div></details>'+
    '<div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">Metode bayar</div><div class="grid grid-cols-4 gap-2 mb-3">'+['Tunai','QRIS','Transfer','Debit'].map(function(m,i){return '<button type="button" data-m="'+m+'" class="pm py-2.5 rounded-xl text-sm font-bold border-2 '+(i===0?'border-amber-600 bg-amber-50 text-amber-800':'border-slate-200')+'">'+m+'</button>'}).join('')+'</div>'+
-   '<div id="cashBox">'+field('Uang diterima (Rp)','paid','','number','inputmode="numeric" min="0"')+'<div id="quick" class="flex flex-wrap gap-2 mb-3"></div></div>'+
-   field('Catatan (opsional)','note','','text','placeholder="Meja 3 / bungkus"')+
-   '<div class="bg-slate-50 rounded-2xl p-4 mb-4 space-y-1"><div class="flex justify-between text-sm"><span>Diskon</span><b id="vDisc">Rp 0</b></div><div class="flex justify-between text-lg"><span class="font-bold">Total</span><b id="vTotal"></b></div><div class="flex justify-between text-sm"><span>Kembalian</span><b id="vChg" class="text-amber-800"></b></div></div>'+
+   '<div class="bg-[#1c0f0a] text-white rounded-2xl px-4 py-3 mb-3 flex justify-between items-center"><span class="font-bold text-amber-200">TOTAL BAYAR</span><b id="vTotal" class="text-2xl"></b></div>'+
+   '<div id="vDiscRow" class="hidden text-right text-xs text-slate-500 -mt-2 mb-3">Diskon <b id="vDisc"></b></div>'+
+   '<div id="cashBox">'+
+    '<div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">Uang diterima dari pelanggan</div>'+
+    '<div class="relative mb-2"><span class="absolute left-4 top-1/2 -translate-y-1/2 text-xl font-extrabold text-slate-400">Rp</span><input id="paidIn" inputmode="numeric" autocomplete="off" placeholder="0" class="w-full border-2 border-amber-500 rounded-2xl pl-14 pr-14 py-3 text-3xl font-extrabold text-right tracking-wide focus:outline-none focus:ring-4 focus:ring-amber-200"><button type="button" id="paidClr" class="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-100 text-slate-500 font-bold">✕</button></div>'+
+    '<div id="quick" class="grid grid-cols-3 gap-2 mb-2"></div>'+
+    '<div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Tambah pecahan (ditambahkan)</div>'+
+    '<div class="grid grid-cols-4 gap-1.5 mb-3">'+[1000,2000,5000,10000,20000,50000,100000].map(function(x){return '<button type="button" data-add="'+x+'" class="qa py-2 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-extrabold border border-emerald-200">+'+(x>=1000?x/1000+'rb':x)+'</button>'}).join('')+'<button type="button" id="paidPas" class="py-2 rounded-lg bg-amber-100 text-amber-900 text-xs font-extrabold">Uang pas</button></div>'+
+    '<div id="chgBox" class="rounded-2xl p-4 mb-4 text-center"></div>'+
+   '</div>'+
    '<button id="doPay" class="'+BT+' w-full py-4 text-base">✔ PROSES PEMBAYARAN</button>');
-  var method='Tunai';
-  function calc(){var f=formData(b);var d=0;var p=S.promos.find(function(x){return String(x.id)===f.promo_id});if(p)d+=p.type==='percent'?Math.round(sub*Math.min(p.value,100)/100):Math.round(p.value);d+=Math.max(0,Math.round(Number(f.discount)||0));d=Math.min(d,sub);var t=sub-d;
-    $('#vDisc').textContent='- '+rp(d);$('#vTotal').textContent=rp(t);var paid=Number(f.paid)||0;$('#vChg').textContent=method==='Tunai'?(paid>=t?rp(paid-t):'kurang '+rp(t-paid)):'-';
-    var qs=[t,Math.ceil(t/5000)*5000,Math.ceil(t/10000)*10000,Math.ceil(t/50000)*50000,100000].filter(function(x,i,a){return x>=t&&a.indexOf(x)===i}).slice(0,5);
-    $('#quick').innerHTML=qs.map(function(x,i){return '<button type="button" data-v="'+x+'" class="qv px-3 py-2 rounded-lg bg-slate-100 text-sm font-bold">'+(i===0?'Uang pas':rp(x))+'</button>'}).join('');
-    $$('.qv',b).forEach(function(q){q.onclick=function(){$('[name=paid]',b).value=q.dataset.v;calc()}});return t}
-  $$('input,select',b).forEach(function(el){el.addEventListener('input',calc)});
+  var method='Tunai',total=sub,paidIn=$('#paidIn',b);
+  function num(v){return Number(String(v||'').replace(/[^0-9]/g,''))||0}
+  function setPaid(v){paidIn.value=v?Number(v).toLocaleString('id-ID'):'';calc()}
+  function calc(){var f=formData(b);var d=0;var p=S.promos.find(function(x){return String(x.id)===f.promo_id});if(p)d+=p.type==='percent'?Math.round(sub*Math.min(p.value,100)/100):Math.round(p.value);d+=Math.max(0,Math.round(Number(f.discount)||0));d=Math.min(d,sub);var t=sub-d;total=t;
+    $('#vTotal').textContent=rp(t);$('#vDisc').textContent='- '+rp(d);$('#vDiscRow').classList.toggle('hidden',!d);
+    var btn=$('#doPay');
+    if(method==='Tunai'){
+      var paid=num(paidIn.value),box=$('#chgBox');
+      if(!paidIn.value){box.className='rounded-2xl p-4 mb-4 text-center bg-slate-50 border-2 border-dashed border-slate-300';box.innerHTML='<div class="text-sm font-bold text-slate-500">Masukkan uang yang diterima</div><div class="text-xs text-slate-400 mt-1">atau tekan <b>Uang pas</b> jika pelanggan bayar pas</div>';btn.disabled=true;btn.textContent='Isi uang diterima dulu';btn.classList.add('opacity-50')}
+      else if(paid<t){box.className='rounded-2xl p-4 mb-4 text-center bg-red-50 border-2 border-red-300';box.innerHTML='<div class="text-xs font-extrabold text-red-600 tracking-widest">UANG KURANG</div><div class="text-3xl font-extrabold text-red-600">'+rp(t-paid)+'</div>';btn.disabled=true;btn.textContent='Uang kurang '+rp(t-paid);btn.classList.add('opacity-50')}
+      else{box.className='rounded-2xl p-4 mb-4 text-center bg-emerald-50 border-2 border-emerald-400';box.innerHTML='<div class="flex justify-between text-sm text-slate-600 mb-1"><span>Diterima</span><b>'+rp(paid)+'</b></div><div class="flex justify-between text-sm text-slate-600 mb-2"><span>Total</span><b>- '+rp(t)+'</b></div><div class="text-xs font-extrabold text-emerald-700 tracking-widest">KEMBALIAN</div><div class="text-4xl font-extrabold text-emerald-700">'+rp(paid-t)+'</div>'+(paid-t===0?'<div class="text-xs text-emerald-700 mt-1">Uang pas, tidak ada kembalian</div>':'');btn.disabled=false;btn.textContent='✔ BAYAR · Kembali '+rp(paid-t);btn.classList.remove('opacity-50')}
+      var qs=[Math.ceil(t/5000)*5000,Math.ceil(t/10000)*10000,Math.ceil(t/20000)*20000,Math.ceil(t/50000)*50000,Math.ceil(t/100000)*100000,Math.ceil(t/100000)*100000+50000].filter(function(x,i,a){return x>t&&a.indexOf(x)===i}).slice(0,3);
+      while(qs.length<3)qs.push((qs.length?qs[qs.length-1]:Math.ceil(t/50000)*50000)+50000);
+      $('#quick').innerHTML=qs.map(function(x){return '<button type="button" data-v="'+x+'" class="qv py-3 rounded-xl text-base font-extrabold border-2 '+(num(paidIn.value)===x?'border-amber-600 bg-amber-50 text-amber-900':'border-slate-200 bg-white')+'">'+rp(x)+'</button>'}).join('');
+      $$('.qv',b).forEach(function(q){q.onclick=function(){setPaid(q.dataset.v)}});
+    }else{btn.disabled=false;btn.textContent='✔ PROSES PEMBAYARAN '+method.toUpperCase();btn.classList.remove('opacity-50')}
+    return t}
+  paidIn.addEventListener('input',function(){var v=num(this.value);this.value=v?v.toLocaleString('id-ID'):'';calc()});
+  $('#paidClr').onclick=function(){setPaid(0);paidIn.focus()};
+  $('#paidPas').onclick=function(){setPaid(total)};
+  $$('.qa',b).forEach(function(q){q.onclick=function(){setPaid(num(paidIn.value)+Number(q.dataset.add))}});
+  $$('select,[name=discount]',b).forEach(function(el){el.addEventListener('input',calc)});
   $$('.pm',b).forEach(function(x){x.onclick=function(){method=x.dataset.m;$$('.pm',b).forEach(function(y){var on=y===x;y.classList.toggle('border-amber-600',on);y.classList.toggle('bg-amber-50',on);y.classList.toggle('text-amber-800',on);y.classList.toggle('border-slate-200',!on)});$('#cashBox').style.display=method==='Tunai'?'':'none';calc()}});
-  calc();
-  $('#doPay').onclick=function(){guard(this,async function(){var t=calc();var f=formData(b);
-    if(method==='Tunai'&&!(Number(f.paid)>0)){f.paid=t}
-    var d=await api('/api/transactions','POST',{items:cartLines().map(function(l){return {menu_id:l.m.id,qty:l.qty}}),promo_id:f.promo_id||null,discount:Number(f.discount)||0,pay_method:method,paid:Number(f.paid)||0,note:f.note,order_id:S.orderId});
+  calc();setTimeout(function(){try{paidIn.focus()}catch(e){}},250);
+  $('#doPay').onclick=function(){var btn=this;guard(btn,async function(){var t=calc();var f=formData(b);var paid=method==='Tunai'?num(paidIn.value):t;
+    if(method==='Tunai'&&paid<t){toast('Uang kurang '+rp(t-paid),true);return}
+    var d=await api('/api/transactions','POST',{items:cartLines().map(function(l){return {menu_id:l.m.id,qty:l.qty}}),promo_id:f.promo_id||null,discount:Number(f.discount)||0,pay_method:method,paid:paid,note:f.note,order_id:S.orderId});
     S.cart={};S.orderId=null;renderGrid();renderCart();receiptModal(d.transaction,true)})};
 }
 function receiptText(t){return linesText(receiptLines(t))}
 function receiptModal(t,fresh){
   var txt=receiptText(t);
   var b=openModal('Transaksi '+(fresh?'berhasil ✅':t.code),'<pre class="bg-slate-50 rounded-2xl p-4 text-[11px] font-mono whitespace-pre-wrap mb-4">'+esc(txt)+'</pre>'+
-   (fresh&&t.change_amt?'<div class="text-center mb-4"><div class="text-slate-500 text-sm font-bold">KEMBALIAN</div><div class="text-3xl font-extrabold text-amber-800">'+rp(t.change_amt)+'</div></div>':'')+
+   (fresh&&t.pay_method==='Tunai'?'<div class="rounded-2xl p-4 mb-4 text-center bg-emerald-50 border-2 border-emerald-400"><div class="flex justify-between text-sm text-slate-600"><span>Total</span><b>'+rp(t.total)+'</b></div><div class="flex justify-between text-sm text-slate-600 mb-2"><span>Uang diterima</span><b>'+rp(t.paid)+'</b></div><div class="text-xs font-extrabold text-emerald-700 tracking-widest">BERIKAN KEMBALIAN</div><div class="text-4xl font-extrabold text-emerald-700">'+rp(t.change_amt||0)+'</div></div>':'')+
    '<div class="grid grid-cols-4 gap-2"><button id="rPrint" class="'+BT+' col-span-2">🖨️ Cetak</button><button id="rMore" class="'+BG+'">⋯</button><button id="rWa" class="'+BG+'">💬 WA</button></div><button data-close class="'+BG+' w-full mt-2">Selesai</button>');
   $('#rPrint').onclick=function(){quickPrint(t)};$('#rMore').onclick=function(){printMenu(t)};
   $('#rWa').onclick=function(){guard(this,async function(){var link='';try{link=(await api('/api/receipt-link/'+t.id)).url}catch(e){}waOpen('https://wa.me/?text='+encodeURIComponent(txt+(link?'\n\nStruk digital: '+link:'')))})};
