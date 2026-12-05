@@ -26,6 +26,14 @@ class CommandWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
         // Layanan latar sedang mati (sering karena OEM membekukan aplikasi saat HP diam, mis.
         // tengah malam). Kirim heartbeat tiap siklus ini (~15 menit) supaya status tetap "online".
         try { Api.heartbeat(p, false) } catch (_: Throwable) {}
+        // Bangkitkan lagi layanan siaga yang mati, supaya perekam kembali bisa menerima perintah
+        // & merekam otomatis tanpa dibuka — inilah yang memulihkan rekam otomatis di pergantian
+        // hari. Berhasil saat baterai sudah di-whitelist ("Tidak Dibatasi"), yang mengizinkan
+        // start layanan dari latar belakang di Android 12+. Bila ditolak sistem, lanjut ke jalur
+        // perintah di bawah (yang akan menampilkan notifikasi untuk diketuk sekali).
+        if (p.remoteControl && p.standbyMode) {
+            try { RecorderService.enterStandby(applicationContext); return Result.success() } catch (_: Throwable) {}
+        }
         if (!p.remoteControl) {
             // Kendali jarak jauh mati: tetap cek, tapi hanya proses "release".
             val c = Api.command(p) ?: return Result.success()

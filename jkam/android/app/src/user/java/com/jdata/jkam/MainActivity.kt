@@ -523,18 +523,31 @@ private fun overlayOk() = android.provider.Settings.canDrawOverlays(this)
         if (overlayOk()) { Toast.makeText(this, "Sudah diizinkan ✔", Toast.LENGTH_SHORT).show(); return }
         AlertDialog.Builder(this)
             .setTitle("Rekam otomatis setelah restart")
-            .setMessage("Agar rekam suara & kamera bisa dimulai Owner tanpa membuka aplikasi " +
-                "(termasuk setelah HP dinyalakan ulang), izinkan JKam tampil di atas aplikasi lain.\n\n" +
-                "Di layar berikutnya, aktifkan izin untuk Kalkulator.")
-            .setPositiveButton("Buka pengaturan") { _, _ ->
-                try {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                } catch (_: Exception) {
-                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
-                    catch (_: Exception) { Toast.makeText(this, "Tidak bisa membuka pengaturan izin", Toast.LENGTH_SHORT).show() }
-                }
-            }
+            .setMessage("Izin ini membuat rekaman bisa dimulai Owner tanpa membuka aplikasi.\n\n" +
+                "Karena aplikasi dipasang dari file APK (bukan Play Store), izin ini sering DIBLOKIR sistem — " +
+                "muncul pesan \"Aplikasi tidak diberi akses\". Cara membukanya:\n\n" +
+                "1. Ketuk \"Buka Info Aplikasi\".\n" +
+                "2. Ketuk titik tiga (⋮) di kanan atas → \"Izinkan setelan yang dibatasi\".\n" +
+                "3. Buka \"Tampil di atas aplikasi lain\" → aktifkan untuk Kalkulator.")
+            .setPositiveButton("Buka Info Aplikasi") { _, _ -> openAppInfo() }
+            .setNeutralButton("Coba izin langsung") { _, _ -> openOverlaySettings() }
             .setNegativeButton("Nanti", null).show()
+    }
+
+    private fun openAppInfo() {
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            Toast.makeText(this, "Ketuk ⋮ (kanan atas) → Izinkan setelan yang dibatasi", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) { Toast.makeText(this, "Tidak bisa membuka info aplikasi", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun openOverlaySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
+            catch (_: Exception) { Toast.makeText(this, "Tidak bisa membuka pengaturan izin", Toast.LENGTH_SHORT).show() }
+        }
     }
 
         private fun batteryIgnored() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
