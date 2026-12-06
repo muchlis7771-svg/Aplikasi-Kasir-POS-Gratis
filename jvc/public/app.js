@@ -283,6 +283,54 @@ const ICO = {
   star: svg('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>'),
   sparkle: svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'),
 };
+// ---- Ikon 3D: ubin gradien dengan kilap, bayangan dalam, dan bayangan jatuh. Dipakai di menu, judul, kartu statistik dan chip token.
+Object.assign(ICO, {
+  pin: svg('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+  gift: svg('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8S10.5 3 8 3.5 6.5 8 12 8zM12 8s1.5-5 4-4.5S17.5 8 12 8z"/>'),
+  camera: svg('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>'),
+  mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>'),
+  rocket: svg('<path d="M14 4c3-1.5 6-1 6-1s.5 3-1 6l-6 6-4-4 5-7zM9 11l-4 1-2 3 4 1M13 15l-1 4-3 2-1-4"/><circle cx="15.5" cy="8.5" r="1.3"/>'),
+  bank: svg('<path d="M3 9.5 12 4l9 5.5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>'),
+  diamond: svg('<path d="M6 3h12l3 6-9 12L3 9l3-6zM3 9h18M9.5 3 8 9l4 12 4-12-1.5-6"/>'),
+  crown: svg('<path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5L3 7z"/>'),
+  tv: svg('<rect x="3" y="6" width="18" height="13" rx="2"/><path d="m8 2 4 4 4-4"/>'),
+  mega: svg('<path d="M3 10v4h3l7 4V6L6 10H3zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>'),
+  scissors: svg('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5 20 18M8.5 16.5 20 6"/>'),
+  upload: svg('<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>'),
+  swap: svg('<path d="M4 8h13l-3-3M20 16H7l3 3"/>'),
+  tag: svg('<path d="M3 12V4h8l10 10-7 7L3 12z"/><circle cx="7.5" cy="8.5" r="1.4"/>'),
+  fire: svg('<path d="M12 21c-4 0-7-2.8-7-6.5 0-3.4 2.6-5.6 4-8.5.6 2 1.8 3 3 3.5C12 6 13 4 15 3c0 4 4 6 4 11 0 4-3 7-7 7z"/>'),
+  hands: svg('<path d="M7 11 3 15l5 5 3-3M17 11l4 4-5 5-3-3M7 11l4-4 3 3M17 11l-4-4M9.5 13.5l2 2M12 11l2.5 2.5"/>'),
+  shield: svg('<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>'),
+});
+const I3 = (name, tone = 'pink', cls = '') => `<span class="i3 t-${tone} ${cls}">${ICO[name] || ''}</span>`;
+const EMO3 = {
+  '🪙': ['coin', 'amber'], '💰': ['wallet', 'green'], '🎥': ['video', 'pink'], '📹': ['video', 'violet'], '📍': ['pin', 'red'], '🎁': ['gift', 'pink'],
+  '🏦': ['bank', 'blue'], '🔐': ['lock', 'violet'], '🏷️': ['tag', 'amber'], '🎬': ['film', 'violet'], '💎': ['diamond', 'cyan'], '🚀': ['rocket', 'orange'],
+  '🤝': ['hands', 'green'], '📊': ['chart', 'blue'], '⚙️': ['gear', 'slate'], '👥': ['users', 'cyan'], '🧾': ['receipt', 'amber'], '💬': ['chat', 'cyan'],
+  '🔴': ['live', 'red'], '📡': ['live', 'red'], '🏆': ['trophy', 'amber'], '📷': ['camera', 'blue'], '🎙️': ['mic', 'pink'], '✨': ['sparkle', 'violet'],
+  '🔥': ['fire', 'orange'], '💸': ['cash', 'green'], '🕒': ['clock', 'blue'], '⭐': ['star', 'amber'], '🌟': ['star', 'amber'], '👑': ['crown', 'amber'],
+  '📈': ['chart', 'green'], '📺': ['tv', 'violet'], '📢': ['mega', 'orange'], '💱': ['swap', 'blue'], '💝': ['heartF', 'pink'], '⬆️': ['upload', 'blue'],
+  '✂️': ['scissors', 'violet'], '💞': ['heartF', 'pink'], '📝': ['image', 'cyan'], '💹': ['chart', 'green'], '🛡️': ['shield', 'green'],
+};
+const EMO_RE = new RegExp('^\\s*(' + Object.keys(EMO3).map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\uFE0F?\\s*');
+const EMO_END = new RegExp('\\s*(' + Object.keys(EMO3).map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\uFE0F?\\s*$');
+// ganti emoji di awal judul / kartu statistik / chip token dengan ikon 3D
+function deco3d(root = document) {
+  root.querySelectorAll('h1').forEach((el) => { // emoji di akhir judul halaman -> ikon di depan
+    const n = el.lastChild; if (!n || n.nodeType !== 3 || el.querySelector('.i3')) return;
+    const m = EMO_END.exec(n.nodeValue); if (!m) return;
+    n.nodeValue = n.nodeValue.slice(0, m.index); const [name, tone] = EMO3[m[1]]; el.insertAdjacentHTML('afterbegin', I3(name, tone, 'hd') + ' ');
+  });
+  root.querySelectorAll('h1,h2,h3,.stat .i,.chip.token,.tokchip,.earnchip,.earnchip2,.btn:not(.round),.promo b,.pkg b,.banner .small,.card>.small:first-child').forEach((el) => {
+    const n = el.firstChild; if (!n || n.nodeType !== 3) return;
+    const m = EMO_RE.exec(n.nodeValue); if (!m) return;
+    const [name, tone] = EMO3[m[1]];
+    n.nodeValue = n.nodeValue.slice(m[0].length);
+    el.insertAdjacentHTML('afterbegin', I3(name, tone, el.matches('h1,h2,h3') ? 'hd' : el.matches('.stat .i') ? 'st' : 'xs') + (el.matches('.stat .i') ? '' : ' '));
+  });
+}
+{ let q = 0; new MutationObserver(() => { if (q) return; q = requestAnimationFrame(() => { q = 0; deco3d(); }); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true }); }
 const ROUTE_ICO = { home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
   admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear', 'admin-profit': 'wallet', 'admin-lives': 'live' };
 const NAV = {
@@ -292,7 +340,8 @@ const NAV = {
 };
 function shell(content) {
   const nav = NAV[S.me.role];
-  const link = ([r, i, t]) => `<a href="#/${r}" data-r="${r}"><span class="ico">${ICO[ROUTE_ICO[r]] || i}</span><span>${t}</span>${r === 'chats' ? '<span class="badge unread hidden"></span>' : ''}</a>`;
+  const TONE = { home: 'pink', status: 'cyan', rank: 'amber', people: 'red', chats: 'blue', wallet: 'amber', profile: 'violet', studio: 'pink', earnings: 'green', admin: 'blue', 'admin-users': 'cyan', 'admin-orders': 'amber', 'admin-media': 'violet', 'admin-withdrawals': 'green', 'admin-sessions': 'slate', 'admin-settings': 'slate', 'admin-profit': 'green', 'admin-lives': 'red' };
+  const link = ([r, i, t]) => `<a href="#/${r}" data-r="${r}"><span class="ico">${ICO[ROUTE_ICO[r]] ? I3(ROUTE_ICO[r], TONE[r] || 'pink', 'nv') : i}</span><span>${t}</span>${r === 'chats' ? '<span class="badge unread hidden"></span>' : ''}</a>`;
   return `<div class="topbar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
       <div class="row">${S.me.role === 'visitor' ? `<a href="#/wallet" class="chip token tokchip">🪙 ${fmtNum(S.me.tokens)}</a>` : ''}${S.me.role === 'liver' ? `<a href="#/earnings" class="chip token earnchip">💰 ${fmtNum(S.me.earnings)}</a>` : ''}<a href="#/profile">${avatar(S.me, 'sm')}</a></div></div>
     <div class="shell"><aside class="sidebar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
@@ -536,7 +585,7 @@ VIEWS.home = async () => {
   const cnt = { all: livers.length, live: lives.length, online: livers.filter((l) => l.online && !l.live).length, offline: livers.filter((l) => !l.online).length };
   const others = livers.filter((l) => (flt === 'all' ? !l.live : flt === 'live' ? l.live : flt === 'online' ? l.online && !l.live : !l.online));
   const me = S.me;
-  const H = (ico, t, extra = '') => `<div class="section"><h2 class="sh">${ICO[ico]}${t}</h2>${extra}</div>`;
+  const H = (ico, t, extra = '') => `<div class="section"><h2 class="sh">${I3(ico, { live: 'red', sparkle: 'violet', star: 'amber', video: 'pink', film: 'violet', play: 'cyan' }[ico] || 'pink', 'hd')}${t}</h2>${extra}</div>`;
   const pop = [...livers].filter((l) => l.views > 0).sort((x, y) => y.views - x.views).slice(0, 6);
   const strip = me.role === 'admin' ? '' : await Stories.strip();
   const near = me.role === 'visitor' ? await nearbyBlock('visitor') : '';

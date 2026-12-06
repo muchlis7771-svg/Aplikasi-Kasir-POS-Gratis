@@ -528,3 +528,31 @@ body.fx .modal{animation:modalin .3s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes modalin{from{opacity:0;transform:translateY(20px) scale(.94)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.pagein{animation:none}}
 .card.promo{background:linear-gradient(135deg,rgba(255,45,135,.16),rgba(168,85,247,.16));border-color:rgba(255,45,135,.35);margin-bottom:14px}
+
+/* ---- ikon 3D */
+.i3{--a:#ff5fa2;--b:#e11d74;--s:rgba(225,29,116,.38);position:relative;display:inline-grid;place-items:center;flex-shrink:0;width:34px;height:34px;border-radius:11px;vertical-align:middle;
+  background:radial-gradient(120% 90% at 30% 15%,rgba(255,255,255,.45),transparent 45%),linear-gradient(145deg,var(--a),var(--b));
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.6),inset 0 -3px 0 rgba(0,0,0,.16),0 6px 14px -3px var(--s),0 2px 3px rgba(0,0,0,.08);color:#fff;overflow:hidden}
+.i3::after{content:'';position:absolute;left:12%;right:12%;top:5%;height:42%;border-radius:999px;background:linear-gradient(rgba(255,255,255,.5),rgba(255,255,255,0));pointer-events:none}
+.i3 svg{width:58%;height:58%;color:#fff;stroke-width:2.2;filter:drop-shadow(0 1.5px 1px rgba(0,0,0,.25));position:relative;z-index:1}
+.i3.t-amber{--a:#ffd35c;--b:#f59e0b;--s:rgba(245,158,11,.45)}
+.i3.t-orange{--a:#ffa25c;--b:#f2551d;--s:rgba(242,85,29,.4)}
+.i3.t-green{--a:#4ce8a5;--b:#0ea36b;--s:rgba(14,163,107,.4)}
+.i3.t-cyan{--a:#5be3f5;--b:#0891b2;--s:rgba(8,145,178,.4)}
+.i3.t-blue{--a:#7aa7ff;--b:#3b5bdb;--s:rgba(59,91,219,.4)}
+.i3.t-violet{--a:#c084fc;--b:#7c3aed;--s:rgba(124,58,237,.4)}
+.i3.t-red{--a:#ff7a8f;--b:#e11d48;--s:rgba(225,29,72,.42)}
+.i3.t-slate{--a:#a3adc2;--b:#56607a;--s:rgba(86,96,122,.4)}
+.i3.hd{width:32px;height:32px;border-radius:10px;margin-right:4px;vertical-align:-8px}
+.i3.st{width:42px;height:42px;border-radius:13px}
+.i3.xs{width:20px;height:20px;border-radius:7px;vertical-align:-5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -2px 0 rgba(0,0,0,.15),0 3px 6px -2px var(--s)}
+.i3.xs svg{width:64%;height:64%;stroke-width:2.6}
+.i3.nv{width:30px;height:30px;border-radius:10px}
+.stat .i{opacity:1;font-size:0}
+.nav .ico{width:auto}
+.nav a .i3.nv,.bottomnav a .i3.nv{filter:saturate(.55) brightness(1.06);opacity:.8;transition:filter .2s,opacity .2s,transform .2s}
+.nav a.active .i3.nv,.nav a:hover .i3.nv,.bottomnav a.active .i3.nv{filter:none;opacity:1}
+.bottomnav a .ico{height:32px}
+.bottomnav a.active .i3.nv{transform:translateY(-3px) scale(1.08)}
+.sh .i3 svg{color:#fff;width:58%;height:58%}
+.quick a svg{position:relative;box-shadow:inset 0 1.5px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.16),0 8px 16px -4px rgba(225,29,116,.4);filter:drop-shadow(0 1px 0 rgba(255,255,255,.2))}
