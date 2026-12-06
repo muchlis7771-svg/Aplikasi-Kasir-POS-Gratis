@@ -167,7 +167,7 @@ function normPhone(p) {
 }
 const normEmail = (e) => (e && /.+@.+\..+/.test(e) ? String(e).trim().toLowerCase() : null);
 class HttpError extends Error { constructor(msg, status = 400, extra) { super(msg); this.status = status; this.extra = extra; } }
-const fail = (m, s = 400) => { throw new HttpError(m, s); };
+const fail = (m, s = 400, extra) => { throw new HttpError(m, s, extra); };
 
 const GIFTS = [
   { id: 'rose', e: '🌹', n: 'Mawar', c: 1 }, { id: 'heart', e: '💖', n: 'Hati', c: 5 }, { id: 'choco', e: '🍫', n: 'Cokelat', c: 10 },
@@ -225,6 +225,11 @@ CREATE INDEX IF NOT EXISTS idx_rev_time ON revenue(created_at);
 CREATE TABLE IF NOT EXISTS live_history(id INTEGER PRIMARY KEY AUTOINCREMENT, liver_id INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL,
   ended_at INTEGER, peak INTEGER NOT NULL DEFAULT 0, unique_viewers INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, admin_cut INTEGER NOT NULL DEFAULT 0,
   ended_by TEXT NOT NULL DEFAULT '', clip_id INTEGER);
+CREATE TABLE IF NOT EXISTS series(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, synopsis TEXT NOT NULL DEFAULT '', genre TEXT NOT NULL DEFAULT '', poster TEXT NOT NULL DEFAULT '',
+  total_eps INTEGER NOT NULL DEFAULT 0, free_eps INTEGER NOT NULL DEFAULT 3, ep_price INTEGER NOT NULL DEFAULT 5, full_price INTEGER NOT NULL DEFAULT 0, published INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS episodes(id INTEGER PRIMARY KEY AUTOINCREMENT, series_id INTEGER NOT NULL, ep_no INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', media_id INTEGER NOT NULL,
+  start_s REAL NOT NULL DEFAULT 0, end_s REAL NOT NULL DEFAULT 0, thumb TEXT NOT NULL DEFAULT '', views INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, UNIQUE(series_id, ep_no));
+CREATE TABLE IF NOT EXISTS series_unlocks(user_id INTEGER NOT NULL, series_id INTEGER NOT NULL, ep_no INTEGER NOT NULL, tokens INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, PRIMARY KEY(user_id, series_id, ep_no));
 CREATE TABLE IF NOT EXISTS geo_cache(k TEXT PRIMARY KEY, district TEXT, city TEXT, province TEXT, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS rec_usage(user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day));`;
 
@@ -521,13 +526,16 @@ export class Hub extends DurableObject {
     }
   }
   async route(req, url) {
-    const p = url.pathname.replace(/^\/api/, ''), m = req.method;
+    const p = url.pathname.replace(/^\/api/, ''), m = req.method; let r0;
     if (p === '/media-check') {
       const t = this.tickets.get(url.searchParams.get('ticket'));
       if (!t || t.key !== url.searchParams.get('key') || (t.billKey && !this.billing.has(t.billKey)) || (t.exp && t.exp < now())) fail('Tiket tidak berlaku', 403);
       return { ok: 1 };
     }
     if (p === '/public/home') return this.publicHome();
+    if (p === '/public/series') return { series: this.seriesList(true) };
+    if ((r0 = /^\/public\/series\/(\d+)$/.exec(p))) return this.seriesDetail(+r0[1], null);
+    if ((r0 = /^\/public\/series\/(\d+)\/ep\/(\d+)$/.exec(p))) return this.episodePlay(+r0[1], +r0[2], null);
     if (p === '/public/hit' && m === 'POST') {
       const b = await req.json().catch(() => ({}));
       const src = String(b.src || 'langsung').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24) || 'langsung';
@@ -556,6 +564,10 @@ export class Hub extends DurableObject {
       out.livers.forEach((l) => (l.status_text = sts.get(l.id) || '')); const f = new Set(this.all('SELECT liver_id FROM follows WHERE user_id=?', me.id).map((x) => x.liver_id)); out.livers.forEach((l) => (l.following = f.has(l.id))); out.livers = this.withDist(me, out.livers).map(({ _km, ...l }) => l); return out; }
     if (p === '/support') { const a = this.one("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1"); return { admin: { id: a.id, name: 'Headadmin', role: 'admin' } }; }
     if (p === '/clips') return { clips: this.clipList() };
+    if (p === '/series') return { series: this.seriesList(me.role !== 'admin') };
+    if ((r = /^\/series\/(\d+)$/.exec(p))) return this.seriesDetail(+r[1], me);
+    if ((r = /^\/series\/(\d+)\/ep\/(\d+)$/.exec(p))) return this.episodePlay(+r[1], +r[2], me);
+    if ((r = /^\/series\/(\d+)\/unlock$/.exec(p)) && m === 'POST') return this.seriesUnlock(me, +r[1], body);
     if (p === '/channels') return { channels: this.channelList().map(({ hidden, ...c }) => c) };
     if ((r = /^\/channels\/(\d+)$/.exec(p))) {
       const ch = this.one("SELECT id,name,bio,avatar,free_watch free FROM users WHERE id=? AND role='channel' AND banned=0", +r[1]); if (!ch) fail('Kanal tidak ditemukan', 404);
@@ -830,7 +842,7 @@ export class Hub extends DurableObject {
     const DAY = 86400e3, dayStart = new Date(today() + 'T00:00:00+07:00').getTime();
     const days = Math.max(7, Math.min(366, parseInt(q.days) || 30));
     const price = this.num('token_price'), payPrice = this.num('liver_payout_price');
-    const kinds = ['live', 'call', 'gift', 'rec', 'cam'];
+    const kinds = ['live', 'call', 'gift', 'rec', 'cam', 'movie'];
     const range = (since) => {
       const byKind = Object.fromEntries(kinds.map((k) => [k, { gross: 0, cut: 0, share: 0 }]));
       let jvc = 0;
@@ -855,7 +867,7 @@ export class Hub extends DurableObject {
     const top = this.all(`SELECT u.id,u.name, SUM(r.admin_cut) cut, SUM(r.gross) gross FROM revenue r JOIN users u ON u.id=r.liver_id WHERE r.created_at>=? GROUP BY u.id ORDER BY cut DESC LIMIT 10`, dayStart - 29 * DAY);
     const liab = this.one("SELECT COALESCE(SUM(CASE WHEN role='visitor' THEN MAX(0,tokens-bonus_tokens) END),0) v, COALESCE(SUM(CASE WHEN role='liver' THEN earnings END),0) l FROM users");
     const pendW = this.one("SELECT COALESCE(SUM(amount),0) a, COUNT(*) n FROM withdrawals WHERE status='pending'");
-    return { token_price: price, payout_price: payPrice, commission: this.num('commission'), commission_by_kind: Object.fromEntries(kinds.map((k) => [k, this.commOf(k)])),
+    return { token_price: price, payout_price: payPrice, commission: this.num('commission'), commission_by_kind: Object.fromEntries(kinds.map((k) => [k, k === 'movie' ? 100 : this.commOf(k)])),
       today: range(dayStart), week: range(dayStart - 6 * DAY), month: range(dayStart - 29 * DAY), all: range(0), series, top_livers: top,
       liabilities: { visitor_tokens: liab.v, visitor_tokens_rp: liab.v * price, liver_unpaid_tokens: liab.l, liver_unpaid_rp: liab.l * payPrice, pending_withdrawals_rp: pendW.a, pending_withdrawals: pendW.n } };
   }
@@ -894,6 +906,121 @@ export class Hub extends DurableObject {
     return this.all(`SELECT c.id,c.title,c.thumb,c.kind,c.start_s,c.end_s,c.views,c.created_at,c.liver_id,c.rate,c.in_feed,u.name liver_name,u.avatar liver_avatar,u.role owner_role,u.free_watch owner_free
       FROM clips c JOIN media m ON m.id=c.media_id AND m.status='ready' LEFT JOIN users u ON u.id=c.liver_id ${filter} ORDER BY c.id DESC LIMIT ?`, ...args, limit)
       .map((c) => ({ ...c, rate: c.owner_role === 'channel' && c.owner_free ? 0 : c.rate || def, free: !!(c.owner_role === 'channel' && c.owner_free), duration: Math.round(c.end_s - c.start_s), liver_name: c.liver_name || 'JVC', channel: c.owner_role === 'channel' }));
+  }
+  // ===== Drama / movie berseri
+  seriesRow(x) {
+    const eps = this.one('SELECT COUNT(*) c FROM episodes WHERE series_id=?', x.id).c;
+    return { id: x.id, title: x.title, synopsis: x.synopsis, genre: x.genre, poster: x.poster, total_eps: x.total_eps || eps, eps, free_eps: x.free_eps,
+      ep_price: x.ep_price, full_price: x.full_price, published: !!x.published, views: x.views, created_at: x.created_at };
+  }
+  seriesList(onlyPublished) {
+    return this.all(`SELECT * FROM series ${onlyPublished ? 'WHERE published=1' : ''} ORDER BY id DESC LIMIT 100`).map((x) => this.seriesRow(x)).filter((x) => !onlyPublished || x.eps > 0);
+  }
+  seriesUnlocked(me, sid) {
+    if (!me) return { all: false, eps: new Set() };
+    const rows = this.all('SELECT ep_no FROM series_unlocks WHERE user_id=? AND series_id=?', me.id, sid);
+    return { all: rows.some((x) => x.ep_no === 0), eps: new Set(rows.map((x) => x.ep_no)) };
+  }
+  seriesDetail(sid, me) {
+    const x = this.one('SELECT * FROM series WHERE id=?', sid);
+    if (!x || (!x.published && me?.role !== 'admin')) fail('Drama tidak ditemukan', 404);
+    const un = this.seriesUnlocked(me, sid), admin = me?.role === 'admin';
+    const episodes = this.all('SELECT id,ep_no,title,start_s,end_s,thumb,views FROM episodes WHERE series_id=? ORDER BY ep_no', sid).map((e) => {
+      const free = e.ep_no <= x.free_eps;
+      return { id: e.id, ep_no: e.ep_no, title: e.title, duration: Math.round(e.end_s - e.start_s), thumb: e.thumb, views: e.views, free, open: free || admin || un.all || un.eps.has(e.ep_no) };
+    });
+    return { series: this.seriesRow(x), episodes, owned_all: un.all, tokens: me ? me.tokens : 0 };
+  }
+  episodePlay(sid, no, me) {
+    const x = this.one('SELECT * FROM series WHERE id=?', sid);
+    if (!x || (!x.published && me?.role !== 'admin')) fail('Drama tidak ditemukan', 404);
+    const e = this.one('SELECT * FROM episodes WHERE series_id=? AND ep_no=?', sid, no); if (!e) fail('Episode tidak ditemukan', 404);
+    const un = this.seriesUnlocked(me, sid), free = no <= x.free_eps;
+    if (!(free || me?.role === 'admin' || un.all || un.eps.has(no))) {
+      if (!me) fail('Daftar / masuk dulu untuk menonton episode ini', 401);
+      return { locked: true, ep_no: no, ep_price: x.ep_price, full_price: x.full_price, tokens: me.tokens };
+    }
+    const md = this.one("SELECT * FROM media WHERE id=? AND status='ready'", e.media_id); if (!md) fail('Video episode belum siap', 404);
+    const t = randHex(16); this.tickets.set(t, { uid: me ? me.id : 0, key: md.key, billKey: null, exp: now() + 6 * 3600e3 });
+    this.run('UPDATE episodes SET views=views+1 WHERE id=?', e.id);
+    if (no === 1) this.run('UPDATE series SET views=views+1 WHERE id=?', sid);
+    const next = this.one('SELECT ep_no FROM episodes WHERE series_id=? AND ep_no>? ORDER BY ep_no LIMIT 1', sid, no);
+    return { url: `/media/${encodeURIComponent(md.key)}?ticket=${t}`, ep_no: no, title: e.title, start_s: e.start_s, end_s: e.end_s, next: next ? next.ep_no : null, free };
+  }
+  seriesUnlock(me, sid, b) {
+    if (me.role === 'admin') return { ok: 1 };
+    const x = this.one('SELECT * FROM series WHERE id=? AND published=1', sid); if (!x) fail('Drama tidak ditemukan', 404);
+    const un = this.seriesUnlocked(me, sid); if (un.all) return { ok: 1 };
+    let price, no;
+    if (b.all) {
+      if (!(x.full_price > 0)) fail('Paket satu seri tidak tersedia');
+      price = x.full_price; no = 0;
+    } else {
+      no = parseInt(b.ep_no); if (!this.one('SELECT id FROM episodes WHERE series_id=? AND ep_no=?', sid, no)) fail('Episode tidak ditemukan');
+      if (no <= x.free_eps || un.eps.has(no)) return { ok: 1 };
+      price = x.ep_price;
+    }
+    const u = this.getUser(me.id);
+    if (u.tokens < price) fail(`Token kurang. Butuh ${price} token, saldo kamu ${u.tokens}.`, 402, { needTokens: true });
+    this.spend(u, null, 'movie', price);
+    this.run('INSERT OR IGNORE INTO series_unlocks(user_id,series_id,ep_no,tokens,created_at) VALUES(?,?,?,?,?)', me.id, sid, no, price, now());
+    this.ledger(me.id, 'movie', -price, `Drama "${x.title}" ${no ? 'episode ' + no : 'satu seri'}`);
+    this.run('UPDATE users SET xp=xp+? WHERE id=?', price, me.id); this.pushUser(me.id);
+    return { ok: 1, tokens: this.getUser(me.id).tokens };
+  }
+  seriesAdmin(p, m, b) {
+    let r;
+    const fields = (o) => ({
+      title: String(o.title || '').trim().slice(0, 100), synopsis: String(o.synopsis || '').slice(0, 2000), genre: String(o.genre || '').slice(0, 60),
+      total_eps: Math.max(0, Math.min(1000, parseInt(o.total_eps) || 0)), free_eps: Math.max(0, Math.min(1000, parseInt(o.free_eps) ?? 3)),
+      ep_price: Math.max(0, Math.min(10000, parseInt(o.ep_price) || 0)), full_price: Math.max(0, Math.min(100000, parseInt(o.full_price) || 0)), published: o.published ? 1 : 0 });
+    if (p === '/series' && m === 'GET') return { series: this.all('SELECT * FROM series ORDER BY id DESC').map((x) => ({ ...this.seriesRow(x),
+      episodes: this.all('SELECT id,ep_no,title,media_id,start_s,end_s,(length(thumb)>0) has_thumb,views FROM episodes WHERE series_id=? ORDER BY ep_no', x.id),
+      buyers: this.one('SELECT COUNT(DISTINCT user_id) c, COALESCE(SUM(tokens),0) t FROM series_unlocks WHERE series_id=?', x.id) })) };
+    if (p === '/series' && m === 'POST') {
+      const f = fields(b); if (!f.title) fail('Judul wajib diisi');
+      if (!b.rights) fail('Centang pernyataan hak tayang dulu');
+      const poster = typeof b.poster === 'string' && b.poster.startsWith('data:image/') && b.poster.length < 4e5 ? b.poster : '';
+      const id = this.insert('INSERT INTO series(title,synopsis,genre,poster,total_eps,free_eps,ep_price,full_price,published,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        f.title, f.synopsis, f.genre, poster, f.total_eps, f.free_eps, f.ep_price, f.full_price, f.published, now());
+      return { id };
+    }
+    if ((r = /^\/series\/(\d+)$/.exec(p))) {
+      const x = this.one('SELECT * FROM series WHERE id=?', +r[1]); if (!x) fail('Drama tidak ditemukan', 404);
+      if (m === 'DELETE') { this.run('DELETE FROM episodes WHERE series_id=?', x.id); this.run('DELETE FROM series WHERE id=?', x.id); return { ok: 1 }; }
+      const f = fields({ ...x, ...b, published: 'published' in b ? b.published : x.published }); if (!f.title) fail('Judul wajib diisi');
+      this.run('UPDATE series SET title=?,synopsis=?,genre=?,total_eps=?,free_eps=?,ep_price=?,full_price=?,published=? WHERE id=?', f.title, f.synopsis, f.genre, f.total_eps, f.free_eps, f.ep_price, f.full_price, f.published, x.id);
+      if (typeof b.poster === 'string' && b.poster.startsWith('data:image/') && b.poster.length < 4e5) this.run('UPDATE series SET poster=? WHERE id=?', b.poster, x.id);
+      return { ok: 1 };
+    }
+    if ((r = /^\/series\/(\d+)\/episodes$/.exec(p)) && m === 'POST') {
+      const x = this.one('SELECT * FROM series WHERE id=?', +r[1]); if (!x) fail('Drama tidak ditemukan', 404);
+      const list = Array.isArray(b.episodes) ? b.episodes : [b]; const ids = [];
+      let no = (this.one('SELECT MAX(ep_no) n FROM episodes WHERE series_id=?', x.id).n || 0);
+      for (const e of list.slice(0, 200)) {
+        let mid = +e.media_id, st = +e.start_s || 0, en = +e.end_s || 0, thumb = typeof e.thumb === 'string' && e.thumb.length < 2e5 ? e.thumb : '', title = String(e.title || '').slice(0, 100);
+        if (e.clip_id) { const c = this.one('SELECT * FROM clips WHERE id=?', +e.clip_id); if (!c) fail('Klip tidak ditemukan'); mid = c.media_id; st = c.start_s; en = c.end_s; thumb = thumb || c.thumb; title = title || c.title; }
+        const md = this.one("SELECT * FROM media WHERE id=? AND status='ready'", mid); if (!md) fail('Video tidak ditemukan');
+        if (!(en > st)) { st = 0; en = md.duration || 0; }
+        const ep = parseInt(e.ep_no) > 0 ? parseInt(e.ep_no) : ++no; no = Math.max(no, ep);
+        this.run('DELETE FROM episodes WHERE series_id=? AND ep_no=?', x.id, ep);
+        ids.push(this.insert('INSERT INTO episodes(series_id,ep_no,title,media_id,start_s,end_s,thumb,created_at) VALUES(?,?,?,?,?,?,?,?)', x.id, ep, title || `Episode ${ep}`, mid, st, en, thumb, now()));
+      }
+      if (x.total_eps && no > x.total_eps) this.run('UPDATE series SET total_eps=? WHERE id=?', no, x.id);
+      return { ids };
+    }
+    if ((r = /^\/series\/(\d+)\/episodes\/(\d+)$/.exec(p))) {
+      const e = this.one('SELECT * FROM episodes WHERE id=? AND series_id=?', +r[2], +r[1]); if (!e) fail('Episode tidak ditemukan', 404);
+      if (m === 'DELETE') { this.run('DELETE FROM episodes WHERE id=?', e.id); return { ok: 1 }; }
+      if (b.title != null) this.run('UPDATE episodes SET title=? WHERE id=?', String(b.title).slice(0, 100), e.id);
+      if (typeof b.thumb === 'string' && b.thumb.startsWith('data:image/') && b.thumb.length < 2e5) this.run('UPDATE episodes SET thumb=? WHERE id=?', b.thumb, e.id);
+      if (parseInt(b.ep_no) > 0 && parseInt(b.ep_no) !== e.ep_no) {
+        if (this.one('SELECT id FROM episodes WHERE series_id=? AND ep_no=?', e.series_id, parseInt(b.ep_no))) fail('Nomor episode sudah dipakai');
+        this.run('UPDATE episodes SET ep_no=? WHERE id=?', parseInt(b.ep_no), e.id);
+      }
+      return { ok: 1 };
+    }
+    return null;
   }
   async mediaUpload(me, p, req, b, url) {
     if (me.role !== 'admin' && me.role !== 'liver') fail('Tidak diizinkan', 403);
@@ -1049,6 +1176,7 @@ export class Hub extends DurableObject {
   }
   async adminRoute(p, m, b, q) {
     let r;
+    if (p.startsWith('/series')) { const out = this.seriesAdmin(p, m, b); if (out) return out; }
     if (p === '/stats') return this.stats();
     if (p === '/users') {
       let sql = "SELECT * FROM users WHERE role NOT IN ('admin','channel')"; const a = [];
@@ -1243,7 +1371,7 @@ export class Hub extends DurableObject {
     if ((r = /^\/channels\/(\d+)$/.exec(p)) && m === 'PUT') {
       const ch = this.one("SELECT * FROM users WHERE id=? AND role='channel'", +r[1]); if (!ch) fail('Kanal tidak ditemukan', 404);
       this.run('UPDATE users SET name=?, bio=?, avatar=?, banned=?, free_watch=? WHERE id=?', String(b.name || ch.name).slice(0, 40), String(b.bio ?? ch.bio).slice(0, 300),
-        typeof b.avatar === 'string' && b.avatar.length < 1.5e6 ? b.avatar : ch.avatar, b.hidden ? 1 : 0, 'free' in b ? (b.free ? 1 : 0) : ch.free_watch, ch.id);
+        typeof b.avatar === 'string' && b.avatar.length < 1.5e6 ? b.avatar : ch.avatar, 'hidden' in b ? (b.hidden ? 1 : 0) : ch.banned, 'free' in b ? (b.free ? 1 : 0) : ch.free_watch, ch.id);
       return { ok: 1 };
     }
     if (p === '/broadcast' && m === 'POST') {

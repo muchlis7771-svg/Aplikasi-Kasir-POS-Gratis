@@ -386,27 +386,27 @@ function deco3d(root = document) {
   });
 }
 { let q = 0; new MutationObserver(() => { if (q) return; q = requestAnimationFrame(() => { q = 0; deco3d(); }); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true }); }
-const ROUTE_ICO = { home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
+const ROUTE_ICO = { dramas: 'tv', drama: 'tv', 'admin-drama': 'tv', home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
   admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear', 'admin-profit': 'wallet', 'admin-lives': 'live' };
 const NAV = {
-  visitor: [['home', '🏠', 'Beranda'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
-  liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
+  visitor: [['home', '🏠', 'Beranda'], ['dramas', '🎞️', 'Drama'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
+  liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['dramas', '🎞️', 'Drama'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
   admin: [['admin', '📊', 'Dashboard'], ['admin-users', '👥', 'Pengguna'], ['admin-orders', '🧾', 'Pesanan'], ['chats', '💬', 'Chat'], ['admin-media', '🎬', 'Video']],
 };
 function shell(content) {
   const nav = NAV[S.me.role];
-  const TONE = { home: 'pink', status: 'cyan', rank: 'amber', people: 'red', chats: 'blue', wallet: 'amber', profile: 'violet', studio: 'pink', earnings: 'green', admin: 'blue', 'admin-users': 'cyan', 'admin-orders': 'amber', 'admin-media': 'violet', 'admin-withdrawals': 'green', 'admin-sessions': 'slate', 'admin-settings': 'slate', 'admin-profit': 'green', 'admin-lives': 'red' };
+  const TONE = { dramas: 'violet', 'admin-drama': 'violet', home: 'pink', status: 'cyan', rank: 'amber', people: 'red', chats: 'blue', wallet: 'amber', profile: 'violet', studio: 'pink', earnings: 'green', admin: 'blue', 'admin-users': 'cyan', 'admin-orders': 'amber', 'admin-media': 'violet', 'admin-withdrawals': 'green', 'admin-sessions': 'slate', 'admin-settings': 'slate', 'admin-profit': 'green', 'admin-lives': 'red' };
   const link = ([r, i, t]) => `<a href="#/${r}" data-r="${r}"><span class="ico">${ICO[ROUTE_ICO[r]] ? I3(ROUTE_ICO[r], TONE[r] || 'pink', 'nv') : i}</span><span>${t}</span>${r === 'chats' ? '<span class="badge unread hidden"></span>' : ''}</a>`;
   return `<div class="topbar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
       <div class="row">${S.me.role === 'visitor' ? `<a href="#/wallet" class="chip token tokchip">🪙 ${fmtNum(S.me.tokens)}</a>` : ''}${S.me.role === 'liver' ? `<a href="#/earnings" class="chip token earnchip">💰 ${fmtNum(S.me.earnings)}</a>` : ''}<a href="#/profile">${avatar(S.me, 'sm')}</a></div></div>
     <div class="shell"><aside class="sidebar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
-      <nav class="nav col" style="gap:4px">${nav.map(link).join('')}${S.me.role === 'admin' ? link(['admin-profit', '💹', 'Keuntungan']) + link(['admin-lives', '🔴', 'Pantau Live']) + link(['home', ICO.eye, 'Beranda pengguna']) + link(['status', '📝', 'Feed']) + link(['rank', '🏆', 'Peringkat']) + link(['admin-withdrawals', '💸', 'Pencairan']) + link(['admin-sessions', '🕒', 'Riwayat Sesi']) + link(['admin-settings', '⚙️', 'Pengaturan']) : ''}</nav>
+      <nav class="nav col" style="gap:4px">${nav.map(link).join('')}${S.me.role === 'admin' ? link(['admin-drama', '🎞️', 'Drama & Movie']) + link(['admin-profit', '💹', 'Keuntungan']) + link(['admin-lives', '🔴', 'Pantau Live']) + link(['home', ICO.eye, 'Beranda pengguna']) + link(['status', '📝', 'Feed']) + link(['rank', '🏆', 'Peringkat']) + link(['admin-withdrawals', '💸', 'Pencairan']) + link(['admin-sessions', '🕒', 'Riwayat Sesi']) + link(['admin-settings', '⚙️', 'Pengaturan']) : ''}</nav>
       <div id="installBox"></div>
       <div class="me-card">${avatar(S.me)}<div style="min-width:0;flex:1"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis">${esc(S.me.name)}</div>
         <div class="small muted">${roleName[S.me.role]}${S.me.role === 'visitor' ? ` · <span class="tokchip">🪙 ${fmtNum(S.me.tokens)}</span>` : ''}</div></div></div></aside>
     <main class="main" id="main">${content}</main></div>
     <div class="fxlayer" aria-hidden="true">${'<i></i>'.repeat(12)}</div>
-    <nav class="bottomnav">${nav.filter((x) => !['people', 'rank'].includes(x[0]) && !(S.me.role === 'liver' && x[0] === 'earnings')).map(link).join('')}</nav>`;
+    <nav class="bottomnav">${nav.filter((x) => !['people', 'rank', 'status'].includes(x[0]) && !(S.me.role === 'liver' && x[0] === 'earnings')).map(link).join('')}</nav>`;
 }
 function updateChrome() {
   $$('.nav a, .bottomnav a').forEach((a) => a.classList.toggle('active', a.dataset.r === S.route || (S.route === 'chat' && a.dataset.r === 'chats')));
@@ -422,9 +422,17 @@ const VIEWS = {};
 async function render(soft) {
   const [r, ...args] = (location.hash.replace(/^#\/?/, '') || '').split('/');
   if (!S.me) {
+    if (['drama', 'dramas'].includes(r)) { // tamu dari link TikTok: boleh nonton episode gratis tanpa daftar
+      S.route = r; clearInterval(welcomeTimer);
+      $('#app').innerHTML = `<div class="pubtop"><a class="brand" href="#/welcome" style="margin:0"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</a>
+        <div class="row" style="gap:8px"><a class="btn sm ghost" href="#/login">Masuk</a><a class="btn sm primary" href="#/register/visitor">Daftar gratis</a></div></div><main class="main" id="main" style="max-width:1100px"></main>`;
+      try { await VIEWS[r](...args); } catch (e) { $('#main').innerHTML = `<div class="empty"><div class="big">⚠️</div>${esc(e.message)}</div>`; }
+      return;
+    }
     if (!['login', 'register', 'welcome'].includes(r)) { location.hash = '#/welcome'; return; }
     S.route = r; return VIEWS[r](...args);
   }
+  document.body.classList.toggle('theater', r === 'drama' && Player.mode === 'wide');
   const def = S.me.role === 'admin' ? 'admin' : S.me.role === 'liver' ? 'studio' : 'home';
   const route = r && VIEWS[r] && !['login', 'register', 'welcome'].includes(r) ? r : def;
   if (route !== r) { location.hash = '#/' + route; return; }
@@ -449,11 +457,12 @@ async function render(soft) {
 function authLayout(inner) {
   const c = S.cfg || {};
   $('#app').innerHTML = `<div class="auth">
-    <div class="hero"><div class="orb" style="width:340px;height:340px;background:#ff3d8b;left:-80px;top:-60px"></div><div class="orb" style="width:300px;height:300px;background:#8b5cf6;right:0;bottom:0"></div>
+    <div class="hero"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
+      <div class="floaters">${[3, 7, 11, 19, 23, 29].map((n, i) => `<img src="${GIRL(n)}" class="fl f${i}" alt="">`).join('')}</div>
       <div style="position:relative"><div class="brand"><div class="logo">▶</div>${esc(c.app_name || 'JVC')}</div>
-      <h1>Live eksklusif.<br><span class="grad-text">Video call</span> & chat<br>instan.</h1>
-      <p>Tonton live tertutup para liver favoritmu, video call privat, dan temukan teman cowok atau cewek baru. Cukup pakai token.</p>
-      <div class="feats"><div><b>🎁</b>${c.free_minutes || 0} menit gratis setiap hari untuk member baru</div><div><b>🔒</b>Live tertutup, hanya pemegang token</div><div><b>⚡</b>Daftar 10 detik pakai email atau WA</div></div></div></div>
+      <h1>Live eksklusif.<br><span class="grad-text">Video call</span>, drama<br>&amp; chat instan.</h1>
+      <p>Tonton live para liver favoritmu, video call privat, drama berseri, dan temukan teman baru. Semua dalam satu aplikasi.</p>
+      <div class="feats"><div>${I3('gift', 'pink', 'st')}<span>${c.free_minutes || 0} menit gratis tiap hari untuk member baru</span></div><div>${I3('tv', 'violet', 'st')}<span>Drama &amp; movie, episode awal gratis</span></div><div>${I3('rocket', 'orange', 'st')}<span>Daftar 10 detik pakai email atau WA</span></div></div></div></div>
     <div class="panel"><div class="box">${inner}</div></div></div>`;
 }
 // Halaman awal publik: liver yang SEDANG live (nyata) + rekaman, terkunci sampai login
@@ -463,14 +472,21 @@ VIEWS.welcome = async () => {
   const draw = async () => {
     if (S.me || S.route !== 'welcome') return clearInterval(welcomeTimer);
     let d; try { d = await api('/public/home'); } catch (e) { d = { lives: [], clips: [], rec_free_minutes: 0, free_minutes: 0 }; }
+    try { d.series = (await api('/public/series')).series; } catch { d.series = []; }
     const lock = (inner, href) => `<a class="lcard" href="${href}">${inner}<div class="lockov"><div style="font-size:30px">🔒</div><b>Masuk untuk menonton</b></div></a>`;
     $('#app').innerHTML = `<div class="pubtop"><div class="brand" style="margin:0"><div class="logo">▶</div>${esc(d.app_name || 'JVC')}</div>
       <div class="row" style="gap:8px"><a class="btn sm ghost" href="#/login">Masuk</a><a class="btn sm primary" href="#/register">Daftar</a></div></div>
       <div class="main" style="max-width:1200px">
-      <div class="banner"><div style="position:relative;z-index:1"><h1 style="margin:0 0 6px">Live eksklusif, video call &amp; chat 💖</h1>
-        <div style="opacity:.92">Daftar gratis pakai email atau no WA. Member baru dapat <b>${d.free_minutes} menit gratis</b> tiap hari untuk nonton live &amp; video call.</div>
-        <div class="grid g2" style="margin-top:16px;max-width:560px"><a class="rolecard" href="#/register/visitor"><b>👀 Saya Pengunjung</b><span>Nonton live, video call &amp; cari teman</span></a>
-        <a class="rolecard" href="#/register/liver"><b>🎥 Saya Liver</b><span>Mulai live &amp; dapat penghasilan</span></a></div></div></div>
+      <section class="lhero"><div class="lh-bg"></div><div class="lh-orbs"><i></i><i></i><i></i></div>
+        <div class="lh-text"><span class="lh-pill">✨ Baru: Drama &amp; Movie berseri</span>
+          <h1>Hiburan <span>live</span>, video call &amp; drama dalam satu genggaman</h1>
+          <p>Daftar gratis pakai email atau nomor WA. Member baru dapat <b>${d.free_minutes} menit gratis</b> tiap hari, dan episode awal drama bisa langsung ditonton.</p>
+          <div class="lh-cta"><a class="btn primary lg" href="#/register/visitor">Daftar gratis</a><a class="btn lg glassbtn" href="#/login">Masuk</a></div>
+          <div class="lh-roles"><a class="rolecard" href="#/register/visitor">${I3('eye', 'cyan', 'st')}<div><b>Saya Pengunjung</b><span>Nonton live, drama &amp; video call</span></div></a>
+            <a class="rolecard" href="#/register/liver">${I3('video', 'pink', 'st')}<div><b>Saya Liver</b><span>Mulai live &amp; dapat penghasilan</span></div></a></div></div>
+        <div class="lh-phone"><div class="ph-screen">${[5, 9, 13, 17].map((n, i) => `<div class="ph-tile t${i}" style="background-image:url('${GIRL(n)}')"><span>${i === 0 ? '● LIVE' : i === 1 ? '🎞️ Drama' : i === 2 ? '📹 Call' : '💬 Chat'}</span></div>`).join('')}</div></div>
+      </section>
+      ${(d.series || []).length ? `<div class="section"><h2>🎞️ Drama &amp; Movie</h2><span class="muted small">Episode awal gratis, tanpa daftar</span></div><div class="drow">${d.series.map(dramaCard).join('')}</div>` : ''}
       <div class="section"><h2>🔴 Sedang Live</h2><span class="muted small">${d.lives.length} live sekarang</span></div>
       ${d.lives.length ? `<div class="lgrid">${d.lives.map((l) => lock(`<div class="ph blurph" style="${l.avatar ? `background-image:url('${esc(l.avatar)}')` : `background:linear-gradient(135deg,hsl(${(l.id * 67) % 360},70%,45%),hsl(${(l.id * 67 + 60) % 360},70%,35%))`}">${l.avatar ? '' : esc(l.name[0]?.toUpperCase())}</div>
           <div class="tl"><span class="chip live">● LIVE</span><span class="glass">👁 ${l.viewers}</span></div>
@@ -523,6 +539,232 @@ VIEWS.register = (pre) => {
     try { setSession(await api('/register', { body: { ...b, role, gender, source: localStorage.getItem('jvc_src') || (isNativeApp ? 'apk' : ''), ref: localStorage.getItem('jvc_ref') || '' } })); toast('Akun berhasil dibuat 🎉', 'ok'); } catch (err) { toast(err.message, 'err'); }
   };
 };
+
+// ------------------------------------------------------------------ Drama / movie berseri
+// Episode gratis (diatur Headadmin), sisanya dibuka per episode atau satu seri dengan token.
+const DRAMA_API = (path) => (S.me ? '/series' : '/public/series') + path;
+function dramaCard(x) {
+  const bg = x.poster ? `background-image:url('${esc(x.poster)}')` : `background:linear-gradient(160deg,hsl(${(x.id * 53) % 360},70%,45%),#1b1036)`;
+  return `<a class="dcard" href="#/drama/${x.id}"><div class="dposter" style="${bg}">${x.poster ? '' : `<span>${esc(x.title)}</span>`}</div>
+    <div class="dbadges"><span class="chip free">${x.free_eps} eps gratis</span></div>
+    <div class="dinfo"><b>${esc(x.title)}</b><span>${x.eps}${x.total_eps > x.eps ? '/' + x.total_eps : ''} episode${x.genre ? ' · ' + esc(x.genre) : ''}</span></div></a>`;
+}
+VIEWS.dramas = async () => {
+  const { series } = await api(DRAMA_API(''));
+  $('#main').innerHTML = `<div class="dhead"><h1>🎞️ Drama &amp; Movie</h1><p class="muted">Tonton episode awal gratis. Lanjutkan ceritanya dengan token, per episode atau satu seri sekaligus.</p></div>
+    ${series.length ? `<div class="dgrid">${series.map(dramaCard).join('')}</div>` : '<div class="card empty"><div class="big">🎞️</div>Belum ada drama. Nantikan segera!</div>'}`;
+};
+const Player = {
+  mode: localStorage.getItem('jvc_pmode') || 'normal',
+  setMode(box, mode) {
+    this.mode = mode; localStorage.setItem('jvc_pmode', mode === 'full' ? 'normal' : mode);
+    box.classList.toggle('wide', mode === 'wide'); document.body.classList.toggle('theater', mode === 'wide');
+    $$('[data-pm]', box).forEach((b) => b.classList.toggle('on', b.dataset.pm === mode));
+    if (mode === 'full') {
+      const req = box.requestFullscreen || box.webkitRequestFullscreen; if (req) req.call(box).then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch {} }).catch(() => {});
+      else { const v = $('video', box); v?.webkitEnterFullscreen?.(); }
+    } else if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); try { screen.orientation.unlock(); } catch {} }
+  },
+};
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) { $$('.dplayer [data-pm="full"]').forEach((b) => b.classList.remove('on')); try { screen.orientation.unlock(); } catch {} } });
+const DW = {
+  get(id) { try { return JSON.parse(localStorage.getItem('jvc_dw_' + id)) || { last: 0, seen: [] }; } catch { return { last: 0, seen: [] }; } },
+  mark(id, ep, done) { const w = this.get(id); w.last = ep; if (done && !w.seen.includes(ep)) w.seen.push(ep); localStorage.setItem('jvc_dw_' + id, JSON.stringify(w)); },
+};
+VIEWS.drama = async (id, epNo) => {
+  const d = await api(DRAMA_API('/' + id));
+  const x = d.series, eps = d.episodes;
+  const cur = +epNo || 0, W = DW.get(x.id);
+  if (cur) DW.mark(x.id, cur, false);
+  const promo = S.me?.role === 'admin' ? `<div class="card" style="margin-top:12px"><b>📣 Link promosi TikTok</b><div class="small muted">Tempel di bio / komentar TikTok. Penonton langsung masuk ke episode gratis.</div>
+    <div class="row" style="gap:8px;margin-top:8px"><input class="input" readonly value="${esc(location.origin + '/?src=tiktok#/drama/' + x.id + '/1')}"><button class="btn sm" data-copy>Salin</button></div></div>` : '';
+  $('#main').innerHTML = `<div class="dwrap">
+    <div class="dplayer ${Player.mode === 'wide' ? 'wide' : ''}" id="dp">${cur ? '<div class="dload">⏳ Memuat episode…</div>' : `<div class="dcover" style="${x.poster ? `background-image:url('${esc(x.poster)}')` : ''}"><button class="dplay" data-ep="${W.last || eps[0]?.ep_no || 1}">▶</button>${W.last ? `<div class="dresume">Lanjut Eps ${W.last}</div>` : ''}</div>`}${cur ? `<div class="epbadge">Eps ${cur} / ${x.total_eps || eps.length}</div><div class="swipehint">⇅ geser untuk ganti episode</div>` : ''}</div>
+    <div class="pbar2"><div class="row" style="gap:6px"><button class="btn sm ghost" id="dprev">⏮</button><button class="btn sm ghost" id="dnext">⏭</button><span class="small" id="dnow">${cur ? 'Episode ' + cur : 'Pilih episode'}</span></div>
+      <div class="pmodes"><button data-pm="normal" class="${Player.mode === 'normal' ? 'on' : ''}" title="Normal">▭ Normal</button><button data-pm="wide" class="${Player.mode === 'wide' ? 'on' : ''}" title="Layar lebar">⬌ Lebar</button><button data-pm="full" title="Layar penuh">⛶ Penuh</button></div></div>
+    <div class="dmeta"><div class="dmposter" style="${x.poster ? `background-image:url('${esc(x.poster)}')` : ''}"></div><div style="flex:1;min-width:0"><h1 style="margin:0 0 4px">${esc(x.title)}</h1>
+      <div class="row wrap" style="gap:6px;margin-bottom:8px">${x.genre ? `<span class="chip">${esc(x.genre)}</span>` : ''}<span class="chip">${x.eps}${x.total_eps > x.eps ? '/' + x.total_eps : ''} episode</span><span class="chip free">Eps 1–${x.free_eps} gratis</span><span class="chip token">🪙 ${x.ep_price}/episode</span></div>
+      <p class="muted" style="margin:0;white-space:pre-line">${esc(x.synopsis)}</p>
+      ${!d.owned_all && x.full_price > 0 && S.me?.role !== 'admin' ? `<button class="btn primary" id="dall" style="margin-top:10px">🔓 Buka semua episode · 🪙 ${x.full_price}</button>` : d.owned_all ? '<div class="chip on" style="margin-top:10px">✓ Semua episode sudah terbuka</div>' : ''}</div></div>
+    ${promo}
+    <div class="section"><h2>Episode</h2></div>
+    <div class="section" style="margin-top:0"><span class="small muted">${W.seen.length ? `Sudah ditonton ${W.seen.length} dari ${eps.length} episode` : 'Belum ada episode yang ditonton'}${W.last ? ` · terakhir Eps ${W.last}` : ''}</span></div>
+    <div class="epstrip" id="epstrip">${eps.map((e) => `<button class="ep ${e.ep_no === cur ? 'cur' : ''} ${e.open ? 'open' : 'lock'} ${W.seen.includes(e.ep_no) ? 'seen' : ''}" data-ep="${e.ep_no}"><b>${e.ep_no}</b><span>${W.seen.includes(e.ep_no) ? '✓ Ditonton' : e.free ? 'Gratis' : e.open ? 'Terbuka' : '🔒 ' + x.ep_price}</span></button>`).join('')}</div>
+    ${!S.me ? `<div class="card promo" style="margin-top:14px;text-align:center"><b>Suka ceritanya?</b><div class="small">Daftar gratis untuk lanjut menonton episode berikutnya, live dan video call.</div><a class="btn primary" href="#/register/visitor" style="margin-top:10px">Daftar gratis</a></div>` : ''}</div>`;
+  const box = $('#dp');
+  $$('[data-pm]').forEach((b) => (b.onclick = () => Player.setMode(box, b.dataset.pm)));
+  $$('[data-copy]').forEach((b) => (b.onclick = () => { const i = b.previousElementSibling; i.select(); navigator.clipboard?.writeText(i.value); toast('Link disalin ✓', 'ok'); }));
+  const go = (n) => { location.hash = `#/drama/${x.id}/${n}`; };
+  $$('[data-ep]').forEach((b) => (b.onclick = () => go(+b.dataset.ep)));
+  const nos = eps.map((e) => e.ep_no), idx = nos.indexOf(cur);
+  $('#dprev').onclick = () => idx > 0 && go(nos[idx - 1]);
+  const strip = $('#epstrip'), curB = strip?.querySelector('.ep.cur'); if (curB) strip.scrollLeft = curB.offsetLeft - strip.clientWidth / 2 + curB.clientWidth / 2;
+  // geser atas / bawah di pemutar = episode berikutnya / sebelumnya (seperti drama pendek)
+  if (cur) {
+    let y0 = null, t0 = 0;
+    box.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { y0 = e.touches[0].clientY; t0 = Date.now(); } }, { passive: true });
+    box.addEventListener('touchend', (e) => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (Date.now() - t0 > 800 || Math.abs(dy) < 70) return;
+      if (dy < 0 && idx < nos.length - 1) { box.classList.add('slideup'); setTimeout(() => go(nos[idx + 1]), 180); } else if (dy > 0 && idx > 0) { box.classList.add('slidedown'); setTimeout(() => go(nos[idx - 1]), 180); } }, { passive: true });
+    let wl = 0; box.addEventListener('wheel', (e) => { if (Date.now() - wl < 900 || Math.abs(e.deltaY) < 40) return; wl = Date.now(); e.preventDefault(); if (e.deltaY > 0 && idx < nos.length - 1) go(nos[idx + 1]); else if (e.deltaY < 0 && idx > 0) go(nos[idx - 1]); }, { passive: false });
+  }
+  $('#dnext').onclick = () => (idx < 0 ? nos.length && go(nos[0]) : idx < nos.length - 1 && go(nos[idx + 1]));
+  const unlock = async (body) => {
+    try { await api(`/series/${x.id}/unlock`, { body }); toast('Episode terbuka 🎉', 'ok'); render(true); }
+    catch (e) { toast(e.message, 'err'); if (/Token kurang/.test(e.message) && S.me?.role === 'visitor') location.hash = '#/wallet'; }
+  };
+  if ($('#dall')) $('#dall').onclick = async () => { if (await confirmBox(`Buka semua episode "${x.title}" dengan ${x.full_price} token?`)) unlock({ all: true }); };
+  if (!cur) return;
+  let r;
+  try { r = await api(DRAMA_API(`/${x.id}/ep/${cur}`)); }
+  catch (e) {
+    box.innerHTML = `<div class="dlock"><div class="big">🔒</div><b>${esc(e.message)}</b><div class="row" style="gap:8px;justify-content:center;margin-top:12px"><a class="btn primary" href="#/register/visitor">Daftar gratis</a><a class="btn ghost" href="#/login">Masuk</a></div></div>`; return;
+  }
+  if (r.locked) {
+    box.innerHTML = `<div class="epbadge">Eps ${cur} / ${x.total_eps || eps.length}</div><div class="dlock"><div class="big">🔒</div><b>Episode ${cur} terkunci</b><div class="small" style="opacity:.85;margin:6px 0 12px">Saldo kamu 🪙 ${fmtNum(r.tokens)} token</div>
+      <div class="row wrap" style="gap:8px;justify-content:center"><button class="btn primary" id="dun1">Buka episode ini · 🪙 ${r.ep_price}</button>${r.full_price > 0 ? `<button class="btn" id="dunall">Semua episode · 🪙 ${r.full_price}</button>` : ''}</div>
+      ${S.me?.role === 'visitor' ? '<a class="small" href="#/wallet" style="display:inline-block;margin-top:10px;text-decoration:underline">Isi token (transfer / QRIS)</a>' : ''}</div>`;
+    $('#dun1').onclick = () => unlock({ ep_no: cur }); if ($('#dunall')) $('#dunall').onclick = () => unlock({ all: true });
+    return;
+  }
+  box.innerHTML = `<video id="dv" controls playsinline autoplay controlsList="nodownload" src="${API() + r.url}"></video><div class="epbadge">Eps ${cur} / ${x.total_eps || eps.length}</div>${eps.length > 1 ? '<div class="swipehint">⇅ geser untuk ganti episode</div>' : ''}`;
+  const v = $('#dv', box); v.oncontextmenu = (e) => e.preventDefault();
+  const st = r.start_s || 0, en = r.end_s > st ? r.end_s : 0;
+  v.addEventListener('loadedmetadata', () => { if (st) v.currentTime = st; v.play().catch(() => {}); }, { once: true });
+  let endedOnce = false;
+  const onEnd = () => { if (endedOnce) return; endedOnce = true; v.pause(); DW.mark(x.id, cur, true); if (r.next) { toast(`Lanjut ke episode ${r.next}…`); setTimeout(() => go(r.next), 1200); } else toast('Episode terakhir. Terima kasih sudah menonton 💖', 'ok'); };
+  let marked = false;
+  v.ontimeupdate = () => { if (st && v.currentTime < st - 1) v.currentTime = st; if (!marked && (v.currentTime - st) > ((en || v.duration || 60) - st) * 0.5) { marked = true; DW.mark(x.id, cur, true); } if (en && v.currentTime >= en - 0.1) onEnd(); };
+  v.onended = onEnd;
+  if (Player.mode === 'wide') document.body.classList.add('theater');
+};
+
+// ---- Headadmin: kelola drama
+VIEWS['admin-drama'] = async (openId) => {
+  const { series } = await api('/admin/series');
+  const link = (x, ep = 1) => `${location.origin}/?src=tiktok#/drama/${x.id}/${ep}`;
+  $('#main').innerHTML = `<div class="row between wrap" style="gap:10px"><h1>🎞️ Drama &amp; Movie</h1><button class="btn primary" id="dnew">➕ Drama baru</button></div>
+    <p class="muted">Buat judul, atur jumlah episode, episode gratis dan harga. Episode bisa dari upload baru atau dari video/klip yang sudah tersimpan.</p>
+    ${series.length ? series.map((x) => `<div class="card dadmin" style="margin-bottom:14px"><div class="row" style="gap:14px;align-items:flex-start">
+      <div class="dmposter" style="${x.poster ? `background-image:url('${esc(x.poster)}')` : ''}"></div>
+      <div style="flex:1;min-width:0"><div class="row between wrap" style="gap:8px"><h3 style="margin:0">${esc(x.title)} ${x.published ? '<span class="chip on">Tayang</span>' : '<span class="chip draftc">Draf</span>'}</h3>
+        <div class="row" style="gap:6px"><button class="btn sm" data-ded="${x.id}">✏️ Ubah</button><button class="btn sm ${x.published ? 'ghost' : 'primary'}" data-dpub="${x.id}" data-v="${x.published ? 0 : 1}">${x.published ? 'Sembunyikan' : 'Tayangkan'}</button><a class="btn sm ghost" href="#/drama/${x.id}">▶ Lihat</a><button class="btn sm red" data-ddel="${x.id}">🗑</button></div></div>
+        <div class="small muted" style="margin:4px 0 8px">${x.eps}${x.total_eps ? '/' + x.total_eps : ''} episode · gratis ${x.free_eps} episode · 🪙 ${x.ep_price}/episode${x.full_price ? ` · satu seri 🪙 ${x.full_price}` : ''} · ${fmtNum(x.views)} ditonton · ${x.buyers.c} pembeli (🪙 ${fmtNum(x.buyers.t)})</div>
+        <div class="row" style="gap:8px"><input class="input" readonly value="${esc(link(x))}" style="font-size:12px"><button class="btn sm" data-copy>📣 Salin link TikTok</button></div></div></div>
+      <div class="tblwrap" style="margin-top:12px"><table class="tbl"><tr><th>Eps</th><th>Judul</th><th>Durasi</th><th>Status</th><th>Ditonton</th><th></th></tr>
+        ${x.episodes.map((e) => `<tr><td><b>${e.ep_no}</b></td><td><input class="input" data-etitle="${x.id}:${e.id}" value="${esc(e.title)}" style="min-width:140px"></td><td>${fmtDur(e.end_s - e.start_s)}</td>
+          <td>${e.ep_no <= x.free_eps ? '<span class="chip free">Gratis</span>' : `<span class="chip token">🪙 ${x.ep_price}</span>`}</td><td>${e.views}</td>
+          <td class="row" style="gap:4px">${e.ep_no <= x.free_eps ? `<button class="btn sm ghost" data-elink="${esc(link(x, e.ep_no))}" title="Salin link TikTok episode ini">📣</button>` : ''}<a class="btn sm ghost" href="#/drama/${x.id}/${e.ep_no}">▶</a><button class="btn sm ghost" data-edel="${x.id}:${e.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted small">Belum ada episode.</td></tr>'}</table></div>
+      <div class="row wrap" style="gap:8px;margin-top:10px"><label class="btn primary sm" style="cursor:pointer">⬆️ Upload episode baru<input type="file" accept="video/*" multiple data-dup="${x.id}" hidden></label>
+        <button class="btn sm" data-dlib="${x.id}">🎬 Ambil dari video / klip tersimpan</button><span class="small muted" id="dupst${x.id}"></span></div></div>`).join('')
+    : '<div class="card empty"><div class="big">🎞️</div>Belum ada drama. Tekan "Drama baru".</div>'}`;
+  const reload = () => VIEWS['admin-drama']();
+  $('#dnew').onclick = () => dramaForm({}, reload);
+  $$('[data-ded]').forEach((b) => (b.onclick = () => dramaForm(series.find((x) => x.id === +b.dataset.ded), reload)));
+  $$('[data-dpub]').forEach((b) => (b.onclick = async () => { const x = series.find((y) => y.id === +b.dataset.dpub); if (+b.dataset.v && !x.eps) return toast('Tambahkan minimal 1 episode dulu', 'err'); await api('/admin/series/' + x.id, { method: 'PUT', body: { published: +b.dataset.v } }); toast(+b.dataset.v ? 'Drama tayang untuk semua user' : 'Drama disembunyikan', 'ok'); reload(); }));
+  $$('[data-ddel]').forEach((b) => (b.onclick = async () => { if (await confirmBox('Hapus drama ini beserta daftar episodenya? (file video tetap tersimpan)')) { await api('/admin/series/' + b.dataset.ddel, { method: 'DELETE' }); reload(); } }));
+  $$('[data-copy]').forEach((b) => (b.onclick = () => { const i = b.previousElementSibling; navigator.clipboard?.writeText(i.value); i.select(); toast('Link TikTok disalin ✓', 'ok'); }));
+  $$('[data-elink]').forEach((b) => (b.onclick = () => { navigator.clipboard?.writeText(b.dataset.elink); toast('Link episode disalin ✓', 'ok'); }));
+  $$('[data-etitle]').forEach((i) => (i.onchange = async () => { const [sid, eid] = i.dataset.etitle.split(':'); await api(`/admin/series/${sid}/episodes/${eid}`, { method: 'PUT', body: { title: i.value } }); toast('Judul episode disimpan', 'ok'); }));
+  $$('[data-edel]').forEach((b) => (b.onclick = async () => { if (!(await confirmBox('Hapus episode ini dari drama?'))) return; const [sid, eid] = b.dataset.edel.split(':'); await api(`/admin/series/${sid}/episodes/${eid}`, { method: 'DELETE' }); reload(); }));
+  $$('[data-dup]').forEach((inp) => (inp.onchange = async () => {
+    const sid = +inp.dataset.dup, files = [...inp.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), st = $('#dupst' + sid);
+    for (const [i, f] of files.entries()) {
+      try {
+        st.textContent = `Menyiapkan ${i + 1}/${files.length}…`;
+        const u = URL.createObjectURL(f);
+        const dur = await new Promise((ok) => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => ok(v.duration || 0); v.onerror = () => ok(0); v.src = u; });
+        const thumb = await thumbAt(u, Math.min(3, dur * 0.2), dur).catch(() => '');
+        URL.revokeObjectURL(u);
+        const title = f.name.replace(/\.[^.]+$/, '').slice(0, 80);
+        const mid = await uploadMedia(f, { title, duration: dur, thumb }, (pct) => (st.textContent = `Upload ${i + 1}/${files.length}: ${pct}%`));
+        await api(`/admin/series/${sid}/episodes`, { body: { media_id: mid, title, thumb } });
+      } catch (e) { toast(`${f.name}: ${e.message}`, 'err'); }
+    }
+    toast('Episode ditambahkan', 'ok'); reload();
+  }));
+  $$('[data-dlib]').forEach((b) => (b.onclick = () => dramaLibrary(+b.dataset.dlib, reload)));
+};
+function dramaForm(x, done) {
+  modal(`<h2>${x.id ? 'Ubah drama' : 'Drama baru'}</h2>
+    <div class="field"><label>Judul</label><input class="input" id="dft" maxlength="100" value="${esc(x.title || '')}" placeholder="Contoh: Cinta di Ujung Senja"></div>
+    <div class="field"><label>Sinopsis</label><textarea class="input" id="dfs" rows="3" maxlength="2000" placeholder="Ceritakan singkat isi dramanya">${esc(x.synopsis || '')}</textarea></div>
+    <div class="grid g2"><div class="field"><label>Genre</label><input class="input" id="dfg" maxlength="60" value="${esc(x.genre || '')}" placeholder="Romantis, Komedi…"></div>
+      <div class="field"><label>Jumlah episode (rencana)</label><input class="input" type="number" min="0" id="dfn" value="${x.total_eps || ''}" placeholder="mis. 30"></div></div>
+    <div class="grid g2"><div class="field"><label>Episode gratis</label><input class="input" type="number" min="0" id="dff" value="${x.free_eps ?? 3}"><div class="small muted">Episode 1 sampai angka ini gratis (saran 3–5).</div></div>
+      <div class="field"><label>Harga per episode (token)</label><input class="input" type="number" min="0" id="dfp" value="${x.ep_price ?? 5}"></div></div>
+    <div class="field"><label>Harga satu seri sekaligus (token, 0 = tidak dijual paket)</label><input class="input" type="number" min="0" id="dfa" value="${x.full_price ?? 0}"></div>
+    <div class="field"><label>Poster (gambar tegak)</label><div id="dfpp">${x.poster ? `<div class="dmposter" style="background-image:url('${esc(x.poster)}')"></div>` : ''}</div><input type="file" accept="image/*" id="dfpf" class="input" style="margin-top:6px"></div>
+    <label class="check"><input type="checkbox" id="dfr" ${x.id ? 'checked' : ''}> Saya memiliki hak / izin untuk menayangkan konten ini</label>
+    <button class="btn primary block" id="dfsave" style="margin-top:12px">💾 Simpan</button>`, (el, close) => {
+    let poster;
+    $('#dfpf', el).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; poster = await readImage(f, 600, 0.85); $('#dfpp', el).innerHTML = `<div class="dmposter" style="background-image:url('${poster}')"></div>`; };
+    $('#dfsave', el).onclick = async () => {
+      const body = { title: $('#dft', el).value, synopsis: $('#dfs', el).value, genre: $('#dfg', el).value, total_eps: +$('#dfn', el).value || 0, free_eps: +$('#dff', el).value, ep_price: +$('#dfp', el).value || 0, full_price: +$('#dfa', el).value || 0, rights: $('#dfr', el).checked };
+      if (poster) body.poster = poster;
+      if (!body.rights) return toast('Centang pernyataan hak tayang dulu', 'err');
+      try { await api('/admin/series' + (x.id ? '/' + x.id : ''), { method: x.id ? 'PUT' : 'POST', body }); toast('Drama disimpan', 'ok'); close(); done(); } catch (e) { toast(e.message, 'err'); }
+    };
+  });
+}
+async function dramaLibrary(sid, done) {
+  const { media } = await api('/admin/media');
+  const rows = media.flatMap((m) => [{ k: 'm' + m.id, media_id: m.id, title: m.title || 'Video', dur: m.duration, kind: 'Video utuh' }, ...m.clips.map((c) => ({ k: 'c' + c.id, clip_id: c.id, title: c.title, dur: c.end_s - c.start_s, kind: 'Klip hasil potong' }))]);
+  let picked = [];
+  modal(`<h2>🎬 Ambil dari video / klip tersimpan</h2><p class="small muted" style="margin-top:-6px">Centang sesuai urutan episode. Urutan centang = urutan episode.</p>
+    <input class="input" id="dlq" placeholder="Cari judul…" style="margin-bottom:8px">
+    <div class="dlib" id="dll">${rows.map((x) => `<label class="opick" data-q="${esc(x.title.toLowerCase())}"><input type="checkbox" value="${x.k}"><span><b>${esc(x.title)}</b><br><span class="small muted">${x.kind} · ${fmtDur(x.dur)}</span></span><i class="ord"></i></label>`).join('')}</div>
+    <button class="btn primary block" id="dladd" style="margin-top:10px">➕ Tambahkan sebagai episode</button>`, (el, close) => {
+    const upd = () => $$('#dll .opick', el).forEach((l) => { const i = picked.indexOf(l.querySelector('input').value); l.querySelector('.ord').textContent = i >= 0 ? 'Eps +' + (i + 1) : ''; });
+    $$('#dll input', el).forEach((c) => (c.onchange = () => { picked = c.checked ? [...picked, c.value] : picked.filter((k) => k !== c.value); upd(); }));
+    $('#dlq', el).oninput = (e) => { const q = e.target.value.toLowerCase(); $$('#dll .opick', el).forEach((l) => (l.style.display = l.dataset.q.includes(q) ? '' : 'none')); };
+    $('#dladd', el).onclick = async () => {
+      if (!picked.length) return toast('Pilih minimal satu video', 'err');
+      const episodes = picked.map((k) => { const x = rows.find((y) => y.k === k); return x.clip_id ? { clip_id: x.clip_id } : { media_id: x.media_id, title: x.title }; });
+      try { await api(`/admin/series/${sid}/episodes`, { body: { episodes } }); toast(`${episodes.length} episode ditambahkan`, 'ok'); close(); done(); } catch (e) { toast(e.message, 'err'); }
+    };
+  });
+}
+// Headadmin: semua klip hasil potong satu video -> episode berurutan (eps 1, 2, 3, ...)
+function clipsToDrama(m) {
+  const clips = [...m.clips].sort((a, b) => a.start_s - b.start_s || a.id - b.id);
+  const seen = new Set(), uniq = clips.filter((c) => { const k = c.start_s + '-' + c.end_s; if (seen.has(k)) return false; seen.add(k); return true; });
+  modal(`<h2>🎞️ Jadikan drama berseri</h2><p class="small muted" style="margin-top:-6px">${uniq.length} klip dari "${esc(m.title)}" diurutkan sesuai waktu menjadi Eps 1–${uniq.length}.</p>
+    <div class="field"><label>Judul drama</label><input class="input" id="cdt" value="${esc(m.title || '')}"></div>
+    <div class="grid g2"><div class="field"><label>Episode gratis</label><input class="input" type="number" id="cdf" value="${Math.min(3, uniq.length)}"></div><div class="field"><label>Harga per episode (token)</label><input class="input" type="number" id="cdp" value="5"></div></div>
+    <div class="field"><label>Harga satu seri (token, 0 = tidak dijual paket)</label><input class="input" type="number" id="cda" value="${Math.max(0, (uniq.length - 3) * 4)}"></div>
+    <div class="small" style="max-height:24vh;overflow:auto;margin-bottom:10px">${uniq.map((c, i) => `<div>Eps ${i + 1} · ${esc(c.title)} · ${fmtDur(c.end_s - c.start_s)}</div>`).join('')}</div>
+    <label class="check"><input type="checkbox" id="cdr"> Saya memiliki hak / izin untuk menayangkan konten ini</label>
+    <label class="check"><input type="checkbox" id="cdpub" checked> Langsung tayang</label>
+    <button class="btn primary block" id="cds" style="margin-top:10px">🎞️ Buat drama</button>`, (el, close) => {
+    $('#cds', el).onclick = async () => {
+      if (!$('#cdr', el).checked) return toast('Centang pernyataan hak tayang dulu', 'err');
+      try {
+        const { id } = await api('/admin/series', { body: { title: $('#cdt', el).value, total_eps: uniq.length, free_eps: +$('#cdf', el).value, ep_price: +$('#cdp', el).value || 0, full_price: +$('#cda', el).value || 0, rights: true, poster: uniq[0]?.thumb || '' } });
+        await api(`/admin/series/${id}/episodes`, { body: { episodes: uniq.map((c, i) => ({ clip_id: c.id, title: `Episode ${i + 1}` })) } });
+        if ($('#cdpub', el).checked) await api('/admin/series/' + id, { method: 'PUT', body: { published: 1 } });
+        toast('Drama dibuat 🎉', 'ok'); close(); location.hash = '#/admin-drama';
+      } catch (e) { toast(e.message, 'err'); }
+    };
+  });
+}
+// Headadmin: ganti foto / nama / bio Host Hiburan langsung dari halaman host
+function hostEditForm(c, done) {
+  modal(`<h2>✏️ Ubah tampilan host</h2>
+    <div style="text-align:center;margin-bottom:10px" id="hep">${avatar({ ...c, role: 'channel' }, 'lg').replace('class="avatar lg"', 'class="avatar lg" style="margin:0 auto;width:110px;height:110px"')}</div>
+    <div class="field"><label>Foto profil</label><input type="file" accept="image/*" id="hef" class="input"></div>
+    <div class="field"><label>Nama host</label><input class="input" id="hen" maxlength="40" value="${esc(c.name)}"></div>
+    <div class="field"><label>Bio</label><input class="input" id="heb" maxlength="300" value="${esc(c.bio || '')}"></div>
+    <label class="check"><input type="checkbox" id="her"> Orang di foto sudah memberi izin fotonya dipakai di JVC</label>
+    <button class="btn primary block" id="hes" style="margin-top:12px">💾 Simpan</button>`, (el, close) => {
+    let av;
+    $('#hef', el).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; av = await readImage(f, 500, 0.88); $('#hep', el).innerHTML = `<img src="${av}" style="width:110px;height:110px;border-radius:50%;object-fit:cover">`; };
+    $('#hes', el).onclick = async () => {
+      if (av && !$('#her', el).checked) return toast('Centang pernyataan izin foto dulu', 'err');
+      const body = { name: $('#hen', el).value, bio: $('#heb', el).value, free: !!c.free }; if (av) body.avatar = av;
+      try { await api('/admin/channels/' + c.id, { method: 'PUT', body }); toast('Tampilan host disimpan', 'ok'); close(); done(); } catch (e) { toast(e.message, 'err'); }
+    };
+  });
+}
 
 // ------------------------------------------------------------------ visitor / common views
 // ---- Lokasi & izin: minta izin lokasi, kamera, mikrofon saat pertama buka (dengan penjelasan).
@@ -646,11 +888,13 @@ VIEWS.home = async () => {
   const pop = [...livers].filter((l) => l.views > 0).sort((x, y) => y.views - x.views).slice(0, 6);
   const strip = me.role === 'admin' ? '' : await Stories.strip();
   const near = me.role === 'visitor' ? await nearbyBlock('visitor') : '';
+  const dramas = (await api('/series').catch(() => ({ series: [] }))).series;
   $('#main').innerHTML = `${strip}
     ${me.role === 'visitor' ? `<div class="hello">${avatar(me, 'sm')}<div class="hx"><b>Hai, ${esc(me.name)}</b><span>${me.free_left > 0 ? `${me.free_left} menit gratis hari ini` : `${fmtNum(me.tokens)} token`}</span></div><a href="#/wallet" class="btn sm primary">${ICO.coin}Isi</a></div>` : ''}
-    <div class="quick"><a href="#/status">${ICO.play}<span>Feed</span></a><a href="#/rank">${ICO.trophy}<span>Peringkat</span></a><a href="#/recs">${ICO.film}<span>Video</span></a>${me.role === 'visitor' ? `<a href="#/people">${ICO.users}<span>Teman</span></a>` : `<a href="#/chats">${ICO.chat}<span>Chat</span></a>`}</div>
+    <div class="quick"><a href="#/status">${ICO.play}<span>Feed</span></a><a href="#/rank">${ICO.trophy}<span>Peringkat</span></a><a href="#/recs">${ICO.film}<span>Video</span></a><a href="#/dramas">${ICO.tv}<span>Drama</span></a>${me.role === 'visitor' ? `<a href="#/people">${ICO.users}<span>Teman</span></a>` : `<a href="#/chats">${ICO.chat}<span>Chat</span></a>`}</div>
     ${lives.length ? H('live', 'Sedang Live', `<span class="pill-live">${lives.length}</span>`) + `<div class="hero-live">${lives.map(liverCard).join('')}</div>` : ''}
     ${near}
+    ${dramas.length ? H('film', 'Drama &amp; Movie', '<a class="small more" href="#/dramas">Semua ›</a>') + `<div class="drow">${dramas.slice(0, 12).map(dramaCard).join('')}</div>` : ''}
     ${channels.some((c) => c.free) ? H('sparkle', 'Host Hiburan', '<span class="chip free">Gratis</span>') + `<div class="hgrid">${channels.filter((c) => c.free).sort((a, b) => (b.rb - a.rb) || (b.clips - a.clips)).map(hostCard).join('')}</div>` : ''}
     ${pop.length ? H('star', 'Populer') + `<div class="hero-live">${pop.map(liverCard).join('')}</div>` : ''}
     ${H('video', 'Liver')}
@@ -672,10 +916,11 @@ function channelCard(c) {
 }
 VIEWS.channel = async (id) => {
   const { channel: c, clips } = await api('/channels/' + id);
+  setTimeout(() => { const b = $('#hedit'); if (b) b.onclick = () => hostEditForm(c, () => render(true)); }, 0);
   $('#main').innerHTML = `<div class="card" style="text-align:center;max-width:620px;margin:0 auto 14px">
     ${avatar({ ...c, role: 'channel' }, 'lg').replace('class="avatar lg"', 'class="avatar lg" style="margin:0 auto 12px"')}
     <h2 style="margin-bottom:4px">📺 ${esc(c.name)}</h2><div class="row" style="justify-content:center;gap:8px;margin-bottom:8px"><span class="chip rec">${c.free ? '🎉 Host Hiburan · berisi video' : '🎬 Kanal video resmi JVC'}</span>${c.free ? '<span class="chip free">🎁 Gratis ditonton</span>' : ''}</div>
-    <p class="muted">${esc(c.bio || '')}</p>${c.rb ? `<a class="btn primary" href="#/rb/${c.id}" style="margin-bottom:8px">📡 Tonton siaran ulang</a>` : ''}<p class="small muted">Isi kanal ini adalah video unggahan, bukan siaran langsung dan tidak bisa di-video call.${c.free ? ' Semua video di sini gratis, tanpa token.' : S.me.role === 'visitor' ? ` Gratis ${S.cfg.rec_free_minutes} menit/hari, lalu tarif 🪙 per menit tertera di tiap video.` : ''}</p></div>
+    <p class="muted">${esc(c.bio || '')}</p>${S.me?.role === 'admin' ? '<button class="btn sm" id="hedit" style="margin-bottom:8px">✏️ Ganti foto, nama &amp; bio</button> ' : ''}${c.rb ? `<a class="btn primary" href="#/rb/${c.id}" style="margin-bottom:8px">📡 Tonton siaran ulang</a>` : ''}<p class="small muted">Isi kanal ini adalah video unggahan, bukan siaran langsung dan tidak bisa di-video call.${c.free ? ' Semua video di sini gratis, tanpa token.' : S.me.role === 'visitor' ? ` Gratis ${S.cfg.rec_free_minutes} menit/hari, lalu tarif 🪙 per menit tertera di tiap video.` : ''}</p></div>
     ${clips.length ? `<div class="lgrid">${clips.map((x) => `<a class="lcard" href="#/rec/${x.id}">${clipInner(x)}</a>`).join('')}</div>` : '<div class="card empty">Belum ada video.</div>'}`;
 };
 
@@ -1977,7 +2222,7 @@ VIEWS['admin-media'] = async (openId) => {
     <div class="section"><h2>Daftar video</h2></div>
     ${media.length ? media.map((m) => `<div class="card" style="margin-bottom:12px"><div class="row between wrap"><div><b>${esc(m.title || 'Tanpa judul')}</b>
       <div class="small muted">${m.kind === 'live' ? '⏺ Rekaman live' : '⬆️ Upload'} · ${esc(m.owner_name || '')} · ${fmtDur(m.duration)} · ${(m.size / 1048576).toFixed(1)} MB · ${fmtTime(m.created_at)}</div></div>
-      <div class="row" style="gap:6px"><button class="btn sm primary" data-cut="${m.id}">✂️ Potong</button><button class="btn sm ghost" data-delm="${m.id}">Hapus</button></div></div>
+      <div class="row" style="gap:6px"><button class="btn sm primary" data-cut="${m.id}">✂️ Potong</button>${m.clips.length ? `<button class="btn sm" data-mkdrama="${m.id}">🎞️ Jadikan drama</button>` : ''}<button class="btn sm ghost" data-delm="${m.id}">Hapus</button></div></div>
       ${m.clips.length ? `<div class="tblwrap" style="margin-top:10px"><table class="tbl"><tr><th>Potongan</th><th>Rentang</th><th>Tampil di</th><th>🪙/mnt</th><th>Ditonton</th><th>Status</th><th></th></tr>${m.clips.map((c) => `<tr class="${c.published ? '' : 'draft'}"><td>${esc(c.title)}</td><td>${fmtDur(c.start_s)} – ${fmtDur(c.end_s)}</td><td>${esc(c.liver_name || 'JVC')}</td><td>${c.rate || `<span class="muted">${rec_rate}</span>`}</td><td>${c.views}</td><td><div class="row" style="gap:4px;flex-wrap:wrap">${c.published ? '<span class="chip pub">Tayang</span>' : '<span class="chip draftc">Draf</span>'}${c.published && c.in_feed ? '<span class="chip feedc">Di Feed</span>' : ''}</div></td>
       <td class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm ${c.published ? 'ghost' : 'primary'}" data-pub="${c.id}" data-v="${c.published ? 0 : 1}">${c.published ? 'Sembunyikan' : 'Publikasikan'}</button>
       ${c.published ? `<button class="btn sm ghost" data-feed="${c.id}" data-v="${c.in_feed ? 0 : 1}">${c.in_feed ? 'Keluarkan dari Feed' : 'Bagikan ke Feed'}</button>` : ''}<button class="btn sm ghost" data-edc="${c.id}">Ubah</button><button class="btn sm ghost" data-delc="${c.id}">Hapus</button></td></tr>`).join('')}</table></div>` : '<div class="small muted" style="margin-top:8px">Belum ada cuplikan.</div>'}</div>`).join('')
@@ -2016,6 +2261,7 @@ VIEWS['admin-media'] = async (openId) => {
       } catch {}
     }
   })();
+  $$('[data-mkdrama]').forEach((b) => (b.onclick = () => clipsToDrama(media.find((m) => m.id === +b.dataset.mkdrama))));
   $$('[data-delm]').forEach((b) => (b.onclick = async () => { if (await confirmBox('Hapus video ini beserta semua cuplikannya?')) { await api('/admin/media/' + b.dataset.delm, { method: 'DELETE' }); render(true); } }));
   $$('[data-pub]').forEach((b) => (b.onclick = async () => { try { await api('/admin/clips/' + b.dataset.pub, { method: 'PUT', body: { published: +b.dataset.v } }); toast(+b.dataset.v ? 'Video tayang untuk semua user' : 'Video disembunyikan (draf)', 'ok'); render(true); } catch (e) { toast(e.message, 'err'); } }));
   $$('[data-feed]').forEach((b) => (b.onclick = async () => { try { await api('/admin/clips/' + b.dataset.feed, { method: 'PUT', body: { in_feed: +b.dataset.v } }); toast(+b.dataset.v ? 'Muncul di Feed semua user' : 'Dikeluarkan dari Feed', 'ok'); render(true); } catch (e) { toast(e.message, 'err'); } }));
@@ -2396,7 +2642,7 @@ VIEWS['admin-lives'] = async (tab) => {
 };
 
 // ------------------------------------------------------------------ Headadmin: Keuntungan
-const PROFIT_KIND = { live: ['🔴', 'Nonton live'], call: ['📹', 'Video call'], gift: ['🎁', 'Gift'], rec: ['🎬', 'Rekaman & video'], cam: ['📷', 'Cam-to-cam'] };
+const PROFIT_KIND = { live: ['🔴', 'Nonton live'], call: ['📹', 'Video call'], gift: ['🎁', 'Gift'], rec: ['🎬', 'Rekaman & video'], cam: ['📷', 'Cam-to-cam'], movie: ['🎞️', 'Drama / movie'] };
 VIEWS['admin-profit'] = async (per = 'month') => {
   const d = await api('/admin/profit?days=30');
   const R = d[per] || d.month;
