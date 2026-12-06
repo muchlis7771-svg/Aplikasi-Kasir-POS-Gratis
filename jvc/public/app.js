@@ -222,8 +222,20 @@ function connectSocket() {
   });
   sock.on('live:ended', () => Live.endedByHost());
   sock.on('live:kicked', ({ reason }) => Live.kicked(reason));
+  sock.on('live:forced', ({ reason }) => Live.forced(reason));
+  sock.on('live:chatmode', ({ off }) => Live.chatMode(off));
+  sock.on('cam:request', (d) => Cam.request(d));
+  sock.on('cam:cancel', (d) => Cam.cancel(d));
+  sock.on('cam:accepted', (d) => Cam.accepted(d));
+  sock.on('cam:declined', (d) => Cam.declined(d));
+  sock.on('cam:ended', (d) => Cam.ended(d));
+  sock.on('cam:signal', (d) => Cam.signal(d));
+  sock.on('rb:chat', (d) => Rb.chat(d));
+  sock.on('rb:count', (d) => Rb.count(d));
+  sock.on('rb:ended', (d) => Rb.ended(d));
+  sock.on('rb:reload', (d) => Rb.reload(d));
   sock.on('rec:stop', ({ reason }) => Rec.open && Rec.paywall(reason));
-  sock.on('billing:tick', (t) => { if (t.kind === 'rec') Rec.info(t.free_used, t.free_left); });
+  sock.on('billing:tick', (t) => { if (t.kind === 'rec') { Rec.charged = true; Rec.info(t.free_used, t.free_left); } });
   sock.on('billing:tick', ({ free_used }) => { const el = $('#billinfo'); if (el) el.textContent = free_used ? `🎁 Gratis · sisa ${S.me.free_left} mnt` : `🪙 ${fmtNum(S.me.tokens)} token`; });
   let unreadLoaded = false;
   sock.on('connect', async () => { if (!unreadLoaded) { unreadLoaded = true; try { const { chats } = await api('/chats'); S.unread = chats.reduce((a, c) => a + c.unread, 0); updateChrome(); } catch {} } });
@@ -309,6 +321,7 @@ async function render(soft) {
   if (route.startsWith('admin') && S.me.role !== 'admin') { location.hash = '#/' + def; return; }
   if (Live.active && !(route === 'live' && +args[0] === Live.liverId) && route !== 'studio') Live.leave();
   if (Rec.open && route !== 'rec') Rec.close();
+  if (Rb.hostId && route !== 'rb') Rb.leave();
   if (route !== 'status' || !soft) Feed.stop();
   if (Live.hosting && route !== 'studio') { if (!soft) Live.confirmLeaveStudio(); return; }
   S.route = route;
@@ -423,7 +436,7 @@ VIEWS.home = async () => {
     ${me.role === 'visitor' ? `<div class="hello">${avatar(me, 'sm')}<div class="hx"><b>Hai, ${esc(me.name)}</b><span>${me.free_left > 0 ? `${me.free_left} menit gratis hari ini` : `${fmtNum(me.tokens)} token`}</span></div><a href="#/wallet" class="btn sm primary">${ICO.coin}Isi</a></div>` : ''}
     <div class="quick"><a href="#/status">${ICO.play}<span>Feed</span></a><a href="#/rank">${ICO.trophy}<span>Peringkat</span></a><a href="#/recs">${ICO.film}<span>Video</span></a>${me.role === 'visitor' ? `<a href="#/people">${ICO.users}<span>Teman</span></a>` : `<a href="#/chats">${ICO.chat}<span>Chat</span></a>`}</div>
     ${lives.length ? H('live', 'Sedang Live', `<span class="pill-live">${lives.length}</span>`) + `<div class="hero-live">${lives.map(liverCard).join('')}</div>` : ''}
-    ${channels.some((c) => c.free) ? H('sparkle', 'Host Hiburan', '<span class="chip free">Gratis</span>') + `<div class="hero-live">${channels.filter((c) => c.free).map(channelCard).join('')}</div>` : ''}
+    ${channels.some((c) => c.free) ? H('sparkle', 'Host Hiburan', '<span class="chip free">Gratis</span>') + `<div class="hgrid">${channels.filter((c) => c.free).sort((a, b) => (b.rb - a.rb) || (b.clips - a.clips)).map(hostCard).join('')}</div>` : ''}
     ${pop.length ? H('star', 'Populer') + `<div class="hero-live">${pop.map(liverCard).join('')}</div>` : ''}
     ${H('video', 'Liver')}
     <div class="tabs" id="hf">${[['all', 'Semua'], ['live', 'Live'], ['online', 'Online'], ['offline', 'Offline']].map(([k, t]) => `<button data-hf="${k}" class="${flt === k ? 'on' : ''}">${t} <small>${cnt[k]}</small></button>`).join('')}</div>
@@ -432,6 +445,7 @@ VIEWS.home = async () => {
     ${clips.length ? H('play', 'Video', clips.length > 8 ? '<a class="small more" href="#/recs">Semua ›</a>' : '') + `<div class="lgrid">${clips.slice(0, 8).map((c) => `<a class="lcard" href="#/rec/${c.id}">${clipInner(c)}</a>`).join('')}</div>` : ''}`;
   $$('[data-hf]').forEach((b) => (b.onclick = () => { S.homeFilter = b.dataset.hf; render(true); }));
   const so = $('#stories'); if (so) Stories.bind(so, () => S.route === 'home' && render(true));
+  if (me.role === 'admin') $$('.lcard.islive').forEach((a) => { const b = document.createElement('button'); b.className = 'stoplive'; b.textContent = '⛔ Hentikan'; b.onclick = async (e) => { e.preventDefault(); e.stopPropagation(); if (await adminStopLive(+a.getAttribute('href').split('/').pop())) render(true); }; a.appendChild(b); });
 };
 function channelCard(c) {
   const bg = c.avatar ? `background-image:url('${esc(c.avatar)}')` : `background:linear-gradient(135deg,hsl(${(c.id * 41) % 360},65%,42%),#1d1d33)`;
@@ -445,7 +459,7 @@ VIEWS.channel = async (id) => {
   $('#main').innerHTML = `<div class="card" style="text-align:center;max-width:620px;margin:0 auto 14px">
     ${avatar({ ...c, role: 'channel' }, 'lg').replace('class="avatar lg"', 'class="avatar lg" style="margin:0 auto 12px"')}
     <h2 style="margin-bottom:4px">📺 ${esc(c.name)}</h2><div class="row" style="justify-content:center;gap:8px;margin-bottom:8px"><span class="chip rec">${c.free ? '🎉 Host Hiburan · berisi video' : '🎬 Kanal video resmi JVC'}</span>${c.free ? '<span class="chip free">🎁 Gratis ditonton</span>' : ''}</div>
-    <p class="muted">${esc(c.bio || '')}</p><p class="small muted">Isi kanal ini adalah video unggahan, bukan siaran langsung dan tidak bisa di-video call.${c.free ? ' Semua video di sini gratis, tanpa token.' : S.me.role === 'visitor' ? ` Gratis ${S.cfg.rec_free_minutes} menit/hari, lalu tarif 🪙 per menit tertera di tiap video.` : ''}</p></div>
+    <p class="muted">${esc(c.bio || '')}</p>${c.rb ? `<a class="btn primary" href="#/rb/${c.id}" style="margin-bottom:8px">📡 Tonton siaran ulang</a>` : ''}<p class="small muted">Isi kanal ini adalah video unggahan, bukan siaran langsung dan tidak bisa di-video call.${c.free ? ' Semua video di sini gratis, tanpa token.' : S.me.role === 'visitor' ? ` Gratis ${S.cfg.rec_free_minutes} menit/hari, lalu tarif 🪙 per menit tertera di tiap video.` : ''}</p></div>
     ${clips.length ? `<div class="lgrid">${clips.map((x) => `<a class="lcard" href="#/rec/${x.id}">${clipInner(x)}</a>`).join('')}</div>` : '<div class="card empty">Belum ada video.</div>'}`;
 };
 
@@ -886,7 +900,9 @@ VIEWS.studio = async () => {
       <h2 style="margin:6px 0">Hari ini: +${fmtNum(sm.today)} token</h2><div class="small" style="opacity:.92">7 hari: +${fmtNum(sm.week)} token · ${sm.minutes_today} menit ditonton hari ini · ${sm.followers} pengikut · ${sm.recordings} rekaman</div></div></div>
     <div class="grid g3"><div class="stat"><span class="i">💰</span><div class="k">Pendapatan (token)</div><div class="v" id="earnVal">${fmtNum(u.earnings)}</div></div>
       <div class="stat"><span class="i">🔴</span><div class="k">Tarif live (token/menit)</div><div class="row" style="gap:6px;margin-top:6px"><input class="input" type="number" min="1" max="${S.cfg.max_rate || 1000}" id="rLive" value="${u.live_rate}" style="max-width:110px"></div></div>
-      <div class="stat"><span class="i">📹</span><div class="k">Tarif video call (token/menit)</div><div class="row" style="gap:6px;margin-top:6px"><input class="input" type="number" min="1" max="${S.cfg.max_rate || 1000}" id="rCall" value="${u.call_rate}" style="max-width:110px"><button class="btn sm primary" id="rSave">Simpan</button></div></div></div>
+      <div class="stat"><span class="i">📹</span><div class="k">Tarif video call (token/menit)</div><div class="row" style="gap:6px;margin-top:6px"><input class="input" type="number" min="1" max="${S.cfg.max_rate || 1000}" id="rCall" value="${u.call_rate}" style="max-width:110px"></div></div>
+      <div class="stat"><span class="i">📷</span><div class="k">Cam-to-cam saat live (token/menit, 0 = tutup)</div><div class="row" style="gap:6px;margin-top:6px"><input class="input" type="number" min="0" max="${S.cfg.max_rate || 1000}" id="rCam" value="${u.cam_rate || 0}" style="max-width:110px"><button class="btn sm primary" id="rSave">Simpan</button></div></div></div>
+    <p class="small muted" style="margin:6px 0 0">Cam-to-cam: penonton membayar token tambahan untuk menyalakan kameranya. Kamu dan penonton itu saling melihat; penonton lain tidak bisa melihat kamera penonton tersebut. Kamu bisa menerima, menolak, atau menutupnya kapan saja.</p>
     <p class="small muted" style="margin:6px 0 0">1 menit = tarif di atas. Pengunjung bayar per menit dari token mereka; kamu dapat ${100 - S.cfg.commission}%.</p>
     <div class="section"><h2>Mulai live tertutup</h2></div>
     <div class="card"><p class="muted small">Hanya pengunjung yang punya token (atau menit gratis) yang bisa menonton. Kamu mendapat ${100 - S.cfg.commission}% dari token yang dibayar.</p>
@@ -897,10 +913,12 @@ VIEWS.studio = async () => {
     <div class="card"><p class="muted small" style="margin:0">Biarkan aplikasi tetap terbuka saat online. Pengunjung bisa langsung menelepon kamu, dan kamu akan menerima notifikasi panggilan masuk di sini.</p></div>
     <div class="section"><h2>👥 Penonton aktif</h2><div class="tabs" style="margin:0"><button data-sc="online" class="on">Online sekarang</button><button data-sc="24h">Aktif 24 jam</button></div></div>
     <div class="card" id="aud"><div class="empty small">Memuat...</div></div>
+    ${await myRecsCard()}
     <div class="section"><h2>Bantuan</h2></div><button class="btn block" onclick="supportChat()">🛟 Chat Headadmin</button>`;
+  bindMyRecs();
   $('#go').onclick = () => Live.host($('#lt').value, $('#rec').checked);
   $('#rSave').onclick = async () => {
-    try { const r = await api('/me', { method: 'PUT', body: { live_rate: +$('#rLive').value, call_rate: +$('#rCall').value } }); if (r.user) S.me = r.user; toast('Tarif disimpan', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    try { const r = await api('/me', { method: 'PUT', body: { live_rate: +$('#rLive').value, call_rate: +$('#rCall').value, cam_rate: +$('#rCam').value } }); if (r.user) S.me = r.user; toast('Tarif disimpan', 'ok'); } catch (e) { toast(e.message, 'err'); }
   };
   let scope = 'online';
   const loadAud = async () => {
@@ -1105,7 +1123,9 @@ const Live = {
       const st = stageEl(`<video autoplay playsinline muted class="mirror" id="lv"></video>
         <div class="top"><span class="chip live">● LIVE</span><span class="glass">👁 <span id="viewers">0</span></span><span class="glass" id="ltime">00:00</span><span style="flex:1"></span><span class="glass">💰 <span class="earnchip2">${fmtNum(S.me.earnings)}</span></span></div>
         <div class="bottom"><div class="livechat" id="lchat"></div><form class="row" id="lcf"><input class="input" id="lci" placeholder="Sapa penontonmu..." style="border-radius:99px;background:rgba(0,0,0,.4)"><button class="btn primary">➤</button></form>
-        <div class="controls"><button class="btn round" id="mic">🎙️</button><button class="btn round" id="flip">🔄</button><button class="btn round" id="cam">📷</button><button class="btn round red" id="end">⏹</button></div></div>`);
+        <div class="controls"><button class="btn round" id="mic">🎙️</button><button class="btn round" id="flip">🔄</button><button class="btn round" id="cam">📷</button><button class="btn round" id="chatt" title="Nyalakan / matikan komentar">💬</button><button class="btn round red" id="end">⏹</button></div></div>`);
+      $('#chatt', st).onclick = () => S.socket.emit('live:chatmode', { off: !this.chatOff }, (r) => { if (r?.ok) { this.chatOff = r.off; toast(r.off ? 'Komentar penonton dimatikan' : 'Komentar penonton dinyalakan', 'ok'); } });
+      this.chatOff = false;
       const v = $('#lv', st); v.srcObject = stream;
       const mc = mediaControls(stream);
       $('#mic', st).onclick = (e) => mc.mic(e.currentTarget); $('#cam', st).onclick = (e) => mc.cam(e.currentTarget); $('#flip', st).onclick = () => mc.flip(v);
@@ -1153,6 +1173,12 @@ const Live = {
       $('#lhost', st).innerHTML = `${avatar(r.liver, 'sm')}<div><b>${esc(r.liver.name)}</b><div class="small" style="opacity:.8">${esc(r.title)}</div></div>`;
       $('#viewers', st).textContent = r.viewers;
       $('#billinfo', st).textContent = S.me.role === 'admin' ? '👁 Mode pantau Headadmin' : `🪙 ${r.liver.live_rate} token/menit`;
+      if (S.me.role === 'admin') { const b = document.createElement('button'); b.className = 'btn sm red'; b.textContent = '⛔ Hentikan live'; b.onclick = async () => { if (await adminStopLive(liverId)) { this.cleanup(); location.hash = '#/home'; } }; $('.top', st).appendChild(b); }
+      if (S.me.role === 'visitor' && r.liver.cam_rate > 0) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.id = 'cambtn'; b.style.background = 'rgba(0,0,0,.4)'; b.title = `Cam-to-cam · ${r.liver.cam_rate} token/menit`; b.textContent = '📷';
+        b.onclick = () => Cam.ask(liverId, r.liver.cam_rate); $('#lcf', st).appendChild(b);
+      }
+      if (r.chat_off) this.chatMode(true);
       if (r.sfu) {
         SFU.pull(liverId).catch(() => this.meshFallback());
         clearTimeout(this.sfuGuard); this.sfuGuard = setTimeout(() => { if (this.active && $('#wait', st)) this.meshFallback(); }, 9000);
@@ -1161,7 +1187,7 @@ const Live = {
     });
   },
   bindChat(st, liverId) {
-    $('#lcf', st).onsubmit = (e) => { e.preventDefault(); const b = $('#lci', st).value.trim(); if (!b) return; S.socket.emit('live:chat', { liverId, body: b }); $('#lci', st).value = ''; };
+    $('#lcf', st).onsubmit = (e) => { e.preventDefault(); const b = $('#lci', st).value.trim(); if (!b) return; S.socket.emit('live:chat', { liverId, body: b }, (r) => r?.error && toast(r.error, 'err')); $('#lci', st).value = ''; };
   },
   chat({ from, body }) { const box = $('#lchat'); if (!box) return; const d = document.createElement('div'); d.innerHTML = `${from.level ? lvBadge(from) + ' ' : ''}<b>${from.tier && TIERS[from.tier] && from.tier !== 'member' ? TIERS[from.tier][0] + ' ' : ''}${esc(from.name)}${from.role === 'liver' ? ' 🎥' : ''}</b>${esc(body)}`; box.appendChild(d); box.scrollTop = box.scrollHeight; while (box.children.length > 60) box.firstChild.remove(); },
   sys(t) { this.chat({ from: { name: '✨' }, body: t }); },
@@ -1180,7 +1206,14 @@ const Live = {
   leave() { if (this.active) S.socket.emit('live:leave', { liverId: this.liverId }); this.cleanup(); },
   endedByHost() { if (!this.active) return; this.cleanup(); toast('Live telah berakhir'); location.hash = '#/home'; },
   kicked(reason) { this.cleanup(); toast(reason, 'err'); location.hash = S.me.role === 'visitor' ? '#/wallet' : '#/home'; },
-  cleanup() { this.active = false; this.meshAsked = false; clearTimeout(this.sfuGuard); clearInterval(this.timer); RTC.closeAll(); $('.stage')?.remove(); },
+  forced(reason) { if (!this.hosting) return; toast(reason || 'Live dihentikan oleh Headadmin', 'err'); this.stopHost(); },
+  chatMode(off) {
+    this.chatOff = off; const st = $('.stage'); if (!st) return;
+    const b = $('#chatt', st); if (b) { b.textContent = off ? '🚫' : '💬'; b.classList.toggle('red', off); }
+    if (!this.hosting) { const f = $('#lci', st); if (f) { f.disabled = off; f.placeholder = off ? 'Komentar dimatikan liver' : 'Kirim komentar...'; } $('#lchat', st)?.classList.toggle('hidden', off); }
+    this.sys(off ? 'Komentar dimatikan oleh liver' : 'Komentar dinyalakan lagi');
+  },
+  cleanup() { Cam.reset(); $('#camtiles')?.remove(); $('#camreq')?.remove(); this.active = false; this.meshAsked = false; clearTimeout(this.sfuGuard); clearInterval(this.timer); RTC.closeAll(); $('.stage')?.remove(); },
 };
 VIEWS.live = async (id) => {
   id = +id;
@@ -1188,6 +1221,202 @@ VIEWS.live = async (id) => {
   await VIEWS.home().catch(() => {});
   if (!(Live.active && Live.liverId === id)) Live.watch(id);
 };
+
+// ---- Cam-to-cam: penonton menyalakan kamera ke liver (bayar token tambahan per menit, tarif dari liver).
+// Video penonton dikirim langsung ke liver saja (WebRTC P2P), penonton lain tidak pernah menerimanya.
+const Cam = {
+  pcs: new Map(), // socketId -> RTCPeerConnection
+  stream: null, liverId: null, liverSocket: null, pending: false,
+  // --- sisi penonton
+  async ask(liverId, rate) {
+    if (this.stream || this.pending) return this.stop(true);
+    if (!(await confirmBox(`Nyalakan kameramu ke liver? Biaya tambahan 🪙 ${rate} token/menit selama kamera menyala. Hanya liver yang bisa melihat wajahmu, penonton lain tidak.`))) return;
+    let st; try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch { return toast('Izinkan kamera & mikrofon untuk cam-to-cam', 'err'); }
+    this.stream = st; this.liverId = liverId; this.pending = true; this.pip();
+    S.socket.emit('cam:request', { liverId }, (r) => {
+      if (r?.error) { toast(r.error, 'err'); this.stop(true, true); if (r.needTokens) location.hash = '#/wallet'; return; }
+      this.status('⏳ Menunggu persetujuan liver…');
+    });
+  },
+  async accepted({ liverSocket, rate }) {
+    if (!this.stream) return S.socket.emit('cam:stop', { liverId: this.liverId });
+    this.pending = false; this.liverSocket = liverSocket;
+    this.status(`🟢 Kamera tersambung ke liver · 🪙 ${rate}/mnt`);
+    const pc = this.pc(liverSocket);
+    this.stream.getTracks().forEach((t) => pc.addTrack(t, this.stream));
+    const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+    S.socket.emit('cam:signal', { to: liverSocket, data: { sdp: pc.localDescription } });
+  },
+  pip() {
+    $('#campip')?.remove();
+    const st = $('.stage'); if (!st) return;
+    const d = document.createElement('div'); d.id = 'campip'; d.className = 'campip';
+    d.innerHTML = `<video autoplay playsinline muted class="mirror"></video><div class="cs" id="camst">Menyiapkan kamera…</div><button class="cx" title="Matikan kamera">✕</button>`;
+    st.appendChild(d); $('video', d).srcObject = this.stream; $('.cx', d).onclick = () => this.stop();
+  },
+  status(t) { const el = $('#camst'); if (el) el.textContent = t; },
+  stop(silent, noEmit) {
+    if (!noEmit && this.liverId) S.socket?.emit(this.pending ? 'cam:cancel' : 'cam:stop', { liverId: this.liverId });
+    this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.pending = false;
+    for (const pc of this.pcs.values()) pc.close(); this.pcs.clear();
+    $('#campip')?.remove(); const b = $('#cambtn'); if (b) b.classList.remove('on');
+    if (!silent) toast('Kamera dimatikan');
+  },
+  // --- sisi liver
+  requests: new Map(),
+  request(d) {
+    if (!Live.hosting) return;
+    const box = $('#camreq') || (() => { const x = document.createElement('div'); x.id = 'camreq'; x.className = 'camreq'; $('.stage')?.appendChild(x); return x; })();
+    const card = document.createElement('div'); card.className = 'creq'; card.dataset.u = d.userId;
+    card.innerHTML = `<div><b>${esc(d.name)}</b> ${d.tier && TIERS[d.tier] ? TIERS[d.tier][0] : ''}<div class="small">ingin cam-to-cam · 🪙 ${d.rate}/mnt</div></div><button class="btn sm primary" data-a="1">Terima</button><button class="btn sm" data-a="0">Tolak</button>`;
+    box.appendChild(card);
+    $$('[data-a]', card).forEach((b) => (b.onclick = () => {
+      card.remove();
+      S.socket.emit('cam:answer', { userId: d.userId, accept: b.dataset.a === '1' }, (r) => { if (r?.error) toast(r.error, 'err'); else if (b.dataset.a === '1') this.tile(d.userId, d.name, r.socketId); });
+    }));
+    setTimeout(() => { if (card.isConnected) { card.remove(); S.socket.emit('cam:answer', { userId: d.userId, accept: false }); } }, 60000);
+  },
+  cancel({ userId }) { $(`#camreq [data-u="${userId}"]`)?.remove(); },
+  tile(userId, name, socketId) {
+    const wrap = $('#camtiles') || (() => { const x = document.createElement('div'); x.id = 'camtiles'; x.className = 'camtiles'; $('.stage')?.appendChild(x); return x; })();
+    const t = document.createElement('div'); t.className = 'ctile'; t.dataset.u = userId; t.dataset.s = socketId;
+    t.innerHTML = `<video autoplay playsinline></video><span>${esc(name)}</span><button title="Tutup kamera">✕</button>`;
+    wrap.appendChild(t); $('button', t).onclick = () => S.socket.emit('cam:stop', { liverId: S.me.id, userId });
+    this.pc(socketId, (stream) => { const v = $('video', t); v.srcObject = stream; v.play().catch(() => {}); });
+  },
+  pc(socketId, onTrack) {
+    let pc = this.pcs.get(socketId); if (pc) return pc;
+    pc = new RTCPeerConnection({ iceServers: S.cfg.ice });
+    pc.onicecandidate = (e) => e.candidate && S.socket.emit('cam:signal', { to: socketId, data: { ice: e.candidate } });
+    if (onTrack) pc.ontrack = (e) => onTrack(e.streams[0]);
+    this.pcs.set(socketId, pc); return pc;
+  },
+  async signal({ from, data }) {
+    const pc = this.pcs.get(from) || (Live.hosting ? this.pc(from) : null); if (!pc) return;
+    if (data.sdp) {
+      await pc.setRemoteDescription(data.sdp);
+      if (data.sdp.type === 'offer') { const a = await pc.createAnswer(); await pc.setLocalDescription(a); S.socket.emit('cam:signal', { to: from, data: { sdp: pc.localDescription } }); }
+    } else if (data.ice) { try { await pc.addIceCandidate(data.ice); } catch {} }
+  },
+  ended(d) {
+    if (Live.hosting) { const t = $(`#camtiles [data-u="${d.userId}"]`); t?.remove(); const pc = this.pcs.get(d.socketId); pc?.close(); this.pcs.delete(d.socketId); return; }
+    const had = !!this.stream; this.stop(true, true); if (had) toast(d.reason || 'Cam-to-cam selesai', d.reason ? 'err' : '');
+  },
+  declined(d) { this.stop(true, true); toast(d.reason || 'Liver belum menerima cam-to-cam kamu', 'err'); },
+  reset() { for (const pc of this.pcs.values()) pc.close(); this.pcs.clear(); this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.pending = false; },
+};
+
+// ---- Host Hiburan: kartu kecil dalam grid (banyak host terlihat sekaligus)
+function hostCard(c) {
+  const bg = c.avatar ? `background-image:url('${esc(c.avatar)}')` : `background:linear-gradient(135deg,hsl(${(c.id * 41) % 360},70%,55%),hsl(${(c.id * 41 + 50) % 360},70%,40%))`;
+  return `<a class="hcard ${c.rb ? 'rb' : ''}" href="#/${c.rb ? 'rb' : 'channel'}/${c.id}"><div class="hph" style="${bg}">${c.avatar ? '' : esc((c.name || '?')[0].toUpperCase())}</div>
+    ${c.rb ? `<span class="hbadge rbb">📡 SIARAN ULANG</span>` : c.clips ? `<span class="hbadge">${c.clips} video</span>` : ''}
+    <div class="hnm">${esc(c.name)}</div>${c.rb ? `<div class="hsub">👁 ${c.rb_viewers || 0} menonton</div>` : `<div class="hsub">${esc(c.bio || 'Host Hiburan')}</div>`}</a>`;
+}
+
+// ---- Siaran ulang Host Hiburan: video diputar serentak (semua penonton di detik yang sama) + obrolan. Bukan live.
+const Rb = {
+  hostId: null, info: null, v: null, t0: 0, base: 0, drift: null,
+  join(hostId) {
+    this.leave(true); this.hostId = hostId;
+    const st = stageEl(`<div class="remote"><video playsinline id="rbv" style="object-fit:contain"></video></div>
+      <div class="center" id="rbwait"><div><div class="ring"><div class="avatar lg">📡</div></div><b>Memuat siaran ulang…</b></div></div>
+      <div class="top"><a href="#/home" class="btn sm" style="background:rgba(0,0,0,.4)">✕</a><div id="rbhost" class="row" style="gap:8px"></div><span style="flex:1"></span><span class="chip rbchip">📡 SIARAN ULANG</span><span class="glass">👁 <span id="rbcount">0</span></span></div>
+      <div class="bottom"><div style="text-align:center;margin-bottom:6px"><span class="glass" id="rbnow"></span></div><div class="livechat" id="lchat"></div>
+        <form class="row" id="rbf"><input class="input" id="rbi" placeholder="Ngobrol bareng penonton…" maxlength="300" style="border-radius:99px;background:rgba(0,0,0,.4)"><button class="btn primary">➤</button><button type="button" class="btn" id="rbm" style="background:rgba(0,0,0,.4)">🔇</button></form></div>`);
+    $('#rbf', st).onsubmit = (e) => { e.preventDefault(); const b = $('#rbi', st).value.trim(); if (!b) return; S.socket.emit('rb:chat', { hostId, body: b }); $('#rbi', st).value = ''; };
+    const v = $('#rbv', st); this.v = v; v.crossOrigin = 'anonymous'; v.muted = true;
+    $('#rbm', st).onclick = (e) => { v.muted = !v.muted; e.currentTarget.textContent = v.muted ? '🔇' : '🔊'; if (!v.muted) v.play().catch(() => {}); };
+    v.addEventListener('playing', () => $('#rbwait', st)?.remove());
+    v.addEventListener('timeupdate', () => { const it = this.cur; if (it && v.currentTime >= it.end_s - 0.05) this.sync(true); });
+    S.socket.emit('rb:join', { hostId }, (r) => {
+      if (this.hostId !== hostId) return;
+      if (r?.error) { toast(r.error, 'err'); this.leave(); location.hash = '#/channel/' + hostId; return; }
+      this.info = r; this.base = r.server_now - r.started_at; this.t0 = performance.now();
+      $('#rbhost', st).innerHTML = `${avatar(r.host, 'sm')}<div><b>${esc(r.host.name)}</b><div class="small" style="opacity:.8">${esc(r.title)}</div></div>`;
+      $('#rbcount', st).textContent = r.viewers;
+      Live.sys('Selamat datang! Ini siaran ulang video Host Hiburan, ditonton bareng-bareng. Gratis 🎁');
+      this.sync(true);
+      this.drift = setInterval(() => this.sync(false), 8000);
+      toast('Ketuk 🔇 untuk menyalakan suara');
+    });
+  },
+  where() {
+    const pl = this.info.playlist, lens = pl.map((c) => Math.max(1, c.end_s - c.start_s)), total = lens.reduce((a, b) => a + b, 0);
+    let pos = ((this.base + performance.now() - this.t0) / 1000) % total, i = 0;
+    while (pos >= lens[i]) { pos -= lens[i]; i++; }
+    return { i, off: pos };
+  },
+  sync(force) {
+    if (!this.info || !this.v) return;
+    const { i, off } = this.where(), it = this.info.playlist[i], v = this.v;
+    const target = it.start_s + off;
+    $('#rbnow') && ($('#rbnow').textContent = `🎬 ${it.title}`);
+    if (this.cur !== it || !v.src) {
+      const same = this.cur && this.cur.url.split('?')[0] === it.url.split('?')[0];
+      this.cur = it;
+      if (!same) { v.src = API() + it.url; v.addEventListener('loadedmetadata', () => { v.currentTime = it.start_s + this.where().off; v.play().catch(() => {}); }, { once: true }); return; }
+      v.currentTime = target; v.play().catch(() => {}); return;
+    }
+    if (force || Math.abs(v.currentTime - target) > 2.5) v.currentTime = target;
+    if (v.paused) v.play().catch(() => {});
+  },
+  chat(d) { if (d.hostId === this.hostId) Live.chat(d); },
+  count(d) { if (d.hostId === this.hostId) { const el = $('#rbcount'); if (el) el.textContent = d.viewers; } },
+  ended(d) { if (d.hostId !== this.hostId) return; toast('Siaran ulang selesai'); this.leave(); location.hash = '#/home'; },
+  reload(d) { if (d.hostId === this.hostId) this.join(this.hostId); },
+  leave(silent) {
+    if (this.hostId) S.socket?.emit('rb:leave', { hostId: this.hostId });
+    clearInterval(this.drift); this.hostId = null; this.info = null; this.cur = null;
+    if (this.v) { this.v.pause(); this.v.removeAttribute('src'); this.v.load(); this.v = null; }
+    if (!silent) $('.stage')?.remove();
+  },
+};
+VIEWS.rb = async (id) => { await VIEWS.home().catch(() => {}); Rb.join(+id); };
+
+// ---- Headadmin: atur siaran ulang
+async function rbAdminCard(channels, allClips) {
+  const hosts = channels.filter((c) => c.free);
+  const { items } = await api('/admin/rebroadcast').catch(() => ({ items: [] }));
+  return `<div class="card" style="margin-bottom:14px" id="rbadm"><div class="row between wrap"><h3 style="margin:0">📡 Siaran ulang Host Hiburan</h3>${items.length ? '<button class="btn sm ghost" id="rbstopall">Hentikan semua</button>' : ''}</div>
+    <p class="small muted">Putar video yang sudah diupload secara serentak di host pilihan, seperti saluran TV: semua penonton menonton detik yang sama dan bisa ngobrol. Tampil dengan label <b>SIARAN ULANG</b> (bukan LIVE), gratis ditonton.</p>
+    ${items.length ? `<div class="tblwrap"><table class="tbl"><tr><th>Host</th><th>Judul</th><th>Video</th><th>Penonton</th><th>Mulai</th><th></th></tr>${items.map((x) => `<tr><td>📡 ${esc(x.name)}</td><td>${esc(x.title)}</td><td>${x.clip_ids.length}</td><td>${x.viewers}</td><td>${fmtTime(x.started_at)}</td><td><button class="btn sm ghost" data-rbstop="${x.host_id}">Hentikan</button></td></tr>`).join('')}</table></div>` : ''}
+    <div class="opicker" id="rbh"><div class="row between" style="gap:8px"><b class="small">1. Pilih host</b><span class="small"><a href="javascript:void 0" data-oall>Semua host</a> · <a href="javascript:void 0" data-onone>Kosongkan</a></span></div>
+      <div class="ogrp">${hosts.map((c) => `<label class="opick"><input type="checkbox" value="${c.id}"><span>${esc(c.name)}</span>${c.rb ? ' <small>📡</small>' : ''}</label>`).join('') || '<span class="small muted">Belum ada Host Hiburan.</span>'}</div></div>
+    <div class="opicker" id="rbc"><b class="small">2. Pilih video yang diputar</b> <span class="small muted">(kosongkan = putar video milik masing-masing host)</span>
+      <div class="ogrp" style="max-height:180px;overflow:auto">${allClips.filter((c) => c.published).map((c) => `<label class="opick"><input type="checkbox" value="${c.id}"><span>${esc(c.title)} · ${fmtDur(c.end_s - c.start_s)}</span></label>`).join('') || '<span class="small muted">Belum ada video.</span>'}</div></div>
+    <div class="row wrap" style="gap:8px"><input class="input" id="rbt" placeholder="Judul siaran, mis. Nonton bareng malam ini" maxlength="80" style="flex:1;min-width:200px"><button class="btn primary" id="rbgo">📡 Mulai siaran ulang</button></div></div>`;
+}
+function bindRbAdmin(root) {
+  const el = $('#rbadm', root); if (!el) return;
+  bindPicker(root, 'rbh', $$('#rbh input', root).map((i) => +i.value));
+  $('#rbc', root).addEventListener('change', () => $$('#rbc label.opick', root).forEach((l) => l.classList.toggle('on', $('input', l).checked)));
+  $('#rbgo', el).onclick = async () => {
+    const host_ids = $$('#rbh input:checked', root).map((i) => +i.value), clip_ids = $$('#rbc input:checked', root).map((i) => +i.value);
+    if (!host_ids.length) return toast('Pilih minimal satu host', 'err');
+    try { const r = await api('/admin/rebroadcast', { body: { host_ids, clip_ids, title: $('#rbt', el).value } }); toast(`Siaran ulang berjalan di ${r.started} host`, 'ok'); render(true); } catch (e) { toast(e.message, 'err'); }
+  };
+  $$('[data-rbstop]', el).forEach((b) => (b.onclick = async () => { await api('/admin/rebroadcast/' + b.dataset.rbstop, { method: 'DELETE' }); toast('Siaran ulang dihentikan', 'ok'); render(true); }));
+  const sa = $('#rbstopall', el); if (sa) sa.onclick = async () => { if (await confirmBox('Hentikan semua siaran ulang?')) { await api('/admin/rebroadcast/all', { method: 'DELETE' }); render(true); } };
+}
+async function adminStopLive(id) {
+  if (!(await confirmBox('Hentikan live ini sekarang? Liver dan semua penonton akan keluar.'))) return false;
+  try { await api(`/admin/live/${id}/stop`, { body: {} }); toast('Live dihentikan', 'ok'); return true; } catch (e) { toast(e.message, 'err'); return false; }
+}
+
+// ---- Studio liver: tarif per video rekaman
+async function myRecsCard() {
+  const d = await api('/liver/clips').catch(() => null); if (!d) return '';
+  return `<div class="section"><h2>🎬 Rekaman saya</h2></div><div class="card" id="myrecs"><p class="small muted" style="margin-top:0">Penonton dapat <b>30 detik pertama gratis</b>, lalu membayar tarif token/menit yang kamu tentukan per video. Kamu dapat ${100 - S.cfg.commission}%.</p>
+    ${d.clips.length ? `<div class="tblwrap"><table class="tbl"><tr><th>Video</th><th>Durasi</th><th>Ditonton</th><th>🪙/menit</th><th></th></tr>${d.clips.map((c) => `<tr><td>${esc(c.title)}${c.published ? '' : ' <span class="chip draftc">Disembunyikan</span>'}</td><td>${fmtDur(c.duration)}</td><td>${c.views}</td>
+      <td><input class="input" type="number" min="1" max="${d.max_rate}" value="${c.rate || d.default_rate}" data-rr="${c.id}" style="width:90px;padding:8px"></td><td class="row" style="gap:4px"><button class="btn sm primary" data-rs="${c.id}">Simpan</button><button class="btn sm ghost" data-rd="${c.id}">Hapus</button></td></tr>`).join('')}</table></div>`
+      : '<div class="empty small">Belum ada rekaman. Centang "Simpan rekaman live" saat mulai live.</div>'}</div>`;
+}
+function bindMyRecs() {
+  $$('[data-rs]').forEach((b) => (b.onclick = async () => { try { await api('/liver/clips/' + b.dataset.rs, { method: 'PUT', body: { rate: +$(`[data-rr="${b.dataset.rs}"]`).value } }); toast('Tarif video disimpan', 'ok'); } catch (e) { toast(e.message, 'err'); } }));
+  $$('[data-rd]').forEach((b) => (b.onclick = async () => { if (await confirmBox('Hapus rekaman ini?')) { await api('/liver/clips/' + b.dataset.rd, { method: 'DELETE' }); render(true); } }));
+}
 
 // ------------------------------------------------------------------ Upload video (multipart ke R2, per 10 MB)
 async function uploadMedia(blob, { title, duration, thumb }, onProgress) {
@@ -1252,7 +1481,7 @@ const Rec = {
     S.socket.emit('rec:start', { clipId: +id }, (r) => {
       if (!this.open) return S.socket.emit('rec:stop');
       if (r?.error) { this.paywall(r.error); return; }
-      const v = $('#recv', st); this.v = v; this.clip = r;
+      const v = $('#recv', st); this.v = v; this.clip = r; this.t0 = Date.now(); this.charged = false;
       $('#rkind', st).textContent = r.kind === 'rekaman' ? '⏺ REKAMAN' : '🎬 VIDEO';
       $('#rhost', st).innerHTML = `${avatar(r.liver, 'sm')}<div><b>${esc(r.title)}</b><div class="small" style="opacity:.8">${esc(r.liver.name)} · bukan siaran langsung</div></div>`;
       this.info(r.using_free, r.free_left);
@@ -1274,6 +1503,12 @@ const Rec = {
   },
   info(usingFree, freeLeft) {
     const el = $('#rinfo'); if (!el || !this.clip) return;
+    if (this.clip.preview_s && S.me.role === 'visitor' && !this.charged) {
+      const left = Math.max(0, Math.ceil(this.clip.preview_s - (Date.now() - this.t0) / 1000));
+      el.textContent = left > 0 ? `🎁 Gratis ${left} detik lagi · lalu 🪙 ${this.clip.rate} token/menit` : `🪙 ${this.clip.rate} token/menit · saldo ${fmtNum(S.me.tokens)}`;
+      clearTimeout(this.pt); if (left > 0) this.pt = setTimeout(() => this.info(), 1000);
+      return;
+    }
     el.textContent = this.clip.free_host ? '🎁 Gratis · video Host Hiburan' : S.me.role !== 'visitor' ? '🎬 Video' : usingFree ? `🎁 Menit gratis · sisa ${freeLeft} mnt lagi hari ini` : `🪙 ${this.clip.rate} token/menit · saldo ${fmtNum(S.me.tokens)}`;
   },
   paywall(reason) {
@@ -1450,6 +1685,7 @@ VIEWS['admin-media'] = async (openId) => {
     <div class="card" style="margin-bottom:14px"><div class="row between wrap"><h3 style="margin:0">📺 Kanal video resmi</h3><button class="btn sm primary" id="chNew">+ Kanal baru</button></div>
       <p class="small muted">Centang <b>Host Hiburan</b> agar video kanal gratis ditonton (tampil di bagian "Host Hiburan" di Beranda). Kanal adalah akun resmi berisi video unggahan Headadmin (nama samaran boleh). Di aplikasi kanal selalu berlabel <b>KANAL VIDEO</b>, tidak pernah tampil online/live dan tidak bisa di-video call atau dichat. Token dari video kanal masuk ke Headadmin.</p>
       ${channels.length ? `<div class="tblwrap"><table class="tbl"><tr><th>Kanal</th><th>Video</th><th>Ditonton</th><th>Status</th><th></th></tr>${channels.map((c) => `<tr><td>📺 ${esc(c.name)}</td><td>${c.clips}</td><td>${c.views}</td><td>${c.hidden ? 'Disembunyikan' : 'Tampil'}${c.free ? ' · 🎁 Gratis' : ''}</td><td><button class="btn sm ghost" data-ched="${c.id}">Ubah</button></td></tr>`).join('')}</table></div>` : '<div class="small muted">Belum ada kanal. Buat misalnya "JVC Pilihan".</div>'}</div>
+    ${await rbAdminCard(channels, media.flatMap((m) => m.clips))}
     <p class="muted">Upload video panjang atau sedang, lalu potong menjadi beberapa cuplikan. Di aplikasi, video ini selalu diberi label <b>REKAMAN/CUPLIKAN</b> (bukan siaran langsung). Pengunjung menonton gratis ${S.cfg.rec_free_minutes} menit/hari, lalu 🪙 ${S.cfg.rec_rate} token/menit (atur di Pengaturan).</p>
     <div class="card"><h3>⬆️ Upload video</h3>
       <div class="field"><label>File video (mp4/webm)</label><input type="file" accept="video/*" id="vf" class="input"></div>
@@ -1486,6 +1722,7 @@ VIEWS['admin-media'] = async (openId) => {
   };
   const hostIds = channels.filter((c) => c.free).map((c) => c.id);
   bindPicker(document, 'vl', hostIds);
+  bindRbAdmin(document);
   // isi thumbnail yang masih kosong/hitam dari frame video asli (di latar belakang)
   (async () => {
     const todo = media.flatMap((m) => m.clips.filter((c) => !c.has_thumb).map((c) => ({ m, c }))).slice(0, 30);
