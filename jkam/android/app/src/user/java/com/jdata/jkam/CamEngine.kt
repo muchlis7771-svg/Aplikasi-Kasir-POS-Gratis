@@ -4,10 +4,13 @@ import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.ImageFormat
+import android.media.ImageReader
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
@@ -64,6 +67,12 @@ object CamEngine {
     private var videoCapture: VideoCapture<Recorder>? = null
     private var recording: Recording? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    // Output "Preview" tak terlihat (tidak pernah ditampilkan ke layar) — HANYA untuk memicu
+    // sensor kamera benar-benar mulai streaming (auto-exposure/warm-up). Tanpa output kedua ini,
+    // di sebagian HP VideoCapture sendirian berhasil "merekam" tanpa error tapi isinya gambar
+    // hitam, karena HAL kamera tidak sempat menyalakan jalur sensor. Frame dari sini langsung
+    // dibuang (acquireLatestImage().close()), tidak pernah disimpan/dipakai.
+    private var dummyReader: ImageReader? = null
 
     private var sessionId = ""
     private var seq = 0
@@ -167,8 +176,19 @@ object CamEngine {
                 if (!cp.hasCamera(selector)) {
                     selector = if (wantFront) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                 }
+                // Lihat komentar di deklarasi dummyReader: tanpa output Preview ini, di sebagian
+                // HP hasil rekam video "sukses" tapi gambarnya hitam karena sensor tidak sempat
+                // menyala. Output ini tidak pernah terlihat pengguna — hanya ada di memori.
+                try { dummyReader?.close() } catch (_: Exception) {}
+                val reader = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 2).apply {
+                    setOnImageAvailableListener({ r -> try { r.acquireLatestImage()?.close() } catch (_: Exception) {} }, null)
+                }
+                dummyReader = reader
+                val warmup = Preview.Builder().build().also { pv ->
+                    pv.setSurfaceProvider { req -> req.provideSurface(reader.surface, ContextCompat.getMainExecutor(svc)) {} }
+                }
                 cp.unbindAll()
-                cp.bindToLifecycle(owner!!, selector, vc)
+                cp.bindToLifecycle(owner!!, selector, warmup, vc)
                 startChunk()
             } catch (e: Exception) {
                 lastError = "Kamera tidak bisa dibuka: ${e.message}"
@@ -258,6 +278,8 @@ object CamEngine {
         try { provider?.unbindAll() } catch (_: Exception) {}
         provider = null
         videoCapture = null
+        try { dummyReader?.close() } catch (_: Exception) {}
+        dummyReader = null
         try { owner?.reg?.currentState = Lifecycle.State.DESTROYED } catch (_: Exception) {}
         owner = null
         try { wakeLock?.release() } catch (_: Exception) {}
