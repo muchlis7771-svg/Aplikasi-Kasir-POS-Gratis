@@ -171,7 +171,7 @@ function connectSocket() {
   sock.on('dm:typing', ({ from }) => { if (S.route === 'chat' && S.chatWith === from) { const t = $('#typing'); if (t) { t.classList.remove('hidden'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 2000); } } });
   sock.on('lives:changed', () => { if (['home', 'admin'].includes(S.route)) softRefresh(); });
   sock.on('presence', () => { if (S.route === 'home') softRefresh(); });
-  sock.on('status:new', (d) => { if (S.route === 'status' && d.user_id !== S.me?.id) softRefresh(); });
+  sock.on('status:new', (d) => { if (S.route === 'status' && d.user_id !== S.me?.id) { const t = $('.ftabs'); if (t && !$('#fpill')) { const b = document.createElement('button'); b.id = 'fpill'; b.className = 'fpill'; b.textContent = 'Status baru ↑'; b.onclick = () => VIEWS.status(Feed.tab); t.parentNode.appendChild(b); } } });
   sock.on('admin:refresh', () => { if (S.route === 'admin') softRefresh(); });
   sock.on('rtc:signal', ({ from, data }) => RTC.onSignal(from, data));
   sock.on('call:incoming', (d) => Call.incoming(d));
@@ -203,18 +203,50 @@ let softTimer;
 function softRefresh() { clearTimeout(softTimer); softTimer = setTimeout(() => render(true), 400); }
 
 // ------------------------------------------------------------------ router / chrome
+const svg = (d, f) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="${f ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICO = {
+  home: svg('<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'),
+  play: svg('<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 8.5 5 3.5-5 3.5z" fill="currentColor"/>'),
+  trophy: svg('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>'),
+  users: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>'),
+  chat: svg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.7A8 8 0 1 1 21 12z"/>'),
+  coin: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1 1-1.8 2.5-1.8s2.5.7 2.5 1.8-1 1.6-2.5 1.8-2.5.8-2.5 1.9 1 1.8 2.5 1.8 2.5-.8 2.5-1.8"/>'),
+  user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+  video: svg('<rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="m15.5 10 6-3.5v11l-6-3.5"/>'),
+  wallet: svg('<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="16.5" cy="13.5" r="1.3" fill="currentColor"/>'),
+  chart: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+  receipt: svg('<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/>'),
+  film: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/>'),
+  eye: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  cash: svg('<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v6M18 9v6"/>'),
+  clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  heart: svg('<path d="M12 21s-7.5-4.6-9.5-9.3C1 8 3.3 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.7 0 6 3.5 4.5 7.2C19.5 16.4 12 21 12 21z"/>'),
+  heartF: svg('<path d="M12 21s-7.5-4.6-9.5-9.3C1 8 3.3 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.7 0 6 3.5 4.5 7.2C19.5 16.4 12 21 12 21z"/>', 1),
+  share: svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  sound: svg('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'),
+  mute: svg('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/>'),
+  trash: svg('<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>'),
+  image: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>'),
+  live: svg('<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'),
+  star: svg('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>'),
+  sparkle: svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'),
+};
+const ROUTE_ICO = { home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
+  admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear' };
 const NAV = {
-  visitor: [['home', '🏠', 'Beranda'], ['status', '📝', 'Status'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
-  liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['status', '📝', 'Status'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
+  visitor: [['home', '🏠', 'Beranda'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
+  liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
   admin: [['admin', '📊', 'Dashboard'], ['admin-users', '👥', 'Pengguna'], ['admin-orders', '🧾', 'Pesanan'], ['chats', '💬', 'Chat'], ['admin-media', '🎬', 'Video']],
 };
 function shell(content) {
   const nav = NAV[S.me.role];
-  const link = ([r, i, t]) => `<a href="#/${r}" data-r="${r}"><span class="ico">${i}</span><span>${t}</span>${r === 'chats' ? '<span class="badge unread hidden"></span>' : ''}</a>`;
+  const link = ([r, i, t]) => `<a href="#/${r}" data-r="${r}"><span class="ico">${ICO[ROUTE_ICO[r]] || i}</span><span>${t}</span>${r === 'chats' ? '<span class="badge unread hidden"></span>' : ''}</a>`;
   return `<div class="topbar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
       <div class="row">${S.me.role === 'visitor' ? `<a href="#/wallet" class="chip token tokchip">🪙 ${fmtNum(S.me.tokens)}</a>` : ''}${S.me.role === 'liver' ? `<a href="#/earnings" class="chip token earnchip">💰 ${fmtNum(S.me.earnings)}</a>` : ''}<a href="#/profile">${avatar(S.me, 'sm')}</a></div></div>
     <div class="shell"><aside class="sidebar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
-      <nav class="nav col" style="gap:4px">${nav.map(link).join('')}${S.me.role === 'admin' ? link(['home', '👁', 'Pantau Liver']) + link(['status', '📝', 'Status']) + link(['rank', '🏆', 'Peringkat']) + link(['admin-withdrawals', '💸', 'Pencairan']) + link(['admin-sessions', '🕒', 'Riwayat Sesi']) + link(['admin-settings', '⚙️', 'Pengaturan']) : ''}</nav>
+      <nav class="nav col" style="gap:4px">${nav.map(link).join('')}${S.me.role === 'admin' ? link(['home', ICO.eye, 'Pantau Liver']) + link(['status', '📝', 'Feed']) + link(['rank', '🏆', 'Peringkat']) + link(['admin-withdrawals', '💸', 'Pencairan']) + link(['admin-sessions', '🕒', 'Riwayat Sesi']) + link(['admin-settings', '⚙️', 'Pengaturan']) : ''}</nav>
       <div id="installBox"></div>
       <div class="me-card">${avatar(S.me)}<div style="min-width:0;flex:1"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis">${esc(S.me.name)}</div>
         <div class="small muted">${roleName[S.me.role]}${S.me.role === 'visitor' ? ` · <span class="tokchip">🪙 ${fmtNum(S.me.tokens)}</span>` : ''}</div></div></div></aside>
@@ -244,6 +276,7 @@ async function render(soft) {
   if (route.startsWith('admin') && S.me.role !== 'admin') { location.hash = '#/' + def; return; }
   if (Live.active && !(route === 'live' && +args[0] === Live.liverId) && route !== 'studio') Live.leave();
   if (Rec.open && route !== 'rec') Rec.close();
+  if (route !== 'status' || !soft) Feed.stop();
   if (Live.hosting && route !== 'studio') { if (!soft) Live.confirmLeaveStudio(); return; }
   S.route = route;
   if (!soft) $$('.modal-bg').forEach((m) => { if (m.id !== 'forceUpd') m.parentNode.removeChild(m); });
@@ -286,6 +319,8 @@ VIEWS.welcome = async () => {
           <div class="tl"><span class="chip live">● LIVE</span><span class="glass">👁 ${l.viewers}</span></div>
           <div class="ov"><div class="nm">${esc(l.name)}</div><div class="small" style="opacity:.85">${esc(l.title)}</div></div>`, '#/register/visitor')).join('')}</div>`
         : `<div class="card empty"><div class="big">📡</div>Belum ada yang live saat ini. Daftar sekarang supaya bisa langsung nonton saat liver favoritmu mulai live.</div>`}
+      ${(d.channels || []).some((c) => c.free) ? `<div class="section"><h2>Host Hiburan <span class="chip free">Gratis</span></h2></div>
+        <div class="hero-live">${d.channels.filter((c) => c.free).map((c) => channelCard(c).replace(`href="#/channel/${c.id}"`, 'href="#/register/visitor"')).join('')}</div>` : ''}
       ${d.clips.length ? `<div class="section"><h2>🎬 Rekaman &amp; Cuplikan</h2><span class="muted small">Gratis ${d.rec_free_minutes} menit/hari</span></div>
         <div class="lgrid">${d.clips.map((c) => lock(clipInner(c), '#/register/visitor')).join('')}</div>` : ''}
       </div>`;
@@ -348,35 +383,27 @@ VIEWS.home = async () => {
   const cnt = { all: livers.length, live: lives.length, online: livers.filter((l) => l.online && !l.live).length, offline: livers.filter((l) => !l.online).length };
   const others = livers.filter((l) => (flt === 'all' ? !l.live : flt === 'live' ? l.live : flt === 'online' ? l.online && !l.live : !l.online));
   const me = S.me;
+  const H = (ico, t, extra = '') => `<div class="section"><h2 class="sh">${ICO[ico]}${t}</h2>${extra}</div>`;
+  const pop = [...livers].filter((l) => l.views > 0).sort((x, y) => y.views - x.views).slice(0, 6);
   $('#main').innerHTML = `
-    ${me.role === 'visitor' ? `<div class="banner"><div style="position:relative;z-index:1"><div class="small" style="opacity:.9;font-weight:700">Halo, ${esc(me.name)} 👋</div>
-      <h2 style="margin:6px 0 4px">${me.free_left > 0 ? `🎁 ${me.free_left} menit gratis hari ini` : `🪙 ${fmtNum(me.tokens)} token`}</h2>
-      <div class="small" style="opacity:.9">${me.free_left > 0 ? 'Pakai untuk nonton live atau video call dengan liver.' : 'Isi token untuk menonton live eksklusif & video call.'}</div>
-      <a href="#/wallet" class="btn sm" style="margin-top:12px;background:#fff;color:#000">Beli token</a>
-      <div class="marquee"><span>💡 Tekan 🤍 di kartu liver untuk mengikuti dan dapat notifikasi saat dia live · 🎬 Rekaman bisa ditonton gratis ${S.cfg.rec_free_minutes} menit tiap hari · 💬 Ada pertanyaan? Chat Headadmin langsung dari menu Chat</span></div></div></div>` : ''}
-    ${channels.some((c) => c.free) ? `<div class="section"><h2>🎉 Host Hiburan</h2><span class="muted small">Video hiburan, <b>gratis</b> ditonton kapan saja</span></div>
-      <div class="hero-live">${channels.filter((c) => c.free).map(channelCard).join('')}</div>` : ''}
-    <a href="#/rank" class="rankbar"><span>🏆</span><div><b>Papan Peringkat</b><div class="small">Liver terpopuler & pendukung teratas hari ini</div></div><span style="margin-left:auto">›</span></a>
-    <div class="section"><h2>🔴 Sedang Live</h2><span class="muted small">${lives.length} live · ${fmtNum(lives.reduce((a, l) => a + (l.viewers || 0), 0))} penonton · urut paling ramai</span></div>
-    ${lives.length ? `<div class="hero-live">${lives.map(liverCard).join('')}</div>` : '<div class="card empty"><div class="big">📡</div>Belum ada yang live. Cek lagi sebentar ya!</div>'}
-    ${(() => { const pop = [...livers].filter((l) => l.views > 0).sort((a, b) => b.views - a.views).slice(0, 6); return pop.length ? `<div class="section"><h2>⭐ Paling sering ditonton</h2><span class="muted small">🔥 = total kali ditonton</span></div>
-      <div class="hero-live">${pop.map(liverCard).join('')}</div>` : ''; })()}
-    <div class="section"><h2>✨ Liver</h2><span class="muted small">Video call privat langsung, tarif 🪙/menit ditentukan liver</span></div>
-    <div class="tabs" id="hf">${[['all', 'Semua'], ['live', '🔴 Live'], ['online', '🟢 Online'], ['offline', '⚪ Offline']].map(([k, t]) => `<button data-hf="${k}" class="${flt === k ? 'on' : ''}">${t} (${cnt[k]})</button>`).join('')}</div>
-    ${others.length ? `<div class="lgrid">${others.map(liverCard).join('')}</div>` : `<div class="card empty">${flt === 'all' ? 'Belum ada liver terdaftar.' : 'Tidak ada liver di filter ini.'}</div>`}
-    ${channels.some((c) => !c.free) ? `<div class="section"><h2>📺 Kanal Video JVC</h2><span class="muted small">Video yang diunggah, bukan siaran langsung</span></div>
-      <div class="lgrid">${channels.filter((c) => !c.free).map(channelCard).join('')}</div>` : ''}
-    ${clips.length ? `<div class="section"><h2>🎬 Rekaman &amp; Cuplikan</h2><span class="muted small">${me.role === 'visitor' ? `Gratis ${S.cfg.rec_free_minutes} mnt/hari, lalu 🪙 sesuai tarif tiap video` : ''}</span></div>
-      <div class="lgrid">${clips.slice(0, 8).map((c) => `<a class="lcard" href="#/rec/${c.id}">${clipInner(c)}</a>`).join('')}</div>
-      ${clips.length > 8 ? `<a class="btn block ghost" style="margin-top:12px" href="#/recs">Lihat semua ${clips.length} rekaman →</a>` : ''}` : ''}`;
+    ${me.role === 'visitor' ? `<div class="hello">${avatar(me, 'sm')}<div class="hx"><b>Hai, ${esc(me.name)}</b><span>${me.free_left > 0 ? `${me.free_left} menit gratis hari ini` : `${fmtNum(me.tokens)} token`}</span></div><a href="#/wallet" class="btn sm primary">${ICO.coin}Isi</a></div>` : ''}
+    <div class="quick"><a href="#/status">${ICO.play}<span>Feed</span></a><a href="#/rank">${ICO.trophy}<span>Peringkat</span></a><a href="#/recs">${ICO.film}<span>Video</span></a>${me.role === 'visitor' ? `<a href="#/people">${ICO.users}<span>Teman</span></a>` : `<a href="#/chats">${ICO.chat}<span>Chat</span></a>`}</div>
+    ${lives.length ? H('live', 'Sedang Live', `<span class="pill-live">${lives.length}</span>`) + `<div class="hero-live">${lives.map(liverCard).join('')}</div>` : ''}
+    ${channels.some((c) => c.free) ? H('sparkle', 'Host Hiburan', '<span class="chip free">Gratis</span>') + `<div class="hero-live">${channels.filter((c) => c.free).map(channelCard).join('')}</div>` : ''}
+    ${pop.length ? H('star', 'Populer') + `<div class="hero-live">${pop.map(liverCard).join('')}</div>` : ''}
+    ${H('video', 'Liver')}
+    <div class="tabs" id="hf">${[['all', 'Semua'], ['live', 'Live'], ['online', 'Online'], ['offline', 'Offline']].map(([k, t]) => `<button data-hf="${k}" class="${flt === k ? 'on' : ''}">${t} <small>${cnt[k]}</small></button>`).join('')}</div>
+    ${others.length ? `<div class="lgrid">${others.map(liverCard).join('')}</div>` : `<div class="card empty small">${flt === 'all' ? 'Belum ada liver.' : 'Kosong.'}</div>`}
+    ${channels.some((c) => !c.free) ? H('film', 'Kanal Video') + `<div class="lgrid">${channels.filter((c) => !c.free).map(channelCard).join('')}</div>` : ''}
+    ${clips.length ? H('play', 'Video', clips.length > 8 ? '<a class="small more" href="#/recs">Semua ›</a>' : '') + `<div class="lgrid">${clips.slice(0, 8).map((c) => `<a class="lcard" href="#/rec/${c.id}">${clipInner(c)}</a>`).join('')}</div>` : ''}`;
   $$('[data-hf]').forEach((b) => (b.onclick = () => { S.homeFilter = b.dataset.hf; render(true); }));
 };
 function channelCard(c) {
   const bg = c.avatar ? `background-image:url('${esc(c.avatar)}')` : `background:linear-gradient(135deg,hsl(${(c.id * 41) % 360},65%,42%),#1d1d33)`;
   return `<a class="lcard" href="#/channel/${c.id}"><div class="ph" style="${bg}">${c.avatar ? '' : '📺'}</div>
-    <div class="tl"><span class="chip rec">${c.free ? '🎉 HOST HIBURAN · VIDEO' : '🎬 KANAL VIDEO'}</span><span class="glass">${c.clips} video</span></div>
-    <div class="ov"><div class="nm">${esc(c.name)}</div><div class="small" style="opacity:.85">${esc(c.bio || 'Kumpulan video pilihan')}</div>
-    <div class="row small" style="margin-top:6px;gap:6px">${c.free ? '<span class="chip free">🎁 GRATIS</span>' : ''}${c.views ? `<span class="chip">👁 ${fmtNum(c.views)}</span>` : ''}</div></div></a>`;
+    <div class="tl"><span class="chip rec">VIDEO</span><span class="glass">${c.clips}</span></div>
+    <div class="ov"><div class="nm">${esc(c.name)}</div><div class="small" style="opacity:.85">${esc(c.bio || '')}</div>
+    <div class="row small" style="margin-top:6px;gap:6px">${c.free ? '<span class="chip free">Gratis</span>' : ''}${c.views ? `<span class="chip">${fmtNum(c.views)} x</span>` : ''}</div></div></a>`;
 }
 VIEWS.channel = async (id) => {
   const { channel: c, clips } = await api('/channels/' + id);
@@ -387,25 +414,79 @@ VIEWS.channel = async (id) => {
     ${clips.length ? `<div class="lgrid">${clips.map((x) => `<a class="lcard" href="#/rec/${x.id}">${clipInner(x)}</a>`).join('')}</div>` : '<div class="card empty">Belum ada video.</div>'}`;
 };
 
-// status: update status yang bisa dilihat semua pengguna
-VIEWS.status = async () => {
-  const { statuses } = await api('/statuses');
-  let img = '';
-  $('#main').innerHTML = `<h1>📝 Status</h1><p class="muted small">Bagikan kabar terbaru. Semua pengunjung dan liver bisa melihat status 7 hari terakhir.</p>
-    <div class="card"><textarea class="input" id="stt" maxlength="500" rows="3" placeholder="${S.me.role === 'liver' ? 'Contoh: Nanti malam jam 8 aku live ya! 🌙' : 'Apa kabar hari ini?'}"></textarea>
-      <div id="stp" style="margin-top:8px"></div>
-      <div class="row between" style="margin-top:10px"><label class="btn sm ghost" style="cursor:pointer">📷 Foto<input type="file" accept="image/*" id="sti" style="display:none"></label><button class="btn primary sm" id="sts">Kirim status</button></div></div>
-    <div class="col" style="gap:12px;margin-top:14px">${statuses.length ? statuses.map((x) => `<div class="card stcard"><div class="row" style="gap:10px">${avatar({ id: x.user_id, name: x.name, avatar: x.avatar, role: x.role }, 'sm')}
-      <div style="flex:1;min-width:0"><a href="#/user/${x.user_id}" style="font-weight:800">${esc(x.name)}</a> <span class="small muted">· ${roleName[x.role] || ''}${x.live ? ' · <span class="chip live">● LIVE</span>' : x.online ? ' · <span class="dot on"></span> online' : ''}</span>
-      <div class="small muted">${fmtTime(x.created_at)}</div></div>
-      ${x.user_id === S.me.id || S.me.role === 'admin' ? `<button class="btn sm ghost" data-dels="${x.id}">Hapus</button>` : ''}</div>
-      ${x.text ? `<p style="white-space:pre-wrap;margin:10px 0 0">${esc(x.text)}</p>` : ''}${x.image ? `<img src="${esc(x.image)}" style="width:100%;max-height:420px;object-fit:contain;border-radius:12px;margin-top:10px;background:#000">` : ''}
-      ${x.live && x.user_id !== S.me.id ? `<a class="btn sm primary" style="margin-top:10px" href="#/live/${x.user_id}">🔴 Tonton live</a>` : ''}</div>`).join('') : '<div class="card empty"><div class="big">📝</div>Belum ada status. Jadilah yang pertama!</div>'}</div>`;
-  $('#sti').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; img = await readImage(f, 900, 0.85); $('#stp').innerHTML = `<img src="${img}" style="max-width:160px;border-radius:10px">`; };
-  $('#sts').onclick = async () => {
-    try { await api('/statuses', { body: { text: $('#stt').value, image: img } }); toast('Status terkirim', 'ok'); render(true); } catch (e) { toast(e.message, 'err'); }
+// Feed status: layar penuh, geser vertikal. Untukmu = status + video Host Hiburan gratis; Mengikuti; Liver.
+const BGS = ['linear-gradient(135deg,#ff2d87,#ff8a3d)', 'linear-gradient(135deg,#7c3aed,#ec4899)', 'linear-gradient(135deg,#06b6d4,#3b82f6)', 'linear-gradient(135deg,#22c55e,#14b8a6)',
+  'linear-gradient(135deg,#f59e0b,#ef4444)', 'linear-gradient(135deg,#111827,#4b5563)', 'linear-gradient(135deg,#f472b6,#a78bfa)', 'linear-gradient(135deg,#0ea5e9,#22d3ee)'];
+const Feed = {
+  tab: 'foryou', muted: true, cur: null, obs: null,
+  stop() { if (this.cur) { try { this.cur.pause(); } catch {} } this.cur = null; if (this.playing) { S.socket?.emit('rec:stop'); this.playing = null; } this.obs?.disconnect(); this.obs = null; },
+};
+VIEWS.status = async (tab) => {
+  Feed.stop(); Feed.tab = tab || Feed.tab;
+  const { items } = await api('/feed?tab=' + Feed.tab);
+  const ago = (t) => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'baru saja' : m < 60 ? m + ' mnt' : m < 1440 ? Math.floor(m / 60) + ' jam' : Math.floor(m / 1440) + ' hr'; };
+  const item = (x, i) => {
+    if (x.type === 'clip') return `<section class="fitem" data-i="${i}" data-clip="${x.id}">
+      <div class="fbg" style="${x.thumb ? `background-image:url('${esc(x.thumb)}')` : `background:${BGS[x.id % 8]}`}"></div>
+      <video playsinline loop muted preload="none" ${x.thumb ? `poster="${esc(x.thumb)}"` : ''}></video>
+      <span class="ftag">VIDEO</span>
+      <div class="frail"><a href="#/channel/${x.liver_id}" class="fav-av">${avatar({ id: x.liver_id, name: x.liver_name, avatar: x.liver_avatar })}</a>
+        <button class="fbtn" data-mute>${Feed.muted ? ICO.mute : ICO.sound}</button><button class="fbtn" data-share="${x.id}">${ICO.share}</button></div>
+      <div class="finfo"><a href="#/channel/${x.liver_id}"><b>${esc(x.liver_name)}</b></a> <span class="chip free">Gratis</span><p>${esc(x.title)}</p></div></section>`;
+    return `<section class="fitem" data-i="${i}" data-st="${x.id}">
+      ${x.image ? `<div class="fbg blur" style="background-image:url('${esc(x.image)}')"></div><img class="fimg" src="${esc(x.image)}" alt="">` : `<div class="fbg" style="background:${BGS[x.bg || x.id % 8]}"></div><div class="ftext">${esc(x.text)}</div>`}
+      <div class="frail"><a href="#/user/${x.user_id}" class="fav-av">${avatar({ id: x.user_id, name: x.name, avatar: x.avatar })}${x.live ? '<i class="flive">LIVE</i>' : ''}</a>
+        <button class="fbtn ${x.liked ? 'on' : ''}" data-like="${x.id}">${x.liked ? ICO.heartF : ICO.heart}<small>${x.likes || ''}</small></button>
+        <button class="fbtn" data-share="s${x.id}">${ICO.share}</button>
+        ${x.user_id === S.me.id || S.me.role === 'admin' ? `<button class="fbtn" data-del="${x.id}">${ICO.trash}</button>` : ''}</div>
+      <div class="finfo"><a href="#/user/${x.user_id}"><b>${esc(x.name)}</b></a> ${lvBadge(x)} <span class="ftime">${ago(x.created_at)}</span>
+        ${x.image && x.text ? `<p>${esc(x.text)}</p>` : ''}${x.live ? `<a class="btn sm primary" href="#/live/${x.user_id}" style="margin-top:8px">${ICO.live}Tonton live</a>` : ''}</div></section>`;
   };
-  $$('[data-dels]').forEach((b) => (b.onclick = async () => { if (await confirmBox('Hapus status ini?')) { await api('/statuses/' + b.dataset.dels, { method: 'DELETE' }); render(true); } }));
+  $('#main').innerHTML = `<div class="feed" id="feed">
+    <div class="ftabs">${[['foryou', 'Untukmu'], ['following', 'Mengikuti'], ['livers', 'Liver']].map(([k, t]) => `<button data-ft="${k}" class="${Feed.tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <button class="fnew" id="fnew" title="Buat status">${ICO.plus}</button>
+    ${items.length ? items.map(item).join('') : `<section class="fitem"><div class="fbg" style="background:${BGS[1]}"></div><div class="ftext" style="font-size:20px">${Feed.tab === 'following' ? 'Ikuti liver favoritmu untuk melihat status mereka di sini.' : 'Belum ada status.'}<br><br><button class="btn" id="fnew2" style="background:#fff;color:#000">Buat status</button></div></section>`}</div>`;
+  const feed = $('#feed');
+  $$('[data-ft]').forEach((b) => (b.onclick = () => VIEWS.status(b.dataset.ft)));
+  const compose = () => {
+    let img = '', bg = Math.floor(Math.random() * 8);
+    modal(`<h2>Status baru</h2><div class="sprev" id="sp" style="background:${BGS[bg]}"><textarea id="stt" maxlength="500" placeholder="Tulis sesuatu..."></textarea></div>
+      <div class="row between" style="margin-top:10px"><div class="bgdots">${BGS.map((g, i) => `<button data-bg="${i}" style="background:${g}"></button>`).join('')}</div>
+      <label class="btn sm ghost" style="margin:0;cursor:pointer">${ICO.image}<input type="file" accept="image/*" id="sti" hidden></label></div>
+      <button class="btn primary block" id="sts" style="margin-top:12px">Kirim</button>`, (el, close) => {
+      $$('[data-bg]', el).forEach((b) => (b.onclick = () => { bg = +b.dataset.bg; if (!img) $('#sp', el).style.background = BGS[bg]; }));
+      $('#sti', el).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; img = await readImage(f, 1080, 0.85); $('#sp', el).style.background = `center/cover url('${img}')`; };
+      $('#sts', el).onclick = async () => { try { await api('/statuses', { body: { text: $('#stt', el).value, image: img, bg } }); close(); toast('Status terkirim', 'ok'); VIEWS.status(Feed.tab); } catch (e) { toast(e.message, 'err'); } };
+    });
+  };
+  $('#fnew').onclick = compose; const f2 = $('#fnew2'); if (f2) f2.onclick = compose;
+  $$('[data-like]', feed).forEach((b) => (b.onclick = async () => { try { const r = await api(`/statuses/${b.dataset.like}/like`, { body: {} }); b.classList.toggle('on', r.liked); b.innerHTML = (r.liked ? ICO.heartF : ICO.heart) + `<small>${r.likes || ''}</small>`; } catch (e) { toast(e.message, 'err'); } }));
+  $$('[data-del]', feed).forEach((b) => (b.onclick = async () => { if (await confirmBox('Hapus status ini?')) { await api('/statuses/' + b.dataset.del, { method: 'DELETE' }); VIEWS.status(Feed.tab); } }));
+  $$('[data-share]', feed).forEach((b) => (b.onclick = async () => {
+    const url = (API() || location.origin) + '/'; const text = 'Yuk gabung di JVC: live, video call & video hiburan gratis!';
+    try { if (navigator.share) await navigator.share({ title: 'JVC', text, url }); else { await navigator.clipboard.writeText(text + ' ' + url); toast('Link disalin', 'ok'); } } catch {}
+  }));
+  $$('[data-mute]', feed).forEach((b) => (b.onclick = () => { Feed.muted = !Feed.muted; $$('[data-mute]', feed).forEach((x) => (x.innerHTML = Feed.muted ? ICO.mute : ICO.sound)); if (Feed.cur) Feed.cur.muted = Feed.muted; }));
+  // putar video saat item terlihat
+  const play = (sec) => {
+    const id = +sec.dataset.clip, v = $('video', sec);
+    if (Feed.cur && Feed.cur !== v) Feed.cur.pause();
+    Feed.cur = v; v.muted = Feed.muted;
+    S.socket.emit('rec:start', { clipId: id }, (r) => {
+      if (Feed.cur !== v) return;
+      if (r?.error) return toast(r.error, 'err');
+      Feed.playing = id;
+      v.preload = 'auto'; v.src = API() + r.url;
+      v.onloadedmetadata = () => { v.currentTime = r.start_s || 0; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); };
+      v.ontimeupdate = () => { if (v.currentTime >= r.end_s) v.currentTime = r.start_s || 0; };
+      v.onclick = () => (v.paused ? v.play() : v.pause());
+    });
+  };
+  Feed.obs = new IntersectionObserver((ents) => ents.forEach((e) => {
+    if (e.isIntersecting && e.intersectionRatio > 0.6 && e.target.dataset.clip) play(e.target);
+    else if (!e.isIntersecting || e.intersectionRatio < 0.3) { const v = $('video', e.target); if (v && v === Feed.cur) { v.pause(); Feed.cur = null; } }
+  }), { root: feed, threshold: [0.3, 0.6] });
+  $$('.fitem', feed).forEach((x) => Feed.obs.observe(x));
 };
 VIEWS.recs = async () => {
   const { clips } = await api('/clips');

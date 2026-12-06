@@ -130,6 +130,15 @@ const GIFTS = [
   { id: 'bear', e: '🧸', n: 'Boneka', c: 20 }, { id: 'ring', e: '💍', n: 'Cincin', c: 50 }, { id: 'car', e: '🏎️', n: 'Mobil Sport', c: 100 },
   { id: 'rocket', e: '🚀', n: 'Roket', c: 200 }, { id: 'castle', e: '🏰', n: 'Istana', c: 500 },
 ];
+// 10 profil Host Hiburan bawaan (nama samaran, avatar inisial bergradasi; tanpa foto orang sungguhan).
+const SEED_HOSTS = [['Kirana', 'Cerita santai & musik akustik'], ['Ayu Senja', 'Teman ngobrol sore hari'], ['Dinda Ceria', 'Konten lucu bikin senyum'],
+  ['Nadia Melodi', 'Nyanyi & cover lagu'], ['Salsa Santai', 'Vlog harian santai'], ['Putri Pagi', 'Semangat pagi & tips harian'],
+  ['Mira Musik', 'Musik & karaoke'], ['Laras Lucu', 'Komedi singkat'], ['Tiara Malam', 'Cerita malam & curhat'], ['Vina Vibes', 'Dance & good vibes']];
+const hostAvatar = (name, i) => {
+  const h = (i * 37 + 320) % 360, ini = name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='256' height='256'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='hsl(${h},85%,62%)'/><stop offset='1' stop-color='hsl(${(h + 50) % 360},80%,55%)'/></linearGradient></defs><rect width='256' height='256' fill='url(#g)'/><text x='128' y='150' font-family='Arial' font-size='96' font-weight='700' fill='white' text-anchor='middle'>${ini}</text></svg>`;
+  return 'data:image/svg+xml;base64,' + btoa(svg);
+};
 const levelOf = (xp) => Math.min(99, Math.floor(Math.sqrt((xp || 0) / 5)) + 1);
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users(
@@ -164,6 +173,7 @@ CREATE TABLE IF NOT EXISTS follows(user_id INTEGER NOT NULL, liver_id INTEGER NO
 CREATE TABLE IF NOT EXISTS hits(day TEXT NOT NULL, src TEXT NOT NULL, ev TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, src, ev));
 CREATE TABLE IF NOT EXISTS statuses(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '',
   image TEXT DEFAULT '', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS status_likes(status_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(status_id,user_id));
 CREATE TABLE IF NOT EXISTS rec_usage(user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day));`;
 
 // ---------------------------------------------------------------- Durable Object
@@ -177,6 +187,14 @@ export class Hub extends DurableObject {
       "payout_number TEXT DEFAULT ''", "payout_name TEXT DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} } // sudah ada
     try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN rate INTEGER'); } catch {}
     for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
+    try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN bg INTEGER NOT NULL DEFAULT 0'); } catch {}
+    if (!this.one("SELECT value FROM settings WHERE key='seed_hosts_v1'")) {
+      SEED_HOSTS.forEach(([name, bio], i) => {
+        if (!this.one("SELECT id FROM users WHERE role='channel' AND name=?", name))
+          this.run("INSERT INTO users(role,name,pass_hash,bio,avatar,free_watch,created_at) VALUES('channel',?,?,?,?,1,?)", name, 'x$disabled', bio, hostAvatar(name, i), Date.now());
+      });
+      this.run("INSERT INTO settings(key,value) VALUES('seed_hosts_v1','1')");
+    }
     this.sockets = new Map();   // socketId -> {id, uid, role, ws}
     this.presence = new Map();  // userId -> Set(socketId)
     this.liveRooms = new Map(); // liverId -> {liverId, title, startedAt, viewers: Map(uid->sid), liverSocket}
@@ -388,20 +406,28 @@ export class Hub extends DurableObject {
     }
     if (p === '/statuses' && m === 'GET') return { statuses: this.statusFeed() };
     if (p === '/rank') return this.rank(q.period);
+    if (p === '/feed') return this.feed(me, q.tab);
+    if ((r = /^\/statuses\/(\d+)\/like$/.exec(p)) && m === 'POST') {
+      const st = this.one('SELECT id FROM statuses WHERE id=?', +r[1]); if (!st) fail('Status tidak ditemukan', 404);
+      const had = this.one('SELECT 1 x FROM status_likes WHERE status_id=? AND user_id=?', st.id, me.id);
+      if (had) this.run('DELETE FROM status_likes WHERE status_id=? AND user_id=?', st.id, me.id);
+      else this.run('INSERT INTO status_likes(status_id,user_id) VALUES(?,?)', st.id, me.id);
+      return { liked: !had, likes: this.one('SELECT COUNT(*) c FROM status_likes WHERE status_id=?', st.id).c };
+    }
     if (p === '/statuses' && m === 'POST') {
       const text = String(body.text || '').trim().slice(0, 500);
       const image = typeof body.image === 'string' && body.image.startsWith('data:image/') && body.image.length < 9e5 ? body.image : '';
       if (!text && !image) fail('Tulis status atau pilih foto');
       const recent = this.one('SELECT COUNT(*) c FROM statuses WHERE user_id=? AND created_at>?', me.id, now() - 3600e3).c;
       if (recent >= 10) fail('Terlalu banyak status dalam 1 jam, coba lagi nanti');
-      const id = this.insert('INSERT INTO statuses(user_id,text,image,created_at) VALUES(?,?,?,?)', me.id, text, image, now());
+      const id = this.insert('INSERT INTO statuses(user_id,text,image,bg,created_at) VALUES(?,?,?,?,?)', me.id, text, image, Math.max(0, Math.min(7, parseInt(body.bg) || 0)), now());
       this.emitAll('status:new', { id, user_id: me.id, name: me.name });
       return { id };
     }
     if ((r = /^\/statuses\/(\d+)$/.exec(p)) && m === 'DELETE') {
       const st = this.one('SELECT * FROM statuses WHERE id=?', +r[1]); if (!st) fail('Status tidak ditemukan', 404);
       if (st.user_id !== me.id && me.role !== 'admin') fail('Tidak diizinkan', 403);
-      this.run('DELETE FROM statuses WHERE id=?', st.id); return { ok: 1 };
+      this.run('DELETE FROM statuses WHERE id=?', st.id); this.run('DELETE FROM status_likes WHERE status_id=?', st.id); return { ok: 1 };
     }
     if ((r = /^\/follow\/(\d+)$/.exec(p)) && m === 'POST') {
       const l = this.one("SELECT id FROM users WHERE id=? AND role='liver'", +r[1]); if (!l) fail('Liver tidak ditemukan');
@@ -504,6 +530,21 @@ export class Hub extends DurableObject {
     else { this.send(call.callerSocket, 'gift', ev); this.send(call.liverSocket, 'gift', ev); }
     this.emitAdmin('gift');
     return { ok: 1, tokens: u.tokens - cost };
+  }
+  feed(me, tab = 'foryou') {
+    let where = '';
+    const args = [now() - 14 * 86400e3];
+    if (tab === 'following') { where = 'AND s.user_id IN (SELECT liver_id FROM follows WHERE user_id=?)'; args.push(me.id); }
+    if (tab === 'livers') where = "AND u.role='liver'";
+    const sts = this.all(`SELECT s.id,s.user_id,s.text,s.image,s.bg,s.created_at,u.name,u.avatar,u.role,u.xp,
+      (SELECT COUNT(*) FROM status_likes l WHERE l.status_id=s.id) likes, (SELECT 1 FROM status_likes l WHERE l.status_id=s.id AND l.user_id=?) liked
+      FROM statuses s JOIN users u ON u.id=s.user_id AND u.banned=0 WHERE s.created_at>=? ${where} ORDER BY s.id DESC LIMIT 100`, me.id, ...args)
+      .map((x) => ({ type: 'status', ...x, liked: !!x.liked, level: levelOf(x.xp), xp: undefined, online: this.presence.has(x.user_id), live: this.liveRooms.has(x.user_id) }));
+    if (tab !== 'foryou') return { items: sts };
+    const clips = this.clipList(60).filter((c) => c.free).map((c) => ({ type: 'clip', ...c }));
+    const items = []; let i = 0, j = 0;
+    while (i < sts.length || j < clips.length) { if (i < sts.length) items.push(sts[i++]); if (j < clips.length) items.push(clips[j++]); }
+    return { items };
   }
   statusFeed(limit = 100) {
     return this.all(`SELECT s.id,s.user_id,s.text,s.image,s.created_at,u.name,u.avatar,u.role FROM statuses s JOIN users u ON u.id=s.user_id AND u.banned=0
