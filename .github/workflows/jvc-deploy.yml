@@ -18,8 +18,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Siapkan R2 "jvc-apk"
-        run: npx --yes wrangler@4 r2 bucket list 2>/dev/null | grep -q "jvc-apk" || npx --yes wrangler@4 r2 bucket create jvc-apk || true
+      - name: Siapkan R2 "jvc-apk" & "jvc-media"
+        run: |
+          L=$(npx --yes wrangler@4 r2 bucket list 2>/dev/null)
+          echo "$L" | grep -q "jvc-apk" || npx --yes wrangler@4 r2 bucket create jvc-apk || true
+          echo "$L" | grep -q "jvc-media" || npx --yes wrangler@4 r2 bucket create jvc-media || true
       - name: Deploy worker
         run: npx --yes wrangler@4 deploy
       - name: Tes server hidup

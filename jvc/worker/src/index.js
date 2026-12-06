@@ -12,10 +12,14 @@ const CORS = {
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'Content-Type': 'application/json', ...CORS } });
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (url.pathname === '/download/jvc.apk') {
+      if (req.method === 'GET' && !req.headers.has('range')) {
+        const stub = env.HUB.get(env.HUB.idFromName('global'));
+        ctx.waitUntil(stub.fetch('https://hub/api/public/hit', { method: 'POST', body: JSON.stringify({ src: url.searchParams.get('src') || 'langsung', ev: 'download' }) }).catch(() => {}));
+      }
       const obj = await env.APK.get('apk/jvc.apk');
       if (!obj) return new Response('APK belum tersedia, coba lagi beberapa menit lagi.', { status: 404 });
       return new Response(obj.body, { headers: {
@@ -28,6 +32,7 @@ export default {
       return json({ app: 'JVC', version: info.version || null, code: info.code || 0, built_at: info.built_at || null,
         downloads: { android: url.origin + '/download/jvc.apk' }, web: url.origin + '/' });
     }
+    if (url.pathname.startsWith('/media/')) return serveMedia(req, env, url);
     if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {
       const stub = env.HUB.get(env.HUB.idFromName('global'));
       return stub.fetch(req);
@@ -36,12 +41,42 @@ export default {
   },
 };
 
+// Video rekaman/cuplikan dari R2 "jvc-media". Hanya bisa diputar dengan tiket aktif (didapat lewat WebSocket
+// rec:start, yang juga menjalankan hitungan menit gratis / token). Tiket dicek ke Hub, di-cache 20 detik.
+const ticketCache = new Map();
+async function serveMedia(req, env, url) {
+  const key = decodeURIComponent(url.pathname.slice(7));
+  const ticket = url.searchParams.get('ticket') || '';
+  const ck = ticket + '|' + key, hit = ticketCache.get(ck);
+  if (!hit || hit < Date.now()) {
+    const stub = env.HUB.get(env.HUB.idFromName('global'));
+    const r = await stub.fetch(`https://hub/api/media-check?ticket=${encodeURIComponent(ticket)}&key=${encodeURIComponent(key)}`);
+    if (!r.ok) { ticketCache.delete(ck); return new Response('Tiket tidak berlaku. Buka ulang videonya.', { status: 403, headers: CORS }); }
+    ticketCache.set(ck, Date.now() + 20e3);
+    if (ticketCache.size > 5000) ticketCache.clear();
+  }
+  const obj = await env.MEDIA.get(key, { range: req.headers });
+  if (!obj) return new Response('Video tidak ditemukan', { status: 404, headers: CORS });
+  const h = new Headers(CORS);
+  obj.writeHttpMetadata(h);
+  h.set('Accept-Ranges', 'bytes'); h.set('Cache-Control', 'private, max-age=600');
+  let status = 200;
+  if (obj.range && req.headers.has('range')) {
+    const off = obj.range.offset ?? (obj.range.suffix != null ? obj.size - obj.range.suffix : 0);
+    const len = obj.range.length ?? (obj.size - off);
+    h.set('Content-Range', `bytes ${off}-${off + len - 1}/${obj.size}`); h.set('Content-Length', String(len)); status = 206;
+  } else h.set('Content-Length', String(obj.size));
+  return new Response(obj.body, { status, headers: h });
+}
+
 // ---------------------------------------------------------------- helpers
 const DEFAULT_SETTINGS = {
   app_name: 'JVC', token_price: '1000', packages: '10,50,100,250,500', min_custom: '5',
   free_minutes: '5', free_days_new: '7', commission: '20', default_live_rate: '2', default_call_rate: '5',
   max_rate: '100', liver_payout_price: '800', min_withdraw: '50', bank_name: 'BCA', bank_account: '-',
   bank_holder: 'Headadmin JVC', qris_image: '', admin_wa: '', welcome_bonus: '0',
+  rec_free_minutes: '3',  // menit gratis per hari untuk nonton rekaman / cuplikan
+  rec_rate: '1',          // token per menit setelah menit gratis rekaman habis
 };
 const now = () => Date.now();
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); // WIB
@@ -95,7 +130,16 @@ CREATE TABLE IF NOT EXISTS withdrawals(id INTEGER PRIMARY KEY AUTOINCREMENT, use
   amount INTEGER NOT NULL, bank_info TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, processed_at INTEGER);
 CREATE TABLE IF NOT EXISTS sessions_log(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, liver_id INTEGER NOT NULL,
   payer_id INTEGER, minutes INTEGER NOT NULL DEFAULT 0, free_minutes INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0,
-  started_at INTEGER NOT NULL, ended_at INTEGER);`;
+  started_at INTEGER NOT NULL, ended_at INTEGER);
+CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, upload_id TEXT, owner_id INTEGER NOT NULL,
+  kind TEXT NOT NULL, title TEXT DEFAULT '', mime TEXT DEFAULT '', size INTEGER DEFAULT 0, duration REAL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'uploading', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY AUTOINCREMENT, media_id INTEGER NOT NULL, liver_id INTEGER,
+  title TEXT NOT NULL, start_s REAL NOT NULL DEFAULT 0, end_s REAL NOT NULL, thumb TEXT DEFAULT '', kind TEXT NOT NULL DEFAULT 'cuplikan',
+  views INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS follows(user_id INTEGER NOT NULL, liver_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(user_id, liver_id));
+CREATE TABLE IF NOT EXISTS hits(day TEXT NOT NULL, src TEXT NOT NULL, ev TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, src, ev));
+CREATE TABLE IF NOT EXISTS rec_usage(user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day));`;
 
 // ---------------------------------------------------------------- Durable Object
 export class Hub extends DurableObject {
@@ -104,12 +148,14 @@ export class Hub extends DurableObject {
     this.env = env;
     this.sqlApi = ctx.storage.sql;
     for (const stmt of SCHEMA.split(';').map((s) => s.trim()).filter(Boolean)) this.sqlApi.exec(stmt);
+    try { this.sqlApi.exec("ALTER TABLE users ADD COLUMN source TEXT DEFAULT ''"); } catch {} // sudah ada
     this.sockets = new Map();   // socketId -> {id, uid, role, ws}
     this.presence = new Map();  // userId -> Set(socketId)
     this.liveRooms = new Map(); // liverId -> {liverId, title, startedAt, viewers: Map(uid->sid), liverSocket}
     this.busy = new Set();
     this.calls = new Map();
     this.billing = new Map();
+    this.tickets = new Map();   // ticket -> {uid, key, billKey}
     this.ready = ctx.blockConcurrencyWhile(() => this.seedAdmin());
   }
   // --- sql helpers
@@ -149,6 +195,7 @@ export class Hub extends DurableObject {
     if (this.env.TURN_URL) list.push({ urls: this.env.TURN_URL.split(','), username: this.env.TURN_USER, credential: this.env.TURN_PASS });
     return list;
   }
+  hit(src, ev) { this.run('INSERT INTO hits(day,src,ev,n) VALUES(?,?,?,1) ON CONFLICT(day,src,ev) DO UPDATE SET n=n+1', today(), src, ev); }
   newSession(uid) { const t = randHex(32); this.run('INSERT INTO sessions(token,user_id,created_at) VALUES(?,?,?)', t, uid, now()); return t; }
   userByToken(t) { const s = t && this.one('SELECT user_id FROM sessions WHERE token=?', t); return s ? this.getUser(s.user_id) : null; }
 
@@ -171,29 +218,37 @@ export class Hub extends DurableObject {
     const logId = this.insert('INSERT INTO sessions_log(kind,liver_id,payer_id,started_at) VALUES(?,?,?,?)', kind, liverId, payerId, now());
     const b = { key, kind, payerId, liverId, rate, onStop, logId, timer: null };
     this.billing.set(key, b);
-    if (!this.chargeMinute(b)) { this.stopBilling(key, 'Token tidak cukup. Silakan beli token.'); return false; }
+    if (!this.chargeMinute(b)) { this.stopBilling(key); return false; } // pemanggil yang memberi tahu pengguna
     b.timer = setInterval(() => { if (!this.chargeMinute(b)) this.stopBilling(key, 'Token / menit gratis kamu habis. Silakan beli token untuk melanjutkan.'); }, 60e3);
     return true;
   }
+  recFreeLeft(u) {
+    const used = this.one('SELECT minutes FROM rec_usage WHERE user_id=? AND day=?', u.id, today());
+    return Math.max(0, this.num('rec_free_minutes') - (used ? used.minutes : 0));
+  }
   chargeMinute(b) {
     const payer = this.getUser(b.payerId); if (!payer) return false;
-    const free = this.freeLeft(payer);
+    const isRec = b.kind === 'rec';
+    const free = isRec ? this.recFreeLeft(payer) : this.freeLeft(payer);
     if (free > 0) {
-      this.run('INSERT INTO free_usage(user_id,day,minutes) VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET minutes=minutes+1', payer.id, today());
+      this.run(`INSERT INTO ${isRec ? 'rec_usage' : 'free_usage'}(user_id,day,minutes) VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET minutes=minutes+1`, payer.id, today());
       this.run('UPDATE sessions_log SET minutes=minutes+1, free_minutes=free_minutes+1 WHERE id=?', b.logId);
     } else {
       if (payer.tokens < b.rate) return false;
       const share = Math.floor(b.rate * (100 - this.num('commission')) / 100);
       this.run('UPDATE users SET tokens=tokens-? WHERE id=?', b.rate, payer.id);
-      this.run('UPDATE users SET earnings=earnings+? WHERE id=?', share, b.liverId);
       this.run('UPDATE sessions_log SET minutes=minutes+1, tokens=tokens+? WHERE id=?', b.rate, b.logId);
-      const lname = this.getUser(b.liverId)?.name || '';
-      this.ledger(payer.id, b.kind, -b.rate, `${b.kind === 'call' ? 'Video call' : 'Nonton live'} ${lname}`);
-      this.ledger(b.liverId, 'earn', share, `${b.kind === 'call' ? 'Video call' : 'Live'} dari ${payer.name}`);
-      this.pushUser(b.liverId);
+      const label = { call: 'Video call', live: 'Nonton live', rec: 'Nonton rekaman' }[b.kind];
+      const lname = b.liverId ? this.getUser(b.liverId)?.name || '' : 'JVC';
+      this.ledger(payer.id, b.kind, -b.rate, `${label} ${lname}`);
+      if (b.liverId) {
+        this.run('UPDATE users SET earnings=earnings+? WHERE id=?', share, b.liverId);
+        this.ledger(b.liverId, 'earn', share, `${label} oleh ${payer.name}`);
+        this.pushUser(b.liverId);
+      }
     }
     this.pushUser(payer.id);
-    this.emitUser(payer.id, 'billing:tick', { key: b.key, free_used: free > 0 });
+    this.emitUser(payer.id, 'billing:tick', { key: b.key, kind: b.kind, free_used: free > 0, free_left: Math.max(0, free - 1) });
     return true;
   }
   stopBilling(key, reason) {
@@ -241,7 +296,20 @@ export class Hub extends DurableObject {
   }
   async route(req, url) {
     const p = url.pathname.replace(/^\/api/, ''), m = req.method;
-    const body = m === 'GET' ? {} : await req.json().catch(() => ({}));
+    if (p === '/media-check') {
+      const t = this.tickets.get(url.searchParams.get('ticket'));
+      if (!t || t.key !== url.searchParams.get('key') || (t.billKey && !this.billing.has(t.billKey)) || (t.exp && t.exp < now())) fail('Tiket tidak berlaku', 403);
+      return { ok: 1 };
+    }
+    if (p === '/public/home') return this.publicHome();
+    if (p === '/public/hit' && m === 'POST') {
+      const b = await req.json().catch(() => ({}));
+      const src = String(b.src || 'langsung').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24) || 'langsung';
+      const ev = ['visit', 'download'].includes(b.ev) ? b.ev : 'visit';
+      this.hit(src, ev); return { ok: 1 };
+    }
+    const isPart = /^\/media\/upload\/\d+\/part$/.test(p);
+    const body = m === 'GET' || isPart ? {} : await req.json().catch(() => ({}));
     const q = Object.fromEntries(url.searchParams);
     if (p === '/config' && m === 'GET') return this.config();
     if (p === '/register' && m === 'POST') return this.register(body);
@@ -255,9 +323,30 @@ export class Hub extends DurableObject {
     if (p === '/logout') { this.run('DELETE FROM sessions WHERE token=?', token); return { ok: 1 }; }
     if (p === '/me' && m === 'GET') return { user: this.selfUser(me) };
     if (p === '/me' && m === 'PUT') return this.updateMe(me, body);
-    if (p === '/livers') return this.livers();
+    if (p === '/livers') { const out = this.livers(); const f = new Set(this.all('SELECT liver_id FROM follows WHERE user_id=?', me.id).map((x) => x.liver_id)); out.livers.forEach((l) => (l.following = f.has(l.id))); return out; }
+    if (p === '/support') { const a = this.one("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1"); return { admin: { id: a.id, name: 'Headadmin', role: 'admin' } }; }
+    if (p === '/clips') return { clips: this.clipList() };
+    if ((r = /^\/follow\/(\d+)$/.exec(p)) && m === 'POST') {
+      const l = this.one("SELECT id FROM users WHERE id=? AND role='liver'", +r[1]); if (!l) fail('Liver tidak ditemukan');
+      const on = this.one('SELECT 1 x FROM follows WHERE user_id=? AND liver_id=?', me.id, l.id);
+      if (on) this.run('DELETE FROM follows WHERE user_id=? AND liver_id=?', me.id, l.id);
+      else this.run('INSERT INTO follows(user_id,liver_id,created_at) VALUES(?,?,?)', me.id, l.id, now());
+      return { following: !on, followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=?', l.id).c };
+    }
+    if (p === '/liver/summary') {
+      const dayStart = new Date(today() + 'T00:00:00+07:00').getTime();
+      const sum = (since) => this.one("SELECT COALESCE(SUM(amount),0) c FROM ledger WHERE user_id=? AND kind='earn' AND created_at>=?", me.id, since).c;
+      return { today: sum(dayStart), week: sum(now() - 7 * 86400e3), followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=?', me.id).c,
+        minutes_today: this.one('SELECT COALESCE(SUM(minutes),0) c FROM sessions_log WHERE liver_id=? AND started_at>=?', me.id, dayStart).c,
+        recordings: this.one('SELECT COUNT(*) c FROM clips WHERE liver_id=?', me.id).c };
+    }
+    if (p.startsWith('/media/upload')) return this.mediaUpload(me, p, req, body, url);
     if (p === '/people') return this.people(me, q.gender);
-    if ((r = /^\/users\/(\d+)$/.exec(p))) { const u = this.getUser(+r[1]); if (!u || u.role === 'admin') fail('Tidak ditemukan', 404); return { user: this.publicUser(u) }; }
+    if ((r = /^\/users\/(\d+)$/.exec(p))) {
+      const u = this.getUser(+r[1]); if (!u || u.role === 'admin') fail('Tidak ditemukan', 404);
+      return { user: this.publicUser(u, { following: !!this.one('SELECT 1 x FROM follows WHERE user_id=? AND liver_id=?', me.id, u.id),
+        followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=?', u.id).c }) };
+    }
     if (p === '/chats') return this.chats(me);
     if ((r = /^\/chats\/(\d+)$/.exec(p))) {
       const o = +r[1];
@@ -283,14 +372,65 @@ export class Hub extends DurableObject {
     }
     fail('Tidak ditemukan', 404);
   }
+  publicHome() {
+    const lives = [...this.liveRooms.values()].map((r) => {
+      const u = this.getUser(r.liverId);
+      return { id: u.id, name: u.name, avatar: u.avatar, gender: u.gender, city: u.city, title: r.title, viewers: r.viewers.size, startedAt: r.startedAt, live_rate: u.live_rate };
+    });
+    const s = this.allSettings();
+    return { lives, clips: this.clipList(24), rec_free_minutes: +s.rec_free_minutes, free_minutes: +s.free_minutes, app_name: s.app_name,
+      livers_total: this.one("SELECT COUNT(*) c FROM users WHERE role='liver' AND banned=0").c };
+  }
+  clipList(limit = 200) {
+    return this.all(`SELECT c.id,c.title,c.thumb,c.kind,c.start_s,c.end_s,c.views,c.created_at,c.liver_id,u.name liver_name,u.avatar liver_avatar
+      FROM clips c JOIN media m ON m.id=c.media_id AND m.status='ready' LEFT JOIN users u ON u.id=c.liver_id ORDER BY c.id DESC LIMIT ?`, limit)
+      .map((c) => ({ ...c, duration: Math.round(c.end_s - c.start_s), liver_name: c.liver_name || 'JVC' }));
+  }
+  async mediaUpload(me, p, req, b, url) {
+    if (me.role !== 'admin' && me.role !== 'liver') fail('Tidak diizinkan', 403);
+    let r;
+    if (p === '/media/upload/start') {
+      const kind = me.role === 'liver' ? 'live' : 'upload';
+      const mime = String(b.type || 'video/mp4').slice(0, 60);
+      if (!/^video\//.test(mime)) fail('File harus video');
+      const ext = mime.includes('webm') ? 'webm' : mime.includes('quicktime') ? 'mov' : 'mp4';
+      const key = `v/${me.id}/${Date.now()}-${randHex(4)}.${ext}`;
+      const up = await this.env.MEDIA.createMultipartUpload(key, { httpMetadata: { contentType: mime } });
+      const id = this.insert('INSERT INTO media(key,upload_id,owner_id,kind,title,mime,size,created_at) VALUES(?,?,?,?,?,?,?,?)', key, up.uploadId, me.id, kind,
+        String(b.title || '').slice(0, 80), mime, +b.size || 0, now());
+      return { media_id: id };
+    }
+    const md = (r = /^\/media\/upload\/(\d+)\//.exec(p)) && this.one("SELECT * FROM media WHERE id=? AND owner_id=? AND status='uploading'", +r[1], me.id);
+    if (!md) fail('Upload tidak ditemukan', 404);
+    const up = this.env.MEDIA.resumeMultipartUpload(md.key, md.upload_id);
+    if (p.endsWith('/part')) {
+      const n = parseInt(url.searchParams.get('n'));
+      if (!(n >= 1 && n <= 10000)) fail('Nomor bagian salah');
+      const part = await up.uploadPart(n, await req.arrayBuffer());
+      return { part: { partNumber: part.partNumber, etag: part.etag } };
+    }
+    if (p.endsWith('/complete')) {
+      await up.complete((b.parts || []).map((x) => ({ partNumber: +x.partNumber, etag: String(x.etag) })));
+      const dur = Math.max(0, +b.duration || 0);
+      this.run("UPDATE media SET status='ready', duration=?, upload_id=NULL WHERE id=?", dur, md.id);
+      if (md.kind === 'live' && dur > 3) {
+        this.insert("INSERT INTO clips(media_id,liver_id,title,start_s,end_s,thumb,kind,created_at) VALUES(?,?,?,?,?,?,'rekaman',?)", md.id, me.id,
+          String(md.title || 'Rekaman live').slice(0, 80), 0, dur, typeof b.thumb === 'string' && b.thumb.length < 2e5 ? b.thumb : '', now());
+        this.emitAll('lives:changed');
+      }
+      return { ok: 1, media_id: md.id };
+    }
+    if (p.endsWith('/abort')) { await up.abort().catch(() => {}); this.run('DELETE FROM media WHERE id=?', md.id); return { ok: 1 }; }
+    fail('Tidak ditemukan', 404);
+  }
   config() {
     const s = this.allSettings();
     return { app_name: s.app_name, token_price: +s.token_price, packages: s.packages.split(',').map(Number).filter(Boolean),
       min_custom: +s.min_custom, free_minutes: +s.free_minutes, free_days_new: +s.free_days_new, bank_name: s.bank_name,
       bank_account: s.bank_account, bank_holder: s.bank_holder, qris_image: s.qris_image, admin_wa: s.admin_wa, max_rate: +s.max_rate,
-      min_withdraw: +s.min_withdraw, liver_payout_price: +s.liver_payout_price, commission: +s.commission, ice: this.iceServers() };
+      min_withdraw: +s.min_withdraw, liver_payout_price: +s.liver_payout_price, commission: +s.commission, rec_free_minutes: +s.rec_free_minutes, rec_rate: +s.rec_rate, ice: this.iceServers() };
   }
-  async register({ name, login, password, role, gender } = {}) {
+  async register({ name, login, password, role, gender, source } = {}) {
     if (!name || String(name).trim().length < 2) fail('Nama minimal 2 huruf');
     if (!password || String(password).length < 6) fail('Password minimal 6 karakter');
     if (!['liver', 'visitor'].includes(role)) fail('Pilih daftar sebagai Liver atau Pengunjung');
@@ -303,6 +443,8 @@ export class Hub extends DurableObject {
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`, role, String(name).trim().slice(0, 40), email, phone, hash, ['L', 'P'].includes(gender) ? gender : '',
       bonus, this.num('default_live_rate'), this.num('default_call_rate'), now(), now());
     if (bonus) this.ledger(uid, 'bonus', bonus, 'Bonus pendaftaran');
+    const src = String(source || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+    if (src) { this.run('UPDATE users SET source=? WHERE id=?', src, uid); this.hit(src, 'signup_' + role); }
     this.emitAdmin('stats');
     return { token: this.newSession(uid), user: this.selfUser(this.getUser(uid)) };
   }
@@ -358,6 +500,12 @@ export class Hub extends DurableObject {
     const order = this.one('INSERT INTO orders(user_id,tokens,amount,method,proof,created_at) VALUES(?,?,?,?,?,?) RETURNING id,tokens,amount,method,status,created_at',
       me.id, tokens, tokens * this.num('token_price'), method, proof, now());
     this.emitAdmin('order');
+    const admin = this.one("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1");
+    if (admin) {
+      const msg = this.one('INSERT INTO messages(from_id,to_id,body,created_at) VALUES(?,?,?,?) RETURNING *', me.id, admin.id,
+        `🧾 Saya memesan ${tokens} token (Rp ${order.amount.toLocaleString('id-ID')}) via ${method === 'qris' ? 'QRIS' : 'transfer bank'}. Pesanan #${order.id}.`, now());
+      this.emitUser(admin.id, 'dm', msg); this.emitUser(me.id, 'dm', msg);
+    }
     return { order };
   }
   withdraw(u, b) {
@@ -372,7 +520,7 @@ export class Hub extends DurableObject {
     this.emitAdmin('withdraw');
     return { user: this.selfUser(this.getUser(u.id)) };
   }
-  adminRoute(p, m, b, q) {
+  async adminRoute(p, m, b, q) {
     let r;
     if (p === '/stats') return this.stats();
     if (p === '/users') {
@@ -435,6 +583,51 @@ export class Hub extends DurableObject {
       }
       return { settings: this.allSettings() };
     }
+    if (p === '/media' && m === 'GET') {
+      const media = this.all("SELECT m.id,m.key,m.kind,m.title,m.size,m.duration,m.status,m.created_at,u.name owner_name FROM media m LEFT JOIN users u ON u.id=m.owner_id WHERE m.status='ready' ORDER BY m.id DESC LIMIT 200");
+      const clips = this.all('SELECT c.id,c.media_id,c.liver_id,c.title,c.start_s,c.end_s,c.kind,c.views,c.created_at,u.name liver_name FROM clips c LEFT JOIN users u ON u.id=c.liver_id ORDER BY c.id');
+      return { media: media.map((x) => ({ ...x, clips: clips.filter((c) => c.media_id === x.id) })),
+        livers: this.all("SELECT id,name FROM users WHERE role='liver' AND banned=0 ORDER BY name") };
+    }
+    if ((r = /^\/media\/(\d+)\/ticket$/.exec(p))) {
+      const md = this.one('SELECT * FROM media WHERE id=?', +r[1]); if (!md) fail('Video tidak ditemukan', 404);
+      const t = randHex(16); this.tickets.set(t, { uid: 0, key: md.key, billKey: null, exp: now() + 6 * 3600e3 });
+      return { url: `/media/${encodeURIComponent(md.key)}?ticket=${t}` };
+    }
+    if ((r = /^\/media\/(\d+)$/.exec(p)) && m === 'DELETE') {
+      const md = this.one('SELECT * FROM media WHERE id=?', +r[1]); if (!md) fail('Video tidak ditemukan', 404);
+      await this.env.MEDIA.delete(md.key).catch(() => {});
+      this.run('DELETE FROM clips WHERE media_id=?', md.id); this.run('DELETE FROM media WHERE id=?', md.id);
+      return { ok: 1 };
+    }
+    if (p === '/clips' && m === 'POST') {
+      const md = this.one("SELECT * FROM media WHERE id=? AND status='ready'", +b.media_id); if (!md) fail('Video tidak ditemukan');
+      const list = Array.isArray(b.clips) ? b.clips : [b];
+      const ids = [];
+      for (const c of list.slice(0, 200)) {
+        const st = Math.max(0, +c.start_s || 0), en = +c.end_s;
+        if (!(en > st + 1)) fail('Durasi cuplikan minimal 1 detik');
+        const liver = c.liver_id ? this.one("SELECT id FROM users WHERE id=? AND role='liver'", +c.liver_id) : null;
+        ids.push(this.insert('INSERT INTO clips(media_id,liver_id,title,start_s,end_s,thumb,kind,created_at) VALUES(?,?,?,?,?,?,?,?)', md.id, liver ? liver.id : null,
+          String(c.title || md.title || 'Cuplikan').slice(0, 80), st, en, typeof c.thumb === 'string' && c.thumb.length < 2e5 ? c.thumb : '', c.kind === 'rekaman' ? 'rekaman' : 'cuplikan', now()));
+      }
+      this.emitAll('lives:changed');
+      return { ids };
+    }
+    if ((r = /^\/clips\/(\d+)$/.exec(p)) && m === 'DELETE') { this.run('DELETE FROM clips WHERE id=?', +r[1]); return { ok: 1 }; }
+    if (p === '/broadcast' && m === 'POST') {
+      const text = String(b.text || '').trim().slice(0, 1000); if (!text) fail('Isi pengumuman kosong');
+      const roles = b.role === 'liver' ? ['liver'] : b.role === 'visitor' ? ['visitor'] : ['liver', 'visitor'];
+      const users = this.all(`SELECT id FROM users WHERE banned=0 AND role IN (${roles.map(() => '?').join(',')})`, ...roles);
+      for (const u of users) this.notify(u.id, '📢 ' + text);
+      return { sent: users.length };
+    }
+    if (p === '/sources') {
+      const rows = this.all('SELECT src, ev, SUM(n) n FROM hits WHERE day>=? GROUP BY src, ev', new Date(Date.now() + 7 * 3600e3 - 30 * 86400e3).toISOString().slice(0, 10));
+      const by = {};
+      for (const r2 of rows) { by[r2.src] = by[r2.src] || { src: r2.src, visit: 0, download: 0, signup_visitor: 0, signup_liver: 0 }; by[r2.src][r2.ev] = r2.n; }
+      return { sources: Object.values(by).sort((a, z) => z.visit - a.visit) };
+    }
     if (p === '/sessions') return { sessions: this.all('SELECT s.*, l.name liver_name, p.name payer_name FROM sessions_log s JOIN users l ON l.id=s.liver_id LEFT JOIN users p ON p.id=s.payer_id ORDER BY s.id DESC LIMIT 200') };
     fail('Tidak ditemukan', 404);
   }
@@ -483,8 +676,13 @@ export class Hub extends DurableObject {
     this.emitAdmin('presence'); this.emitAll('presence', { id: u.id, online: true });
     return new Response(null, { status: 101, webSocket: client });
   }
+  stopRec(uid) {
+    this.stopBilling(`rec:${uid}`);
+    for (const [t, v] of this.tickets) if (v.uid === uid) this.tickets.delete(t);
+  }
   onClose(sid) {
     const sock = this.sockets.get(sid); if (!sock) return;
+    for (const [t, v] of this.tickets) if (v.sid === sid) { this.tickets.delete(t); if (v.billKey) this.stopBilling(v.billKey); }
     this.sockets.delete(sid);
     const uid = sock.uid; const set = this.presence.get(uid); set?.delete(sid);
     const room = this.liveRooms.get(uid);
@@ -516,6 +714,8 @@ export class Hub extends DurableObject {
         if (this.busy.has(uid)) return ack({ error: 'Selesaikan video call dulu' });
         if (this.liveRooms.has(uid)) this.endLive(uid);
         this.liveRooms.set(uid, { liverId: uid, title: String(d.title || 'Live eksklusif').slice(0, 80), startedAt: now(), viewers: new Map(), liverSocket: sid });
+        const lu = me();
+        for (const f of this.all('SELECT user_id FROM follows WHERE liver_id=?', uid)) this.emitUser(f.user_id, 'live:started', { liver: this.publicUser(lu), title: this.liveRooms.get(uid).title });
         this.emitAll('lives:changed'); this.emitAdmin('live');
         return ack({ ok: 1 });
       }
@@ -545,6 +745,12 @@ export class Hub extends DurableObject {
         const u = me();
         return this.emitRoom(liverId, 'live:chat', { liverId, from: { id: uid, name: u.name, role: u.role }, body, at: now() });
       }
+      case 'live:heart': {
+        const liverId = +d.liverId; const room = this.liveRooms.get(liverId);
+        if (!room || (!room.viewers.has(uid) && uid !== liverId)) return;
+        const t = now(); if (sock.lastHeart && t - sock.lastHeart < 300) return; sock.lastHeart = t;
+        return this.emitRoom(liverId, 'live:heart', { liverId });
+      }
       case 'call:request': {
         const liverId = +d.liverId; const liver = this.getUser(liverId); const u = me();
         if (!liver || liver.role !== 'liver') return ack({ error: 'Liver tidak ditemukan' });
@@ -566,13 +772,32 @@ export class Hub extends DurableObject {
         c.liverSocket = sid; c.state = 'active'; c.startedAt = now();
         for (const other of this.presence.get(uid) || []) if (other !== sid) this.send(other, 'call:ended', { callId: c.id, reason: 'Dijawab di perangkat lain' });
         const ok = this.startBilling(`call:${c.id}`, { kind: 'call', payerId: c.callerId, liverId: uid, rate: me().call_rate, onStop: (reason) => this.endCall(c.id, reason) });
-        if (!ok) return ack({ error: 'Token penelepon tidak cukup' });
+        if (!ok) { this.endCall(c.id, 'Token penelepon tidak cukup'); return ack({ error: 'Token penelepon tidak cukup' }); }
         this.send(c.callerSocket, 'call:accepted', { callId: c.id, liverSocket: sid });
         this.emitAdmin('call');
         return ack({ ok: 1, callerSocket: c.callerSocket, caller: this.publicUser(this.getUser(c.callerId)) });
       }
       case 'call:reject': { const c = this.calls.get(d.callId); if (c && c.liverId === uid) this.endCall(c.id, 'Panggilan ditolak'); return; }
       case 'call:end': { const c = this.calls.get(d.callId); if (c && (c.liverId === uid || c.callerId === uid)) this.endCall(c.id, 'Panggilan selesai'); return; }
+      case 'rec:start': {
+        const c = this.one("SELECT c.*, m.key FROM clips c JOIN media m ON m.id=c.media_id AND m.status='ready' WHERE c.id=?", +d.clipId);
+        if (!c) return ack({ error: 'Video tidak ditemukan' });
+        this.stopRec(uid);
+        const t = randHex(16); let billKey = null; let usingFree = false;
+        if (sock.role === 'visitor') {
+          usingFree = this.recFreeLeft(me()) > 0;
+          billKey = `rec:${uid}`;
+          const ok = this.startBilling(billKey, { kind: 'rec', payerId: uid, liverId: c.liver_id || 0, rate: Math.max(1, this.num('rec_rate')),
+            onStop: (reason) => { this.tickets.delete(t); this.send(sid, 'rec:stop', { reason, needTokens: true }); } });
+          if (!ok) return ack({ error: `Menit gratis rekaman hari ini habis. Lanjut nonton butuh ${this.num('rec_rate')} token/menit.`, needTokens: true });
+        }
+        this.tickets.set(t, { uid, sid, key: c.key, billKey });
+        this.run('UPDATE clips SET views=views+1 WHERE id=?', c.id);
+        const u = me();
+        return ack({ ok: 1, url: `/media/${encodeURIComponent(c.key)}?ticket=${t}`, start_s: c.start_s, end_s: c.end_s, title: c.title, kind: c.kind,
+          liver: c.liver_id ? this.publicUser(this.getUser(c.liver_id)) : { name: 'JVC' }, free_left: sock.role === 'visitor' ? this.recFreeLeft(u) : null, using_free: usingFree, rate: this.num('rec_rate') });
+      }
+      case 'rec:stop': return this.stopRec(uid);
       case 'rtc:signal': {
         const target = this.sockets.get(d.to); if (!target) return;
         const tu = target.uid;

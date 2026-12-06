@@ -1,13 +1,13 @@
 :root{
-  --bg:#0b0b14;--bg2:#12121f;--card:#171728;--card2:#1e1e33;--line:#2a2a44;
-  --text:#f2f2f8;--muted:#9a9ab8;--pink:#ff3d8b;--purple:#8b5cf6;--cyan:#22d3ee;--green:#22c55e;--amber:#f59e0b;--red:#ef4444;
-  --grad:linear-gradient(135deg,#ff3d8b 0%,#8b5cf6 100%);
-  --radius:18px;--shadow:0 10px 40px rgba(0,0,0,.45);
+  --bg:#1b1036;--bg2:#24174a;--card:#2b1d58;--card2:#372668;--line:#4b3a86;
+  --text:#ffffff;--muted:#cfc3f5;--pink:#ff2d87;--purple:#a855f7;--orange:#ff8a3d;--cyan:#22d3ee;--green:#2ee59d;--amber:#ffc53d;--red:#ff4d6d;
+  --grad:linear-gradient(135deg,#ff2d87 0%,#ff7a45 50%,#a855f7 100%);
+  --radius:20px;--shadow:0 12px 40px rgba(10,0,40,.45);
   --safe-b:env(safe-area-inset-bottom,0px);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:'Plus Jakarta Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px}
-body{background:radial-gradient(1200px 600px at 10% -10%,rgba(139,92,246,.18),transparent 60%),radial-gradient(900px 500px at 110% 10%,rgba(255,61,139,.14),transparent 60%),var(--bg);background-attachment:fixed}
+body{background:radial-gradient(1000px 600px at 0% -10%,rgba(168,85,247,.45),transparent 60%),radial-gradient(900px 500px at 110% 0%,rgba(255,45,135,.35),transparent 60%),radial-gradient(800px 600px at 50% 120%,rgba(255,138,61,.25),transparent 60%),var(--bg);background-attachment:fixed}
 a{color:inherit;text-decoration:none}
 button,input,select,textarea{font:inherit;color:inherit}
 img{max-width:100%}
@@ -173,7 +173,7 @@ textarea{resize:vertical;min-height:80px}
 .modal{width:100%;max-width:460px;max-height:90vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px;box-shadow:var(--shadow);animation:up .25s}
 @keyframes fade{from{opacity:0}}
 @keyframes up{from{transform:translateY(20px);opacity:0}}
-#toasts{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:300;display:flex;flex-direction:column;gap:8px;width:min(92vw,420px)}
+#toasts{pointer-events:none;position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:300;display:flex;flex-direction:column;gap:8px;width:min(92vw,420px)}
 .toast{background:var(--card2);border:1px solid var(--line);border-left:4px solid var(--purple);padding:12px 16px;border-radius:14px;box-shadow:var(--shadow);animation:up .25s;font-weight:600}
 .toast.err{border-left-color:var(--red)}
 .toast.ok{border-left-color:var(--green)}
@@ -199,3 +199,41 @@ textarea{resize:vertical;min-height:80px}
 .bars span{position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--muted)}
 .qris{background:#fff;border-radius:16px;padding:10px;max-width:260px;margin:0 auto}
 .copy{cursor:pointer;border-bottom:1px dashed var(--muted)}
+
+/* halaman awal publik */
+.pubtop{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;position:sticky;top:0;z-index:20;background:rgba(11,11,20,.85);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+.rolecard{display:flex;flex-direction:column;gap:4px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);border-radius:16px;padding:14px;transition:.15s}
+.rolecard:hover{background:rgba(255,255,255,.26)}
+.rolecard b{font-size:16px}.rolecard span{font-size:12px;opacity:.9}
+.blurph{filter:blur(14px) saturate(1.2);transform:scale(1.15)}
+.lockov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.25);text-align:center;font-size:13px}
+.chip.rec{background:#334155;color:#fff}
+
+/* ---- tampilan lebih cerah & hidup ---- */
+.banner{background:linear-gradient(120deg,#ff2d87,#ff7a45,#a855f7,#ff2d87);background-size:300% 300%;animation:shift 10s ease infinite;box-shadow:0 14px 40px rgba(255,45,135,.35)}
+@keyframes shift{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+.card,.stat{background:linear-gradient(160deg,rgba(55,38,104,.95),rgba(43,29,88,.9));box-shadow:0 8px 26px rgba(10,0,40,.25)}
+.stat .v{background:linear-gradient(90deg,#fff,#ffd1e6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lcard{border:2px solid rgba(255,255,255,.08)}
+.lcard.islive{border:2px solid transparent;background:linear-gradient(var(--card2),var(--card2)) padding-box,linear-gradient(135deg,#ff2d87,#ff8a3d,#a855f7) border-box;box-shadow:0 0 0 0 rgba(255,45,135,.5);animation:glow 2.4s ease-in-out infinite}
+@keyframes glow{0%,100%{box-shadow:0 6px 22px rgba(255,45,135,.25)}50%{box-shadow:0 8px 34px rgba(255,138,61,.55)}}
+.lcard:hover{transform:translateY(-4px) scale(1.02)}
+.lcard .ph{transition:transform .5s}
+.lcard:hover .ph{transform:scale(1.06)}
+.lcard .ov{background:linear-gradient(transparent,rgba(20,5,40,.92))}
+.fav{position:absolute;right:10px;bottom:12px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.35);backdrop-filter:blur(6px);border:0;font-size:16px;cursor:pointer;z-index:2}
+.btn.primary{box-shadow:0 8px 24px rgba(255,45,135,.45)}
+.btn.primary:hover{filter:brightness(1.1) saturate(1.1)}
+.nav a.active{background:linear-gradient(90deg,rgba(255,45,135,.25),rgba(168,85,247,.15))}
+.sidebar{background:rgba(27,16,54,.75)}
+.bottomnav{background:rgba(36,23,74,.95)!important}
+h1{background:linear-gradient(90deg,#fff 30%,#ffc2dd);-webkit-background-clip:text;background-clip:text;color:transparent}
+.banner h1,.banner h2{color:#fff;-webkit-text-fill-color:#fff}
+.section h2::after{content:'';display:block;height:3px;width:42px;border-radius:3px;background:var(--grad);margin-top:6px}
+.pill-live{display:inline-flex;gap:6px;align-items:center;font-weight:800;color:#fff;background:var(--red);padding:3px 10px;border-radius:99px;font-size:12px}
+.marquee{overflow:hidden;white-space:nowrap;border-radius:14px;background:rgba(255,255,255,.08);padding:10px 0;margin-top:14px}
+.marquee span{display:inline-block;padding-left:100%;animation:mq 22s linear infinite;font-weight:700}
+@keyframes mq{to{transform:translateX(-100%)}}
+.hearts{position:absolute;right:16px;bottom:120px;z-index:5;pointer-events:none}
+.hearts i{position:absolute;right:0;bottom:0;font-style:normal;font-size:26px;animation:float 2.2s ease-out forwards}
+@keyframes float{0%{opacity:1;transform:translate(0,0) scale(.7)}100%{opacity:0;transform:translate(-30px,-220px) scale(1.4)}}

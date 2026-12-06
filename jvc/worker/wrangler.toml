@@ -10,7 +10,7 @@ workers_dev = true
 directory = "../public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/ws", "/download/*"]
+run_worker_first = ["/api/*", "/ws", "/download/*", "/media/*"]
 
 [[durable_objects.bindings]]
 name = "HUB"
@@ -28,3 +28,8 @@ bucket_name = "jvc-apk"
 ADMIN_EMAIL = "headadmin@jvc.id"
 # Hash PBKDF2 password Headadmin (password asli tidak disimpan di repo). Akun dibuat otomatis saat pertama dipakai.
 ADMIN_PASS_HASH = "pbkdf2$100000$4b7d70f87e261999f4ddba4b10bec4b6$1CRzyqLGc/JUZQxL8L4YOTC4Gc3Sdzno+2dxfsBk2Eg="
+
+# Video rekaman live & cuplikan yang diupload Headadmin
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "jvc-media"
