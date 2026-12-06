@@ -127,6 +127,17 @@ const DEFAULT_SETTINGS = {
   tier_silver: '20',
   // komisi Headadmin per jenis transaksi (kosong = pakai komisi umum)
   commission_live: '', commission_call: '', commission_gift: '', commission_rec: '', commission_cam: '',
+  // pertumbuhan: liver baru, bonus isi ulang pertama, ajak teman
+  liver_new_days: '30',       // liver baru selama N hari pertama ...
+  liver_new_commission: '10', // ... komisi Headadmin hanya segini (%), lebih banyak untuk liver
+  first_topup_bonus: '20',    // bonus % token pada pembelian token pertama
+  referral_bonus: '5',        // token untuk pengajak & teman yang diajak, setelah teman isi token pertama kali
+  preset_backup: '',
+};
+// "Mode Pertumbuhan": pengaturan rekomendasi agar liver & pengguna betah (bisa dikembalikan)
+const GROWTH_PRESET = {
+  welcome_bonus: '5', free_minutes: '5', free_days_new: '14', rec_free_minutes: '5',
+  commission: '20', liver_new_days: '30', liver_new_commission: '10', first_topup_bonus: '20', referral_bonus: '5', min_withdraw: '30',
 };
 const now = () => Date.now();
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); // WIB
@@ -228,8 +239,13 @@ export class Hub extends DurableObject {
       "payout_number TEXT DEFAULT ''", "payout_name TEXT DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} } // sudah ada
     for (const col of ['rate INTEGER', 'published INTEGER NOT NULL DEFAULT 1', 'in_feed INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN ' + col); } catch {} }
     for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0', 'cam_rate INTEGER NOT NULL DEFAULT 0', 'lat REAL', 'lng REAL', "loc_district TEXT NOT NULL DEFAULT ''",
-      "loc_city TEXT NOT NULL DEFAULT ''", "loc_province TEXT NOT NULL DEFAULT ''", 'loc_hidden INTEGER NOT NULL DEFAULT 0', 'loc_at INTEGER NOT NULL DEFAULT 0', "loc_src TEXT NOT NULL DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
+      "loc_city TEXT NOT NULL DEFAULT ''", "loc_province TEXT NOT NULL DEFAULT ''", 'loc_hidden INTEGER NOT NULL DEFAULT 0', 'ref_by INTEGER', 'ref_paid INTEGER NOT NULL DEFAULT 0', 'loc_at INTEGER NOT NULL DEFAULT 0', "loc_src TEXT NOT NULL DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
     for (const col of ['bg INTEGER NOT NULL DEFAULT 0', "video TEXT NOT NULL DEFAULT ''", 'font INTEGER NOT NULL DEFAULT 0', "privacy TEXT NOT NULL DEFAULT 'public'"]) { try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN ' + col); } catch {} }
+    if (!this.one("SELECT value FROM settings WHERE key='growth_v1'")) { // Mode Pertumbuhan jadi bawaan (sekali), simpan cadangan agar bisa dikembalikan
+      const cur = this.allSettings(), bak = {}; for (const k of Object.keys(GROWTH_PRESET)) bak[k] = cur[k];
+      const up = (k, v) => this.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, v);
+      up('preset_backup', JSON.stringify(bak)); for (const [k, v] of Object.entries(GROWTH_PRESET)) up(k, v); up('growth_v1', '1');
+    }
     if (!this.one("SELECT value FROM settings WHERE key='revenue_v1'")) {
       const c = this.num('commission');
       for (const l of this.all("SELECT * FROM ledger WHERE amount<0 AND kind IN ('live','call','rec','gift','cam')")) {
@@ -263,7 +279,13 @@ export class Hub extends DurableObject {
   insert(sql, ...p) { return this.one(sql + ' RETURNING id', ...p).id; }
   setting(k) { const r = this.one('SELECT value FROM settings WHERE key=?', k); return r ? r.value : DEFAULT_SETTINGS[k]; }
   num(k) { return Number(this.setting(k)) || 0; }
-  commOf(kind) { const v = this.setting('commission_' + kind); return v !== '' && v != null && isFinite(+v) ? Math.max(0, Math.min(100, +v)) : this.num('commission'); }
+  commOf(kind, liverId) {
+    const v = this.setting('commission_' + kind);
+    let c = v !== '' && v != null && isFinite(+v) ? Math.max(0, Math.min(100, +v)) : this.num('commission');
+    const days = this.num('liver_new_days');
+    if (liverId && days > 0) { const l = this.getUser(liverId); if (l && l.role === 'liver' && now() - l.created_at < days * 86400e3) c = Math.min(c, Math.max(0, this.num('liver_new_commission'))); }
+    return c;
+  }
   revenue(kind, payerId, liverId, gross, share) {
     this.run('INSERT INTO revenue(kind,payer_id,liver_id,gross,liver_share,admin_cut,created_at) VALUES(?,?,?,?,?,?,?)', kind, payerId, liverId || null, gross, share, gross - share, now());
   }
@@ -368,7 +390,7 @@ export class Hub extends DurableObject {
       this.run('UPDATE sessions_log SET minutes=minutes+1, free_minutes=free_minutes+1 WHERE id=?', b.logId);
     } else {
       if (payer.tokens < b.rate) return false;
-      const share = b.liverId ? Math.floor(b.rate * (100 - this.commOf(b.kind)) / 100) : 0;
+      const share = b.liverId ? Math.floor(b.rate * (100 - this.commOf(b.kind, b.liverId)) / 100) : 0;
       this.run('UPDATE users SET tokens=tokens-? WHERE id=?', b.rate, payer.id);
       this.revenue(b.kind, payer.id, b.liverId, b.rate, share);
       this.run('UPDATE sessions_log SET minutes=minutes+1, tokens=tokens+? WHERE id=?', b.rate, b.logId);
@@ -677,7 +699,7 @@ export class Hub extends DurableObject {
     if (!(room && room.viewers.has(uid)) && !call) return { error: 'Kirim gift saat menonton live atau video call' };
     const qty = Math.max(1, Math.min(99, parseInt(d.qty) || 1)); const cost = g.c * qty;
     if (u.tokens < cost) return { error: `Token kurang. Gift ${g.n} x${qty} butuh ${cost} token.`, needTokens: true };
-    const share = Math.floor(cost * (100 - this.commOf('gift')) / 100);
+    const share = Math.floor(cost * (100 - this.commOf('gift', liver.id)) / 100);
     this.run('UPDATE users SET tokens=tokens-?, xp=xp+? WHERE id=?', cost, cost, u.id);
     this.revenue('gift', u.id, liver.id, cost, share);
     this.run('UPDATE users SET earnings=earnings+?, xp=xp+? WHERE id=?', share, cost, liver.id);
@@ -899,10 +921,10 @@ export class Hub extends DurableObject {
     return { app_name: s.app_name, token_price: +s.token_price, packages: s.packages.split(',').map(Number).filter(Boolean),
       min_custom: +s.min_custom, free_minutes: +s.free_minutes, free_days_new: +s.free_days_new, bank_name: s.bank_name,
       bank_account: s.bank_account, bank_holder: s.bank_holder, qris_image: s.qris_image, admin_wa: s.admin_wa, max_rate: +s.max_rate,
-      min_withdraw: +s.min_withdraw, liver_payout_price: +s.liver_payout_price, commission: +s.commission, rec_free_minutes: +s.rec_free_minutes, rec_rate: +s.rec_rate, turn: !!(this.env.TURN_KEY_ID || this.env.TURN_URL), sfu: this.sfuOn(),
+      first_topup_bonus: +s.first_topup_bonus, referral_bonus: +s.referral_bonus, welcome_bonus: +s.welcome_bonus, liver_new_days: +s.liver_new_days, liver_new_commission: +s.liver_new_commission, min_withdraw: +s.min_withdraw, liver_payout_price: +s.liver_payout_price, commission: +s.commission, rec_free_minutes: +s.rec_free_minutes, rec_rate: +s.rec_rate, turn: !!(this.env.TURN_KEY_ID || this.env.TURN_URL), sfu: this.sfuOn(),
       tiers: { diamond: +s.tier_diamond, gold: +s.tier_gold, silver: +s.tier_silver }, gifts: GIFTS, ice: await this.iceServers() };
   }
-  async register({ name, login, password, role, gender, source } = {}) {
+  async register({ name, login, password, role, gender, source, ref } = {}) {
     if (!name || String(name).trim().length < 2) fail('Nama minimal 2 huruf');
     if (!password || String(password).length < 6) fail('Password minimal 6 karakter');
     if (!['liver', 'visitor'].includes(role)) fail('Pilih daftar sebagai Liver atau Pengunjung');
@@ -915,6 +937,8 @@ export class Hub extends DurableObject {
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`, role, String(name).trim().slice(0, 40), email, phone, hash, ['L', 'P'].includes(gender) ? gender : '',
       bonus, this.num('default_live_rate'), this.num('default_call_rate'), now(), now());
     if (bonus) this.ledger(uid, 'bonus', bonus, 'Bonus pendaftaran');
+    const refU = parseInt(ref) ? this.getUser(parseInt(ref)) : null;
+    if (refU && refU.role !== 'admin' && role === 'visitor') this.run('UPDATE users SET ref_by=? WHERE id=?', refU.id, uid);
     const src = String(source || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
     if (src) { this.run('UPDATE users SET source=? WHERE id=?', src, uid); this.hit(src, 'signup_' + role); }
     this.emitAdmin('stats');
@@ -1040,6 +1064,19 @@ export class Hub extends DurableObject {
       if (ok) {
         this.run('UPDATE users SET tokens=tokens+? WHERE id=?', o.tokens, o.user_id);
         this.ledger(o.user_id, 'topup', o.tokens, `Pembelian #${o.id}`);
+        const first = !this.one("SELECT id FROM orders WHERE user_id=? AND status='approved' AND id<>?", o.user_id, o.id);
+        const fb = first ? Math.floor(o.tokens * Math.max(0, Math.min(100, this.num('first_topup_bonus'))) / 100) : 0;
+        if (fb > 0) { this.run('UPDATE users SET tokens=tokens+? WHERE id=?', fb, o.user_id); this.ledger(o.user_id, 'bonus', fb, `Bonus isi ulang pertama ${this.num('first_topup_bonus')}%`); this.notify(o.user_id, `🎁 Bonus isi ulang pertama: +${fb} token!`); }
+        const buyer = this.getUser(o.user_id), rb = this.num('referral_bonus');
+        if (first && buyer.ref_by && !buyer.ref_paid && rb > 0) {
+          this.run('UPDATE users SET tokens=tokens+?, ref_paid=1 WHERE id=?', rb, buyer.id); this.ledger(buyer.id, 'bonus', rb, 'Bonus diajak teman');
+          const inv = this.getUser(buyer.ref_by);
+          if (inv) {
+            if (inv.role === 'liver') { this.run('UPDATE users SET earnings=earnings+? WHERE id=?', rb, inv.id); }
+            else this.run('UPDATE users SET tokens=tokens+? WHERE id=?', rb, inv.id);
+            this.ledger(inv.id, 'bonus', rb, `Bonus ajak teman (${buyer.name})`); this.notify(inv.id, `🎉 ${buyer.name} bergabung lewat ajakanmu. Bonus +${rb} token!`); this.pushUser(inv.id);
+          }
+        }
         this.notify(o.user_id, `✅ Pembelian ${o.tokens} token (#${o.id}) sudah dikonfirmasi. Selamat menikmati!`);
       } else this.notify(o.user_id, `❌ Pembelian token #${o.id} ditolak. ${b.note || ''}`);
       this.pushUser(o.user_id);
@@ -1056,7 +1093,20 @@ export class Hub extends DurableObject {
       this.pushUser(w.user_id);
       return { ok: 1 };
     }
-    if (p === '/settings' && m === 'GET') return { settings: this.allSettings() };
+    if (p === '/settings' && m === 'GET') return { settings: this.allSettings(), growth: GROWTH_PRESET };
+    if (p === '/settings/preset' && m === 'POST') {
+      const cur = this.allSettings();
+      if (b.action === 'growth') {
+        const bak = {}; for (const k of Object.keys(GROWTH_PRESET)) bak[k] = cur[k];
+        this.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', 'preset_backup', JSON.stringify(bak));
+        for (const [k, v] of Object.entries(GROWTH_PRESET)) this.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, v);
+      } else if (b.action === 'restore') {
+        let bak; try { bak = JSON.parse(cur.preset_backup || ''); } catch {} if (!bak) fail('Tidak ada pengaturan sebelumnya untuk dikembalikan');
+        for (const [k, v] of Object.entries(bak)) if (k in DEFAULT_SETTINGS) this.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, String(v));
+        this.run("UPDATE settings SET value='' WHERE key='preset_backup'");
+      } else fail('Aksi tidak dikenal');
+      return { settings: this.allSettings(), growth: GROWTH_PRESET };
+    }
     if (p === '/settings' && m === 'PUT') {
       for (const k of Object.keys(DEFAULT_SETTINGS)) if (k in b) {
         const v = String(b[k]); if (v.length > 1.9e6) fail('Gambar QRIS terlalu besar');

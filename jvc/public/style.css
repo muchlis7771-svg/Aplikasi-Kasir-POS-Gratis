@@ -527,3 +527,4 @@ body.fx .btn.primary{background-size:200% 200%;animation:gradmove 6s ease infini
 body.fx .modal{animation:modalin .3s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes modalin{from{opacity:0;transform:translateY(20px) scale(.94)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.pagein{animation:none}}
+.card.promo{background:linear-gradient(135deg,rgba(255,45,135,.16),rgba(168,85,247,.16));border-color:rgba(255,45,135,.35);margin-bottom:14px}

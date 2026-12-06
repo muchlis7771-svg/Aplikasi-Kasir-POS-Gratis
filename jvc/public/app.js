@@ -71,6 +71,8 @@ function confirmBox(text) {
 function trackSource() {
   const src = new URLSearchParams(location.search).get('src');
   if (src && !localStorage.getItem('jvc_src')) localStorage.setItem('jvc_src', src);
+  const ref = new URLSearchParams(location.search).get('ref');
+  if (ref && /^\d+$/.test(ref) && !localStorage.getItem('jvc_ref')) localStorage.setItem('jvc_ref', ref);
   if (!sessionStorage.getItem('jvc_hit')) {
     sessionStorage.setItem('jvc_hit', 1);
     fetch(API() + '/api/public/hit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ src: src || localStorage.getItem('jvc_src') || (isNativeApp ? 'apk' : 'langsung'), ev: 'visit' }) }).catch(() => {});
@@ -412,7 +414,7 @@ VIEWS.register = (pre) => {
   seg('role', (v) => (role = v)); seg('gender', (v) => (gender = v));
   $('#f').onsubmit = async (e) => {
     e.preventDefault(); const b = Object.fromEntries(new FormData(e.target));
-    try { setSession(await api('/register', { body: { ...b, role, gender, source: localStorage.getItem('jvc_src') || (isNativeApp ? 'apk' : '') } })); toast('Akun berhasil dibuat 🎉', 'ok'); } catch (err) { toast(err.message, 'err'); }
+    try { setSession(await api('/register', { body: { ...b, role, gender, source: localStorage.getItem('jvc_src') || (isNativeApp ? 'apk' : ''), ref: localStorage.getItem('jvc_ref') || '' } })); toast('Akun berhasil dibuat 🎉', 'ok'); } catch (err) { toast(err.message, 'err'); }
   };
 };
 
@@ -886,6 +888,7 @@ VIEWS.wallet = async () => {
       <div class="small freebig" style="opacity:.9">🎁 Sisa gratis hari ini: ${S.me.free_left} menit</div></div></div>
       <div class="card"><div class="k muted small">Harga</div><div style="font-size:26px;font-weight:800">${rp(c.token_price)} <span class="small muted">/ token</span></div><div class="small muted" style="margin-top:6px">Token dipakai per menit untuk nonton live & video call. Pembayaran dikonfirmasi Headadmin.</div></div></div>
     <div class="section"><h2>Beli token</h2></div>
+    ${c.first_topup_bonus > 0 && !orders.some((o) => o.status === 'approved') ? `<div class="card promo"><b>🎁 Bonus ${c.first_topup_bonus}% untuk pembelian pertamamu!</b><div class="small">Beli 🪙 100 token, dapat tambahan 🪙 ${Math.floor(100 * c.first_topup_bonus / 100)} token gratis.</div></div>` : ''}
     <div class="card"><div class="grid g4" id="pkgs">${c.packages.map((p) => `<div class="pkg ${p === tokens ? 'on' : ''}" data-t="${p}"><b>🪙 ${fmtNum(p)}</b><span class="small muted">${rp(p * c.token_price)}</span></div>`).join('')}</div>
       <div class="field" style="margin-top:14px"><label>Atau jumlah lain (min ${c.min_custom})</label><input class="input" id="custom" type="number" min="${c.min_custom}" placeholder="Jumlah token"></div>
       <div class="field"><label>Metode pembayaran</label><div class="seg" id="method"><button type="button" class="on" data-v="transfer">🏦 Transfer Bank</button><button type="button" data-v="qris">📱 QRIS</button></div></div>
@@ -957,7 +960,10 @@ VIEWS.profile = async () => {
         <div class="field" style="margin:0"><label>Nama pemilik (sesuai rekening)</label><input class="input" id="poa" value="${esc(u.payout.name)}" placeholder="Nama lengkap"></div></div>` : ''}
     <div class="field"><label>Password baru (opsional)</label><input class="input" type="password" name="new_password" minlength="6" autocomplete="new-password"></div>
     <button class="btn primary block">Simpan</button></form></div>
-    <div class="col">${u.role !== 'admin' ? `<div class="card"><h3>📍 Lokasi</h3>
+    <div class="col">${u.role !== 'admin' && S.cfg?.referral_bonus > 0 ? `<div class="card promo"><h3>🤝 Ajak teman, dapat token</h3>
+      <p class="small" style="margin-top:-4px">Kamu dan temanmu masing-masing dapat <b>🪙 ${S.cfg.referral_bonus} token</b> setelah temanmu membeli token pertama kali.${u.role === 'liver' ? ' Untuk liver, bonus masuk ke pendapatan.' : ''}</p>
+      <div class="row" style="gap:8px"><input class="input" id="reflink" readonly value="${esc((API() || location.origin) + '/?ref=' + u.id + '#/register')}"><button class="btn primary" id="refshare">Bagikan</button></div></div>` : ''}
+      ${u.role !== 'admin' ? `<div class="card"><h3>📍 Lokasi</h3>
       <p class="small muted" style="margin-top:-4px">${u.location?.set ? `Daerahmu: <b>${esc([u.location.district, u.location.city, u.location.province].filter(Boolean).join(', ') || 'terdeteksi')}</b>${u.location.src === 'ip' ? ' (perkiraan dari jaringan)' : ''}` : 'Lokasi belum aktif.'}
       Orang lain hanya melihat jarak kira-kira (± km), atau nama kecamatan/kota/provinsi bila jauh. Titik lokasimu tidak pernah ditampilkan.</p>
       <label class="check"><input type="checkbox" id="lochide" ${u.location?.hidden ? 'checked' : ''}> Sembunyikan lokasi saya</label>
@@ -967,6 +973,8 @@ VIEWS.profile = async () => {
       ${u.role !== 'admin' ? '<button class="btn block" style="margin-bottom:10px" onclick="supportChat()">🛟 Chat Headadmin</button>' : ''}
       <button class="btn red block" id="lo">Keluar</button></div></div></div>`;
   bindGeoButtons();
+  const rs = $('#refshare'); if (rs) rs.onclick = async () => { const url = $('#reflink').value, text = `Yuk gabung ${S.cfg.app_name || 'JVC'}! Nonton live & video call, dapat bonus token 🎁`;
+    try { if (navigator.share) await navigator.share({ title: 'JVC', text, url }); else { await navigator.clipboard.writeText(url); toast('Link ajakan disalin ✓', 'ok'); } } catch {} };
   const lh = $('#lochide'); if (lh) lh.onchange = async () => { try { const r = await api('/me/location', { body: { hidden: lh.checked, only_if_empty: true } }); if (r.user) S.me = { ...S.me, ...r.user }; toast(lh.checked ? 'Lokasimu disembunyikan' : 'Lokasimu ditampilkan sebagai jarak kira-kira', 'ok'); } catch (e) { toast(e.message, 'err'); } };
   let poMethod = u.payout?.method === 'ewallet' ? 'ewallet' : 'bank';
   const fillProv = () => { const sel = $('#pop'); if (!sel) return; sel.innerHTML = PROVIDERS[poMethod].map((x) => `<option ${x === u.payout.provider ? 'selected' : ''}>${x}</option>`).join(''); $('#pol').textContent = poMethod === 'ewallet' ? 'E-wallet' : 'Bank'; };
@@ -2095,10 +2103,24 @@ async function cutEditor(m, liverOpts) {
   });
 }
 VIEWS['admin-settings'] = async () => {
-  const { settings: s } = await api('/admin/settings');
+  const { settings: s, growth: G } = await api('/admin/settings');
   let qris = s.qris_image;
+  const GL = { welcome_bonus: ['Bonus daftar pengunjung', ' token'], free_minutes: ['Menit gratis live & call / hari', ' mnt'], free_days_new: ['Lama menit gratis untuk pengguna baru', ' hari'], rec_free_minutes: ['Menit gratis nonton rekaman / hari', ' mnt'],
+    commission: ['Komisi Headadmin umum', '%'], liver_new_days: ['Masa liver baru', ' hari'], liver_new_commission: ['Komisi untuk liver baru', '%'], first_topup_bonus: ['Bonus beli token pertama', '%'], referral_bonus: ['Bonus ajak teman (masing-masing)', ' token'], min_withdraw: ['Minimal pencairan liver', ' token'] };
+  const onGrowth = Object.keys(G).every((k) => String(s[k]) === String(G[k]));
+  const growthCard = `<div class="card promo" style="margin-bottom:16px"><div class="row between wrap" style="gap:10px"><div><h3 style="margin:0">🚀 Mode Pertumbuhan ${onGrowth ? '<span class="chip on">Aktif</span>' : ''}</h3>
+      <div class="small" style="margin-top:4px">Pengaturan rekomendasi agar liver dan pengguna betah dan cepat bertambah. Semua angka tetap bisa diubah di bawah.</div></div>
+      <div class="row" style="gap:8px">${onGrowth ? '' : '<button type="button" class="btn primary" id="pgrow">✨ Pakai pengaturan rekomendasi</button>'}${s.preset_backup ? '<button type="button" class="btn ghost" id="prest">↩ Kembalikan pengaturan sebelumnya</button>' : ''}</div></div>
+    <div class="tblwrap" style="margin-top:12px"><table class="tbl"><tr><th>Pengaturan</th><th>Sekarang</th><th>Rekomendasi</th></tr>${Object.keys(G).map((k) => `<tr><td>${GL[k][0]}</td><td>${esc(s[k])}${GL[k][1]}</td><td><b>${G[k]}${GL[k][1]}</b></td></tr>`).join('')}</table></div>
+    <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:700">Dampak ke keuntungan Headadmin</summary><ul class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.6">
+      <li><b>Liver baru</b> (${G.liver_new_days} hari pertama) memberi komisi ${G.liver_new_commission}% saja, bukan ${G.commission}%. Penghasilan Anda dari liver baru turun sementara, tapi liver lebih semangat live dan mengajak penontonnya.</li>
+      <li><b>Bonus daftar, menit gratis, bonus ajak teman</b> adalah token gratis. Biayanya baru terasa saat token itu dipakai menonton dan liver mencairkan bagiannya (sekitar ${rp(s.liver_payout_price)} per token × bagian liver).</li>
+      <li><b>Bonus beli pertama ${G.first_topup_bonus}%</b> hanya sekali per pengguna dan membuat orang mau membeli token pertama, setelah itu biasanya lanjut membeli.</li>
+      <li>Pantau hasilnya di <a href="#/admin-profit" style="color:#d6246e;font-weight:700">Keuntungan</a>. Bila keuntungan terlalu turun, tekan "Kembalikan pengaturan sebelumnya".</li></ul></details></div>`;
   const f = (k, label, type = 'text', hint = '') => `<div class="field"><label>${label}</label><input class="input" name="${k}" type="${type}" value="${esc(s[k])}">${hint ? `<div class="small muted" style="margin-top:4px">${hint}</div>` : ''}</div>`;
-  $('#main').innerHTML = `<h1>Pengaturan</h1><form id="sf"><div class="grid g2 stack">
+  $('#main').innerHTML = `<h1>Pengaturan</h1>${growthCard}<form id="sf"><div class="grid g2 stack">
+    <div class="card"><h3>🚀 Pertumbuhan</h3>${f('first_topup_bonus', 'Bonus beli token pertama (%)', 'number', 'Token tambahan saat pembelian pertama dikonfirmasi. 0 = mati.')}${f('referral_bonus', 'Bonus ajak teman (token, masing-masing)', 'number', 'Diberikan ke pengajak & teman setelah teman membeli token pertama kali. 0 = mati.')}
+      <div class="grid g2">${f('liver_new_days', 'Masa liver baru (hari)', 'number')}${f('liver_new_commission', 'Komisi liver baru (%)', 'number')}</div><div class="small muted" style="margin-top:-6px">Selama masa ini komisi Headadmin dari liver baru maksimal sebesar angka di atas.</div></div>
     <div class="card"><h3>🪙 Token & harga</h3>${f('token_price', 'Harga 1 token (Rupiah)', 'number')}${f('packages', 'Paket token (pisahkan koma)', 'text', 'Contoh: 10,50,100,250,500')}${f('min_custom', 'Minimal beli token', 'number')}${f('welcome_bonus', 'Bonus token saat daftar (pengunjung)', 'number')}</div>
     <div class="card"><h3>🎁 Gratis untuk pengunjung baru</h3>${f('free_minutes', 'Menit gratis per hari', 'number', 'Berlaku untuk nonton live & video call.')}${f('free_days_new', 'Berlaku berapa hari sejak daftar', 'number', '0 = selamanya untuk semua pengunjung.')}</div>
     <div class="card"><h3>💎 Tier pengunjung (berdasarkan saldo token)</h3>${f('tier_diamond', 'Diamond minimal (token)', 'number')}${f('tier_gold', 'Gold minimal (token)', 'number')}${f('tier_silver', 'Silver minimal (token)', 'number', 'Di bawah Silver = Member.')}</div>
@@ -2111,6 +2133,9 @@ VIEWS['admin-settings'] = async () => {
     <div class="card"><h3>🏷️ Umum</h3>${f('app_name', 'Nama aplikasi')}</div>
     <div class="card"><h3>🔐 Akun Headadmin</h3><div class="field"><label>Password baru</label><input class="input" type="password" id="np" minlength="6" autocomplete="new-password"></div><button type="button" class="btn block" id="cp">Ganti password</button></div>
     </div><button class="btn primary block" style="margin-top:16px">💾 Simpan pengaturan</button></form>`;
+  const pre = async (action) => { try { await api('/admin/settings/preset', { body: { action } }); S.cfg = await api('/config'); toast(action === 'growth' ? 'Mode Pertumbuhan aktif 🚀' : 'Pengaturan sebelumnya dikembalikan', 'ok'); VIEWS['admin-settings'](); } catch (e) { toast(e.message, 'err'); } };
+  if ($('#pgrow')) $('#pgrow').onclick = () => pre('growth');
+  if ($('#prest')) $('#prest').onclick = async () => { if (await confirmBox('Kembalikan pengaturan sebelum Mode Pertumbuhan?')) pre('restore'); };
   $('#qf').onchange = async (e) => { const fl = e.target.files[0]; if (!fl) return; qris = await readImage(fl, 900, 0.92); $('#qp').innerHTML = `<div class="qris"><img src="${qris}"></div>`; };
   $('#sf').onsubmit = async (e) => {
     e.preventDefault(); const b = Object.fromEntries(new FormData(e.target)); b.qris_image = qris;
