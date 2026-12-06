@@ -242,3 +242,7 @@ h1{background:linear-gradient(90deg,#fff 30%,#ffc2dd);-webkit-background-clip:te
 .t-gold{background:linear-gradient(90deg,#fbbf24,#f59e0b);color:#2a1700}
 .t-silver{background:linear-gradient(90deg,#e5e7eb,#9ca3af);color:#1f2937}
 .t-member{background:rgba(255,255,255,.12);color:var(--muted)}
+
+.chip.off{background:rgba(255,255,255,.14);color:#e8e2ff}
+.stx{margin-top:4px;opacity:.95;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.stcard{animation:fadein .3s ease}
