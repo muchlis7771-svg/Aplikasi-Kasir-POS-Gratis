@@ -1,0 +1,30 @@
+name: Deploy JVC
+# Server + web JVC (worker "jvc"): https://jvc.muchlis7771.workers.dev
+# Data JVC disimpan di SQLite Durable Object "Hub" milik worker ini — terpisah total dari J-POS/JKam.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['jvc/worker/**', 'jvc/public/**', '.github/workflows/jvc-deploy.yml']
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    defaults:
+      run:
+        working-directory: jvc/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Siapkan R2 "jvc-apk"
+        run: npx --yes wrangler@4 r2 bucket list 2>/dev/null | grep -q "jvc-apk" || npx --yes wrangler@4 r2 bucket create jvc-apk || true
+      - name: Deploy worker
+        run: npx --yes wrangler@4 deploy
+      - name: Tes server hidup
+        run: |
+          sleep 6
+          curl -fsS https://jvc.muchlis7771.workers.dev/api/config > /dev/null
+          curl -fsS https://jvc.muchlis7771.workers.dev/ | grep -q "JVC"
+          curl -fsS https://jvc.muchlis7771.workers.dev/api/public/apps

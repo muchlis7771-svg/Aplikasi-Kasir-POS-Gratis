@@ -1,0 +1,30 @@
+# Server JVC (Live, Video Call & Chat berbasis token) — worker "jvc" -> https://jvc.muchlis7771.workers.dev
+# Dipasang oleh .github/workflows/jvc-deploy.yml. Data: SQLite bawaan Durable Object "Hub" (terpisah dari J-POS/JKam).
+# APK: R2 "jvc-apk" (diunggah oleh .github/workflows/jvc-apk.yml).
+name = "jvc"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[assets]
+directory = "../public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/ws", "/download/*"]
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+[[r2_buckets]]
+binding = "APK"
+bucket_name = "jvc-apk"
+
+[vars]
+ADMIN_EMAIL = "headadmin@jvc.id"
+# Hash PBKDF2 password Headadmin (password asli tidak disimpan di repo). Akun dibuat otomatis saat pertama dipakai.
+ADMIN_PASS_HASH = "pbkdf2$100000$4b7d70f87e261999f4ddba4b10bec4b6$1CRzyqLGc/JUZQxL8L4YOTC4Gc3Sdzno+2dxfsBk2Eg="

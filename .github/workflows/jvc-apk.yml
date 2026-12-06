@@ -1,0 +1,64 @@
+name: Build APK JVC
+# Setiap ada perubahan tampilan/aplikasi JVC: build APK baru (versi = nomor run), unggah ke R2 "jvc-apk",
+# lalu tulis version.json. Aplikasi JVC yang sudah terpasang mengecek /api/public/apps saat dibuka dan
+# otomatis meminta pengguna update bila ada versi lebih baru. Unduhan: https://jvc.muchlis7771.workers.dev/download/jvc.apk
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['jvc/public/**', 'jvc/mobile/**', '.github/workflows/jvc-apk.yml']
+concurrency: { group: jvc-apk, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      JVC_SERVER_URL: https://jvc.muchlis7771.workers.dev
+      JVC_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Android SDK bawaan runner
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Siapkan R2 "jvc-apk"
+        run: npx --yes wrangler@4 r2 bucket list 2>/dev/null | grep -q "jvc-apk" || npx --yes wrangler@4 r2 bucket create jvc-apk || true
+      - name: Kunci tanda tangan tetap (disimpan privat di R2, dibuat sekali)
+        run: |
+          mkdir -p "$RUNNER_TEMP/sign"; cd "$RUNNER_TEMP/sign"
+          if npx --yes wrangler@4 r2 object get jvc-apk/signing/jvc.jks --file jvc.jks --remote && npx --yes wrangler@4 r2 object get jvc-apk/signing/jvc.pass --file jvc.pass --remote && [ -s jvc.jks ] && [ -s jvc.pass ]; then
+            echo "Pakai kunci yang sudah ada"
+          else
+            echo "Membuat kunci baru (sekali saja)"
+            openssl rand -hex 16 > jvc.pass
+            keytool -genkeypair -v -keystore jvc.jks -alias jvc -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$(cat jvc.pass)" -keypass "$(cat jvc.pass)" -dname "CN=HomeTech JVC, O=HomeTech, C=ID"
+            npx --yes wrangler@4 r2 object put jvc-apk/signing/jvc.jks --file jvc.jks --remote
+            npx --yes wrangler@4 r2 object put jvc-apk/signing/jvc.pass --file jvc.pass --remote
+          fi
+          echo "JVC_KEYSTORE=$RUNNER_TEMP/sign/jvc.jks" >> "$GITHUB_ENV"
+          echo "JVC_KEY_ALIAS=jvc" >> "$GITHUB_ENV"
+          echo "::add-mask::$(cat jvc.pass)"
+          echo "JVC_KEYSTORE_PASSWORD=$(cat jvc.pass)" >> "$GITHUB_ENV"
+      - name: Siapkan web di dalam APK (alamat server + nomor versi)
+        working-directory: jvc/mobile
+        run: |
+          npm ci
+          rm -rf www && mkdir www && cp -r ../public/* www/ && rm -f www/sw.js
+          printf "window.JVC_SERVER = '%s';\nwindow.JVC_APP_VERSION = %s;\n" "$JVC_SERVER_URL" "$JVC_VERSION_CODE" > www/config.js
+          npx cap sync android
+      - name: Build APK
+        working-directory: jvc/mobile/android
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+      - name: Unggah APK ke R2 + catat versi
+        run: |
+          mkdir -p out && cp jvc/mobile/android/app/build/outputs/apk/release/*.apk out/jvc.apk && ls -la out
+          npx --yes wrangler@4 r2 object put jvc-apk/apk/jvc.apk --file out/jvc.apk --content-type application/vnd.android.package-archive --remote
+          printf '{"version":"1.0.%s","code":%s,"built_at":"%s"}' "$JVC_VERSION_CODE" "$JVC_VERSION_CODE" "$(date -u +%FT%TZ)" > out/version.json
+          npx --yes wrangler@4 r2 object put jvc-apk/apk/version.json --file out/version.json --content-type application/json --remote
+      - uses: actions/upload-artifact@v4
+        with: { name: JVC-APK, path: out/jvc.apk }
+      - name: Tes unduhan APK
+        run: sleep 3 && curl -fsS https://jvc.muchlis7771.workers.dev/api/public/apps || echo "::warning::Worker JVC belum ter-deploy"
