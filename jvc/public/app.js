@@ -258,6 +258,7 @@ function connectSocket() {
   sock.on('lives:changed', () => { if (['home', 'admin', 'admin-lives'].includes(S.route)) softRefresh(); });
   sock.on('presence', () => { if (['home', 'people'].includes(S.route)) softRefresh(); });
   sock.on('pong', () => { sock.lastPong = Date.now(); });
+  sock.on('status:new', () => Stories.refresh());
   sock.on('status:new', (d) => { if (S.route === 'status' && d.user_id !== S.me?.id) { const t = $('.ftabs'); if (t && !$('#fpill')) { const b = document.createElement('button'); b.id = 'fpill'; b.className = 'fpill'; b.textContent = 'Status baru ↑'; b.onclick = () => VIEWS.status(Feed.tab); t.parentNode.appendChild(b); } } });
   sock.on('admin:refresh', () => { if (S.route === 'admin') softRefresh(); });
   sock.on('rtc:signal', ({ from, data }) => RTC.onSignal(from, data));
@@ -1040,6 +1041,8 @@ const StatusComposer = {
   },
 };
 
+setInterval(() => { if (document.visibilityState === 'visible') Stories.refresh(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Stories.refresh(); });
 const Stories = {
   list: [],
   seen() { try { return JSON.parse(localStorage.getItem('jvc_story_seen') || '{}'); } catch { return {}; } },
@@ -1053,7 +1056,14 @@ const Stories = {
     return `<div class="stories" id="stories">
       <div class="story me"><button class="st-ring ${mine ? 'has' : 'add'}" data-story="${mine ? me.id : ''}">${avatar(me)}</button><button class="st-plus" data-snew>${ICO.plus}</button><span>Ceritamu</span></div>
       ${others.map((g) => `<div class="story"><button class="st-ring ${(seen[g.user_id] || 0) >= g.last ? 'seen' : ''}" data-story="${g.user_id}">${avatar(g)}${g.live ? '<i class="flive">LIVE</i>' : ''}</button><span>${esc(g.name.split(' ')[0])}</span></div>`).join('')}
+      ${others.length ? '' : `<div class="st-empty"><b>Belum ada cerita baru</b><span>Cerita dari user &amp; liver muncul di sini dan hilang otomatis setelah 24 jam.</span></div>`}
     </div>`;
+  },
+  async refresh() {
+    const so = $('#stories'); if (!so || S.route !== 'home' || $('.sview')) return;
+    const html = await this.strip(); const cur = $('#stories'); if (!cur || S.route !== 'home') return;
+    const t = document.createElement('div'); t.innerHTML = html; const nu = t.firstElementChild;
+    nu.scrollLeft = cur.scrollLeft; cur.replaceWith(nu); this.bind(nu, () => S.route === 'home' && render(true));
   },
   bind(root, refresh) {
     $$('[data-snew]', root).forEach((b) => (b.onclick = () => StatusComposer.open('text', refresh)));
@@ -1068,6 +1078,7 @@ const Stories = {
     { const k = g().items.findIndex((x) => x.id > (seen[uid] || 0)); ii = k > 0 ? k : 0; }
     const close = () => { clearTimeout(timer); vid?.pause(); el.remove(); document.body.classList.remove('noscroll'); refresh?.(); };
     const ago = (t) => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'baru saja' : m < 60 ? m + ' mnt' : Math.floor(m / 60) + ' jam'; };
+    const left24 = (t) => { const m = Math.max(1, Math.ceil((t + 86400e3 - Date.now()) / 60000)); return m < 60 ? `${m} mnt lagi` : `${Math.ceil(m / 60)} jam lagi`; };
     const next = () => { if (ii < g().items.length - 1) { ii++; show(); } else if (gi < order.length - 1) { gi++; ii = 0; show(); } else close(); };
     const prev = () => { if (ii > 0) { ii--; show(); } else if (gi > 0) { gi--; ii = g().items.length - 1; show(); } else show(); };
     const run = (ms) => { clearTimeout(timer); t0 = Date.now(); left = ms; timer = setTimeout(next, ms); const b = $('.sv-bars .cur i', el); if (b) { b.style.transition = 'none'; b.style.width = (100 * (1 - ms / dur)) + '%'; b.offsetWidth; b.style.transition = `width ${ms}ms linear`; b.style.width = '100%'; } };
@@ -1082,7 +1093,7 @@ const Stories = {
       const mine = G.user_id === S.me.id || S.me.role === 'admin';
       el.innerHTML = `<div class="sv-box">
         <div class="sv-bars">${G.items.map((_, k) => `<span class="${k < ii ? 'done' : k === ii ? 'cur' : ''}"><i></i></span>`).join('')}</div>
-        <div class="sv-head"><a href="#/user/${G.user_id}" class="sv-who">${avatar(G, 'sm')}<b>${esc(G.name)}</b><span>${ago(x.created_at)}${x.privacy !== 'public' ? ' · ' + PRIV[x.privacy][0] : ''}</span></a>
+        <div class="sv-head"><a href="#/user/${G.user_id}" class="sv-who">${avatar(G, 'sm')}<b>${esc(G.name)}</b><span>${ago(x.created_at)} · hilang ${left24(x.created_at)}${x.privacy !== 'public' ? ' · ' + PRIV[x.privacy][0] : ''}</span></a>
           ${mine ? `<button class="sc-ic" data-sdel="${x.id}" aria-label="Hapus">${ICO.trash}</button>` : ''}<button class="sc-ic" data-sx aria-label="Tutup">${ICO.x}</button></div>
         <div class="sv-stage" style="${x.image || x.video ? 'background:#000' : `background:${BGS[x.bg || 0]}`}">
           ${x.video ? `<video class="sv-media" src="${statusMediaUrl(x.video)}" playsinline autoplay></video>` : x.image ? `<img class="sv-media" src="${esc(x.image)}" alt="">` : `<div class="sv-text" style="${fontCss(x.font)}">${esc(x.text)}</div>`}

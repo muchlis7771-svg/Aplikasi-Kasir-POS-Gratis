@@ -609,7 +609,7 @@ export class Hub extends DurableObject {
       if (recent >= 10) fail('Terlalu banyak status dalam 1 jam, coba lagi nanti');
       const id = this.insert('INSERT INTO statuses(user_id,text,image,video,font,privacy,bg,created_at) VALUES(?,?,?,?,?,?,?,?)', me.id, text, video ? '' : image, video, font, privacy,
         Math.max(0, Math.min(7, parseInt(body.bg) || 0)), now());
-      if (privacy === 'public') this.emitAll('status:new', { id, user_id: me.id, name: me.name });
+      if (privacy !== 'private') this.emitAll('status:new', { id, user_id: me.id, name: privacy === 'public' ? me.name : '' });
       return { id };
     }
     if ((r = /^\/statuses\/(\d+)$/.exec(p)) && m === 'DELETE') {
