@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JVC</string>
+    <string name="title_activity_main">JVC</string>
+    <string name="package_name">com.jvc.app</string>
+    <string name="custom_url_scheme">com.jvc.app</string>
+</resources>

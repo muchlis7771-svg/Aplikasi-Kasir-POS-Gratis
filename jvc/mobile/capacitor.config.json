@@ -1,0 +1,6 @@
+{
+  "appId": "com.jvc.app",
+  "appName": "JVC",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
