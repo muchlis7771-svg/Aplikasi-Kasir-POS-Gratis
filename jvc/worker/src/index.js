@@ -262,6 +262,10 @@ export class Hub extends DurableObject {
       });
       this.run("INSERT INTO settings(key,value) VALUES('seed_hosts_v1','1')");
     }
+    if (!this.one("SELECT value FROM settings WHERE key='seed_hosts_v2'")) { // avatar inisial bawaan -> avatar ilustrasi wanita (dibuat di aplikasi)
+      SEED_HOSTS.forEach(([name], i) => this.run("UPDATE users SET avatar='' WHERE role='channel' AND name=? AND avatar=?", name, hostAvatar(name, i)));
+      this.run("INSERT INTO settings(key,value) VALUES('seed_hosts_v2','1')");
+    }
     this.sockets = new Map();   // socketId -> {id, uid, role, ws}
     this.presence = new Map();  // userId -> Set(socketId)
     this.liveRooms = new Map(); // liverId -> {liverId, title, startedAt, viewers: Map(uid->sid), liverSocket}

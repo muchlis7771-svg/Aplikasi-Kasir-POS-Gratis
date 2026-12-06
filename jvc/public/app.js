@@ -34,7 +34,53 @@ async function api(path, opts = {}) {
   if (!res.ok) throw new Error(data.error || 'Gagal terhubung ke server');
   return data;
 }
+// ---- Avatar ilustrasi wanita (gambar kartun buatan sendiri, bukan foto orang asli) untuk Host Hiburan & liver wanita tanpa foto
+const GIRL = (() => {
+  const cache = new Map();
+  const skins = ['#ffe0c7', '#f9d0b0', '#f1c19b', '#e2a97f', '#c98b63', '#a86f4c'];
+  const hairs = ['#2b1a12', '#4a2a1a', '#6b3b20', '#1d1d2b', '#8a4b2a', '#3a2440', '#b5653a'];
+  const bgs = [['#ff9ac8', '#c86bfa'], ['#ffc38a', '#ff6f91'], ['#8fd3ff', '#a78bfa'], ['#9ef0c8', '#38bdf8'], ['#ffd1e8', '#f472b6'], ['#fde68a', '#fb7185'], ['#c4b5fd', '#f0abfc'], ['#a5f3fc', '#818cf8']];
+  const lips = ['#e8577a', '#d9466f', '#f06292', '#c2185b'];
+  return (seed) => {
+    seed = Math.abs(seed | 0); if (cache.has(seed)) return cache.get(seed);
+    let x = seed * 9301 + 49297; const r = (n) => { x = (x * 9301 + 49297) % 233280; return Math.floor((x / 233280) * n); };
+    const sk = skins[r(skins.length)], hc = hairs[r(hairs.length)], [b1, b2] = bgs[r(bgs.length)], lp = lips[r(lips.length)];
+    const style = r(4), acc = r(4), eye = r(2);
+    const back = [
+      `<path d="M22 58c-4-26 10-42 28-42s32 16 28 42c-2 16 2 28 8 34H14c6-6 10-18 8-34z" fill="${hc}"/>`, // panjang lurus
+      `<path d="M20 52c-2-22 12-36 30-36s32 14 30 36c6 10 2 24-6 30 4-14-2-22-6-24H32c-4 2-10 10-6 24-8-6-12-20-6-30z" fill="${hc}"/>`, // ikal
+      `<path d="M24 54c-3-22 9-38 26-38s29 16 26 38c-1 8-4 12-8 14H32c-4-2-7-6-8-14z" fill="${hc}"/>`, // bob
+      `<circle cx="50" cy="14" r="12" fill="${hc}"/><path d="M24 54c-3-22 9-36 26-36s29 14 26 36c-2 6-6 8-10 8H34c-4 0-8-2-10-8z" fill="${hc}"/>`, // cepol
+    ][style];
+    const front = [
+      `<path d="M27 46c2-16 12-24 23-24s21 8 23 24c-6-8-14-12-23-12-6 6-14 10-23 12z" fill="${hc}"/>`,
+      `<path d="M27 46c0-16 11-25 23-25s23 9 23 25c-4-4-9-9-13-14-4 6-12 10-19 10-5 0-10 2-14 4z" fill="${hc}"/>`,
+      `<path d="M26 44c2-14 12-22 24-22s22 8 24 22c-5-3-10-8-12-12-6 5-20 9-36 12z" fill="${hc}"/>`,
+      `<path d="M28 44c2-14 11-21 22-21s20 7 22 21c-8-6-16-9-22-9s-14 3-22 9z" fill="${hc}"/>`,
+    ][r(4)];
+    const accessory = [
+      `<path d="M66 26l8-5 1 9-9-1zM66 26l3 8-8-1z" fill="#ff4f8b"/><circle cx="66" cy="27" r="2.6" fill="#ff86b0"/>`, // pita
+      `<g fill="#fff"><circle cx="31" cy="32" r="2.6"/><circle cx="35" cy="29" r="2.6"/><circle cx="28" cy="28" r="2.6"/><circle cx="32" cy="25.5" r="2.6"/></g><circle cx="31.5" cy="28.5" r="2" fill="#fbbf24"/>`, // bunga
+      `<circle cx="29" cy="60" r="2.2" fill="#fcd34d"/><circle cx="71" cy="60" r="2.2" fill="#fcd34d"/>`, // anting
+      `<path d="M30 30c6-8 14-11 20-11s14 3 20 11" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".9"/>`, // bando
+    ][acc];
+    const eyes = eye ? `<g fill="#2a1a1a"><ellipse cx="41" cy="52" rx="3" ry="3.6"/><ellipse cx="59" cy="52" rx="3" ry="3.6"/></g><g fill="#fff"><circle cx="42" cy="50.6" r="1.1"/><circle cx="60" cy="50.6" r="1.1"/></g><path d="M36.5 47.5l3-1.5M63.5 47.5l-3-1.5" stroke="#2a1a1a" stroke-width="1.3" stroke-linecap="round"/>`
+      : `<path d="M37 52c2.5-3 6.5-3 9 0M54 52c2.5-3 6.5-3 9 0" stroke="#2a1a1a" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M36 50.5l-1.5-1.5M64 50.5l1.5-1.5" stroke="#2a1a1a" stroke-width="1.3" stroke-linecap="round"/>`;
+    const s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${b1}"/><stop offset="1" stop-color="${b2}"/></linearGradient>
+      <radialGradient id="f" cx=".45" cy=".4" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+      <rect width="100" height="100" fill="url(#g)"/><circle cx="20" cy="18" r="10" fill="#fff" opacity=".18"/><circle cx="84" cy="80" r="16" fill="#fff" opacity=".12"/>
+      ${back}<path d="M30 100c0-14 8-22 20-22s20 8 20 22z" fill="${sk}"/><path d="M26 100c2-10 10-16 24-16s22 6 24 16z" fill="${b2}" opacity=".9"/><rect x="45" y="66" width="10" height="14" rx="5" fill="${sk}"/>
+      <ellipse cx="50" cy="52" rx="20" ry="23" fill="${sk}"/><ellipse cx="50" cy="52" rx="20" ry="23" fill="url(#f)"/>
+      ${eyes}<ellipse cx="36" cy="60" rx="4" ry="2.4" fill="#ff7aa2" opacity=".45"/><ellipse cx="64" cy="60" rx="4" ry="2.4" fill="#ff7aa2" opacity=".45"/>
+      <path d="M49 56c-.6 2 .2 3 1.6 3" stroke="#000" stroke-opacity=".18" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M44.5 63.5c3 3.5 8 3.5 11 0" stroke="${lp}" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+      ${front}${accessory}</svg>`;
+    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s.replace(/\s{2,}/g, ' '));
+    cache.set(seed, url); return url;
+  };
+})();
+const isGirlAcc = (u) => u && !u.avatar && (u.channel || u.role === 'channel' || u.free_watch || (u.role === 'liver' && u.gender === 'P'));
 function avatar(u, cls = '') {
+  if (isGirlAcc(u)) u = { ...u, avatar: GIRL(u.id) };
   const init = esc((u?.name || '?').trim()[0]?.toUpperCase() || '?');
   return `<div class="avatar ${cls}">${u?.avatar ? `<img src="${esc(u.avatar)}" alt="">` : init}</div>`;
 }
@@ -350,6 +396,7 @@ function shell(content) {
       <div class="me-card">${avatar(S.me)}<div style="min-width:0;flex:1"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis">${esc(S.me.name)}</div>
         <div class="small muted">${roleName[S.me.role]}${S.me.role === 'visitor' ? ` · <span class="tokchip">🪙 ${fmtNum(S.me.tokens)}</span>` : ''}</div></div></div></aside>
     <main class="main" id="main">${content}</main></div>
+    <div class="fxlayer" aria-hidden="true">${'<i></i>'.repeat(12)}</div>
     <nav class="bottomnav">${nav.filter((x) => !['people', 'rank'].includes(x[0]) && !(S.me.role === 'liver' && x[0] === 'earnings')).map(link).join('')}</nav>`;
 }
 function updateChrome() {
@@ -571,6 +618,7 @@ const FX = {
 };
 
 function liverCard(l) {
+  if (isGirlAcc(l)) l = { ...l, avatar: GIRL(l.id) };
   const bg = l.avatar ? `background-image:url('${esc(l.avatar)}')` : `background:linear-gradient(135deg,hsl(${(l.id * 67) % 360},70%,45%),hsl(${(l.id * 67 + 60) % 360},70%,35%))`;
   return `<a class="lcard ${l.live ? 'islive' : ''}" href="#/${l.live ? 'live' : 'user'}/${l.id}"><div class="ph" style="${bg}">${l.avatar ? '' : esc(l.name[0]?.toUpperCase())}</div>
     <div class="tl">${l.live ? '<span class="chip live">● LIVE</span>' : l.online ? (l.busy ? '<span class="chip">📞 Sibuk</span>' : '<span class="chip on">● Online</span>') : '<span class="chip off">○ Offline</span>'}${l.live ? `<span class="glass">👁 ${l.viewers}</span>` : ''}</div>
@@ -833,11 +881,18 @@ VIEWS.status = async (tab) => {
   $('#main').innerHTML = `<div class="feed" id="feed">
     <div class="ftabs">${[['foryou', 'Untukmu'], ['following', 'Mengikuti'], ['livers', 'Liver']].map(([k, t]) => `<button data-ft="${k}" class="${Feed.tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
     <button class="fnew" id="fnew" title="Buat status">${ICO.plus}</button>
-    ${items.length ? items.map(item).join('') : `<section class="fitem"><div class="fbg" style="background:${BGS[1]}"></div><div class="ftext" style="font-size:20px">${Feed.tab === 'following' ? 'Ikuti liver favoritmu untuk melihat status mereka di sini.' : 'Belum ada status.'}<br><br><button class="btn" id="fnew2" style="background:#fff;color:#000">Buat status</button></div></section>`}</div>`;
+    ${items.length ? items.map(item).join('') : `<section class="fitem fempty"><div class="fbg fanim"></div><div class="bubbles">${'<i></i>'.repeat(10)}</div>
+      <div class="fecard"><div class="feico">${I3(Feed.tab === 'following' ? 'heartF' : Feed.tab === 'livers' ? 'video' : 'sparkle', Feed.tab === 'following' ? 'pink' : 'violet', 'big')}</div>
+        <h2>${Feed.tab === 'following' ? 'Belum ada status dari yang kamu ikuti' : Feed.tab === 'livers' ? 'Liver belum membuat status' : 'Jadilah yang pertama!'}</h2>
+        <p>${Feed.tab === 'following' ? 'Ikuti liver dan host favoritmu, status mereka akan muncul di sini.' : 'Bagikan momenmu lewat teks, foto atau video. Teman dan liver bisa melihat dan menyukainya.'}</p>
+        <div class="feacts"><button class="btn primary" id="fnew2">${ICO.plus} Buat status</button><a class="btn ghost" href="#/home">${ICO.video} Lihat liver</a></div>
+        <div class="fesug" id="fesug"></div></div></section>`}</div>`;
   const feed = $('#feed');
   $$('[data-ft]').forEach((b) => (b.onclick = () => VIEWS.status(b.dataset.ft)));
   const compose = () => StatusComposer.open('text', () => VIEWS.status(Feed.tab));
   $('#fnew').onclick = compose; const f2 = $('#fnew2'); if (f2) f2.onclick = compose;
+  if ($('#fesug')) api('/channels').then(({ channels }) => { const hs = channels.filter((c) => c.free).slice(0, 6); const box = $('#fesug'); if (!box || !hs.length) return;
+    box.innerHTML = `<div class="small" style="opacity:.9;margin-bottom:8px">Sambil menunggu, tonton Host Hiburan gratis:</div><div class="fesrow">${hs.map((c) => `<a href="#/${c.rb ? 'rb' : 'channel'}/${c.id}">${avatar({ ...c, role: 'channel' })}<span>${esc(c.name.split(' ')[0])}</span></a>`).join('')}</div>`; }).catch(() => {});
   $$('[data-like]', feed).forEach((b) => (b.onclick = async () => { try { const r = await api(`/statuses/${b.dataset.like}/like`, { body: {} }); b.classList.toggle('on', r.liked); b.innerHTML = (r.liked ? ICO.heartF : ICO.heart) + `<small>${r.likes || ''}</small>`; } catch (e) { toast(e.message, 'err'); } }));
   $$('[data-del]', feed).forEach((b) => (b.onclick = async () => { if (await confirmBox('Hapus status ini?')) { await api('/statuses/' + b.dataset.del, { method: 'DELETE' }); VIEWS.status(Feed.tab); } }));
   $$('[data-share]', feed).forEach((b) => (b.onclick = async () => {
@@ -1521,6 +1576,7 @@ const Cam = {
 
 // ---- Host Hiburan: kartu kecil dalam grid (banyak host terlihat sekaligus)
 function hostCard(c) {
+  if (!c.avatar) c = { ...c, avatar: GIRL(c.id) };
   const bg = c.avatar ? `background-image:url('${esc(c.avatar)}')` : `background:linear-gradient(135deg,hsl(${(c.id * 41) % 360},70%,55%),hsl(${(c.id * 41 + 50) % 360},70%,40%))`;
   return `<a class="hcard ${c.rb ? 'rb' : ''}" href="#/${c.rb ? 'rb' : 'channel'}/${c.id}"><div class="hph" style="${bg}">${c.avatar ? '' : esc((c.name || '?')[0].toUpperCase())}</div>
     ${c.rb ? `<span class="hbadge rbb">📡 SIARAN ULANG</span>` : c.clips ? `<span class="hbadge">${c.clips} video</span>` : ''}

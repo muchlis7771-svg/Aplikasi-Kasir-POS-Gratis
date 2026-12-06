@@ -556,3 +556,66 @@ body.fx .modal{animation:modalin .3s cubic-bezier(.2,.9,.3,1.2)}
 .bottomnav a.active .i3.nv{transform:translateY(-3px) scale(1.08)}
 .sh .i3 svg{color:#fff;width:58%;height:58%}
 .quick a svg{position:relative;box-shadow:inset 0 1.5px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(0,0,0,.16),0 8px 16px -4px rgba(225,29,116,.4);filter:drop-shadow(0 1px 0 rgba(255,255,255,.2))}
+
+/* ---- jarak aman status bar HP (Android edge-to-edge) */
+@media (max-width:900px){
+  .topbar{padding-top:calc(12px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)))}
+}
+
+/* ---- efek bergerak di dashboard: partikel melayang, kilau pada banner */
+.fxlayer{display:none}
+body.fx .fxlayer{display:block;position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+body.fx .main{position:relative;z-index:1}
+.fxlayer i{position:absolute;bottom:-40px;width:var(--sz,14px);height:var(--sz,14px);border-radius:50%;opacity:0;
+  background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.95),var(--c,rgba(255,61,139,.55)) 45%,transparent 72%);animation:floatup var(--d,14s) linear infinite;animation-delay:var(--dl,0s);filter:blur(.3px)}
+.fxlayer i:nth-child(1){left:6%;--sz:12px;--d:15s;--dl:0s}
+.fxlayer i:nth-child(2){left:18%;--sz:20px;--d:19s;--dl:3s;--c:rgba(168,85,247,.5)}
+.fxlayer i:nth-child(3){left:30%;--sz:9px;--d:12s;--dl:6s;--c:rgba(255,184,77,.6)}
+.fxlayer i:nth-child(4){left:42%;--sz:16px;--d:17s;--dl:1.5s;--c:rgba(34,211,238,.5)}
+.fxlayer i:nth-child(5){left:55%;--sz:11px;--d:13s;--dl:8s}
+.fxlayer i:nth-child(6){left:66%;--sz:22px;--d:21s;--dl:4.5s;--c:rgba(168,85,247,.45)}
+.fxlayer i:nth-child(7){left:77%;--sz:10px;--d:14s;--dl:10s;--c:rgba(255,184,77,.6)}
+.fxlayer i:nth-child(8){left:88%;--sz:15px;--d:18s;--dl:2s;--c:rgba(34,211,238,.5)}
+.fxlayer i:nth-child(9){left:12%;--sz:7px;--d:11s;--dl:12s}
+.fxlayer i:nth-child(10){left:48%;--sz:8px;--d:10s;--dl:5s;--c:rgba(168,85,247,.6)}
+.fxlayer i:nth-child(11){left:72%;--sz:13px;--d:16s;--dl:7s;--c:rgba(255,61,139,.45)}
+.fxlayer i:nth-child(12){left:94%;--sz:9px;--d:12s;--dl:9s;--c:rgba(255,184,77,.55)}
+@keyframes floatup{0%{transform:translate3d(0,0,0) scale(.6);opacity:0}10%{opacity:.85}50%{transform:translate3d(18px,-55vh,0) scale(1)}90%{opacity:.6}100%{transform:translate3d(-12px,-110vh,0) scale(.8);opacity:0}}
+body.fx .banner,body.fx .hello,body.fx .card.promo{position:relative;overflow:hidden}
+body.fx .banner::after,body.fx .hello::after,body.fx .card.promo::after{content:'';position:absolute;top:0;bottom:0;left:-60%;width:45%;pointer-events:none;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-18deg);animation:shine 5.5s ease-in-out infinite}
+@keyframes shine{0%,55%{left:-60%}100%{left:130%}}
+body.fx .banner{background-size:200% 200%!important;animation:gradmove 9s ease infinite}
+body.fx .quick a svg{animation:bob 4s ease-in-out infinite}
+body.fx .quick a:nth-child(2) svg{animation-delay:.5s}body.fx .quick a:nth-child(3) svg{animation-delay:1s}body.fx .quick a:nth-child(4) svg{animation-delay:1.5s}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+body.fx .stat .i3.st{animation:bob 5s ease-in-out infinite}
+body.fx .sh .i3{animation:spinin 8s ease-in-out infinite}
+@keyframes spinin{0%,85%,100%{transform:rotate(0)}90%{transform:rotate(-10deg) scale(1.06)}95%{transform:rotate(8deg)}}
+@media (prefers-reduced-motion:reduce){.fxlayer{display:none!important}}
+
+/* ---- avatar ilustrasi */
+.hcard .hph,.lcard .ph{background-color:#f3e8ff}
+
+/* ---- feed kosong yang menarik */
+.fempty .fanim{background:linear-gradient(135deg,#7c3aed,#db2777,#f97316,#7c3aed);background-size:300% 300%;animation:gradmove 12s ease infinite}
+.fempty .bubbles{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.fempty .bubbles i{position:absolute;bottom:-30px;border-radius:50%;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);animation:floatup 12s linear infinite}
+.fempty .bubbles i:nth-child(odd){width:18px;height:18px}.fempty .bubbles i:nth-child(even){width:30px;height:30px}
+.fempty .bubbles i:nth-child(1){left:8%;animation-delay:0s}.fempty .bubbles i:nth-child(2){left:20%;animation-delay:2s}.fempty .bubbles i:nth-child(3){left:33%;animation-delay:5s}
+.fempty .bubbles i:nth-child(4){left:45%;animation-delay:1s}.fempty .bubbles i:nth-child(5){left:58%;animation-delay:7s}.fempty .bubbles i:nth-child(6){left:70%;animation-delay:3s}
+.fempty .bubbles i:nth-child(7){left:82%;animation-delay:9s}.fempty .bubbles i:nth-child(8){left:92%;animation-delay:4s}.fempty .bubbles i:nth-child(9){left:27%;animation-delay:10s}.fempty .bubbles i:nth-child(10){left:64%;animation-delay:6s}
+.fecard{position:relative;z-index:2;width:min(88%,420px);margin:auto;align-self:center;text-align:center;color:#fff;padding:26px 20px;border-radius:28px;
+  background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 24px 60px rgba(40,0,80,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.fempty{display:flex;align-items:center;justify-content:center}
+.feico{display:grid;place-items:center;margin-bottom:12px}
+.i3.big{width:76px;height:76px;border-radius:24px;animation:bob 3.5s ease-in-out infinite}
+.fecard h2{margin:0 0 8px;font-size:22px;color:#fff}
+.fecard p{margin:0 0 16px;opacity:.92;line-height:1.5}
+.feacts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.feacts .btn.ghost{color:#fff;border-color:rgba(255,255,255,.6);background:rgba(255,255,255,.1)}
+.feacts .btn svg{width:18px;height:18px}
+.fesug{margin-top:18px}
+.fesrow{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.fesrow a{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:#fff}
+.fesrow .avatar{width:48px;height:48px;border:2.5px solid #fff;box-shadow:0 6px 16px rgba(0,0,0,.25)}
