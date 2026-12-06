@@ -32,6 +32,7 @@ jobs:
             echo "Pakai kunci yang sudah ada"
           else
             echo "Membuat kunci baru (sekali saja)"
+            rm -f jvc.jks jvc.pass
             openssl rand -hex 16 > jvc.pass
             keytool -genkeypair -v -keystore jvc.jks -alias jvc -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$(cat jvc.pass)" -keypass "$(cat jvc.pass)" -dname "CN=HomeTech JVC, O=HomeTech, C=ID"
