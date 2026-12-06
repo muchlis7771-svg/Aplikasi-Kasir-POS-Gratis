@@ -724,7 +724,8 @@ export class Hub extends DurableObject {
   channelList(all = false) {
     return this.all(`SELECT u.id,u.name,u.bio,u.avatar,u.banned hidden,u.free_watch free,(SELECT COUNT(*) FROM clips c WHERE c.liver_id=u.id AND c.published=1) clips,
       (SELECT COALESCE(SUM(views),0) FROM clips c WHERE c.liver_id=u.id) views FROM users u WHERE u.role='channel' ${all ? '' : 'AND u.banned=0'} ORDER BY u.id`)
-      .filter((c) => all || c.clips > 0 || c.free).map((c) => ({ ...c, rb: this.rbActive(c.id), rb_viewers: this.rbViewers.get(c.id)?.size || 0 }));
+      // host/kanal tanpa video tayang tidak ditampilkan ke pengguna (kecuali sedang siaran ulang)
+      .map((c) => ({ ...c, rb: this.rbActive(c.id), rb_viewers: this.rbViewers.get(c.id)?.size || 0 })).filter((c) => all || c.clips > 0 || c.rb);
   }
   rank(period) {
     const dayStart = new Date(today() + 'T00:00:00+07:00').getTime();
@@ -928,7 +929,7 @@ export class Hub extends DurableObject {
       livers_total: this.one("SELECT COUNT(*) c FROM users WHERE role='liver' AND banned=0").c };
   }
   clipList(limit = 200, ownerId = null) {
-    const filter = ownerId ? 'WHERE c.published=1 AND c.liver_id=?' : 'WHERE c.published=1'; const args = ownerId ? [ownerId] : [];
+    const filter = (ownerId ? 'WHERE c.published=1 AND c.liver_id=?' : 'WHERE c.published=1') + ' AND (u.id IS NULL OR u.banned=0)'; const args = ownerId ? [ownerId] : [];
     const def = Math.max(1, this.num('rec_rate'));
     return this.all(`SELECT c.id,c.title,c.thumb,c.kind,c.start_s,c.end_s,c.views,c.created_at,c.liver_id,c.rate,c.in_feed,u.name liver_name,u.avatar liver_avatar,u.role owner_role,u.free_watch owner_free
       FROM clips c JOIN media m ON m.id=c.media_id AND m.status='ready' LEFT JOIN users u ON u.id=c.liver_id ${filter} ORDER BY c.id DESC LIMIT ?`, ...args, limit)
