@@ -387,16 +387,16 @@ function deco3d(root = document) {
   });
 }
 { let q = 0; new MutationObserver(() => { if (q) return; q = requestAnimationFrame(() => { q = 0; deco3d(); }); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true }); }
-const ROUTE_ICO = { dramas: 'tv', drama: 'tv', 'admin-drama': 'tv', home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
+const ROUTE_ICO = { nearby: 'pin', dramas: 'tv', drama: 'tv', 'admin-drama': 'tv', home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
   admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear', 'admin-profit': 'wallet', 'admin-lives': 'live' };
 const NAV = {
-  visitor: [['home', '🏠', 'Beranda'], ['dramas', '🎞️', 'Drama'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
-  liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['dramas', '🎞️', 'Drama'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
+  visitor: [['home', '🏠', 'Beranda'], ['dramas', '🎞️', 'Drama'], ['status', '📝', 'Feed'], ['nearby', '📍', 'Terdekat'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
+  liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['dramas', '🎞️', 'Drama'], ['status', '📝', 'Feed'], ['nearby', '📍', 'Terdekat'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
   admin: [['admin', '📊', 'Dashboard'], ['admin-users', '👥', 'Pengguna'], ['admin-orders', '🧾', 'Pesanan'], ['chats', '💬', 'Chat'], ['admin-media', '🎬', 'Video']],
 };
 function shell(content) {
   const nav = NAV[S.me.role];
-  const TONE = { dramas: 'violet', 'admin-drama': 'violet', home: 'pink', status: 'cyan', rank: 'amber', people: 'red', chats: 'blue', wallet: 'amber', profile: 'violet', studio: 'pink', earnings: 'green', admin: 'blue', 'admin-users': 'cyan', 'admin-orders': 'amber', 'admin-media': 'violet', 'admin-withdrawals': 'green', 'admin-sessions': 'slate', 'admin-settings': 'slate', 'admin-profit': 'green', 'admin-lives': 'red' };
+  const TONE = { nearby: 'red', dramas: 'violet', 'admin-drama': 'violet', home: 'pink', status: 'cyan', rank: 'amber', people: 'red', chats: 'blue', wallet: 'amber', profile: 'violet', studio: 'pink', earnings: 'green', admin: 'blue', 'admin-users': 'cyan', 'admin-orders': 'amber', 'admin-media': 'violet', 'admin-withdrawals': 'green', 'admin-sessions': 'slate', 'admin-settings': 'slate', 'admin-profit': 'green', 'admin-lives': 'red' };
   const link = ([r, i, t]) => `<a href="#/${r}" data-r="${r}"><span class="ico">${ICO[ROUTE_ICO[r]] ? I3(ROUTE_ICO[r], TONE[r] || 'pink', 'nv') : i}</span><span>${t}</span>${r === 'chats' ? '<span class="badge unread hidden"></span>' : ''}</a>`;
   return `<div class="topbar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
       <div class="row">${S.me.role === 'visitor' ? `<a href="#/wallet" class="chip token tokchip">🪙 ${fmtNum(S.me.tokens)}</a>` : ''}${S.me.role === 'liver' ? `<a href="#/earnings" class="chip token earnchip">💰 ${fmtNum(S.me.earnings)}</a>` : ''}<a href="#/profile">${avatar(S.me, 'sm')}</a></div></div>
@@ -407,7 +407,7 @@ function shell(content) {
         <div class="small muted">${roleName[S.me.role]}${S.me.role === 'visitor' ? ` · <span class="tokchip">🪙 ${fmtNum(S.me.tokens)}</span>` : ''}</div></div></div></aside>
     <main class="main" id="main">${content}</main></div>
     <div class="fxlayer" aria-hidden="true">${'<i></i>'.repeat(12)}</div>
-    <nav class="bottomnav">${nav.filter((x) => !['people', 'rank', 'status'].includes(x[0]) && !(S.me.role === 'liver' && x[0] === 'earnings')).map(link).join('')}</nav>`;
+    <nav class="bottomnav">${nav.filter((x) => !['people', 'rank', 'status', 'nearby'].includes(x[0]) && !(S.me.role === 'liver' && x[0] === 'earnings')).map(link).join('')}</nav>`;
 }
 function updateChrome() {
   $$('.nav a, .bottomnav a').forEach((a) => a.classList.toggle('active', a.dataset.r === S.route || (S.route === 'chat' && a.dataset.r === 'chats')));
@@ -836,18 +836,43 @@ const Perm = {
     });
   },
 };
-async function nearbyBlock(kind) {
-  const d = await api('/nearby?limit=24').catch(() => null); if (!d) return '';
+// ---- Terdekat dengan pilihan radius. Pengunjung melihat semua liver di radius, liver melihat semua pengunjung di radius.
+// Tidak pernah ada koordinat/peta: hanya "± X km" dan nama daerah bila jauh. Akun yang menyembunyikan lokasi tidak ikut tampil.
+const RADII = [1, 5, 10, 25, 40];
+const nearR = () => { const v = +localStorage.getItem('jvc_radius'); return RADII.includes(v) ? v : 25; };
+const radiusChips = (r) => `<div class="rchips" role="group" aria-label="Radius">${RADII.map((x) => `<button type="button" data-rad="${x}" class="${x === r ? 'on' : ''}">${x} km</button>`).join('')}</div>`;
+const nearCard = (u, kind) => `<a class="ncard" href="#/${kind === 'liver' ? 'user' : u.live ? 'live' : 'user'}/${u.id}">${avatar(u)}${u.live ? '<i class="flive">LIVE</i>' : u.online ? '<i class="ndot"></i>' : ''}
+      <b>${esc(u.name)}</b>${kind === 'liver' ? tierBadge(u.tier) : lvBadge(u)}<span class="ndist">${esc(u.dist.label)}</span>${u.dist.far && u.dist.area ? `<span class="narea">${esc(u.dist.area)}</span>` : ''}</a>`;
+async function nearbyBlock(kind, full = false) {
+  const r = nearR();
+  const d = await api(`/nearby?limit=${full ? 100 : 30}&radius=${r}`).catch(() => null); if (!d) return '';
+  const who = kind === 'liver' ? 'pengunjung' : 'liver';
   const title = kind === 'liver' ? 'Pengunjung terdekat' : 'Liver terdekat';
-  if (d.hidden) return `<div class="section"><h2 class="sh">📍 ${title}</h2></div><div class="card small muted">Lokasimu disembunyikan. Aktifkan lagi di <a href="#/profile" style="color:#d6246e;font-weight:700">Profil</a> untuk melihat ${kind === 'liver' ? 'pengunjung' : 'liver'} terdekat.</div>`;
-  if (d.needLocation) return `<div class="section"><h2 class="sh">📍 ${title}</h2></div><div class="card row between wrap" style="gap:10px"><span class="small muted">Aktifkan lokasi untuk melihat ${kind === 'liver' ? 'pengunjung' : 'liver'} di sekitarmu.</span><button class="btn sm primary" data-geo>📍 Aktifkan lokasi</button></div>`;
+  const head = (extra = '') => `<div class="section"><h2 class="sh">📍 ${title}</h2>${extra}</div>`;
+  if (d.hidden) return head() + `<div class="card small muted">Lokasimu disembunyikan. Aktifkan lagi di <a href="#/profile" style="color:#d6246e;font-weight:700">Profil</a> untuk melihat ${who} terdekat.</div>`;
+  if (d.needLocation) return head() + `<div class="card row between wrap" style="gap:10px"><span class="small muted">Aktifkan lokasi untuk melihat ${who} di sekitarmu.</span><button class="btn sm primary" data-geo>📍 Aktifkan lokasi</button></div>`;
   const near = d.users;
   const here = [d.me.district, d.me.city].filter(Boolean).join(', ');
-  return `<div class="section"><h2 class="sh">📍 ${title}</h2>${here ? `<span class="small muted">di sekitar ${esc(here)}</span>` : ''}</div>
-    ${near.length ? `<div class="nearrow">${near.map((u) => `<a class="ncard" href="#/${kind === 'liver' ? 'user' : u.live ? 'live' : 'user'}/${u.id}">${avatar(u)}${u.live ? '<i class="flive">LIVE</i>' : u.online ? '<i class="ndot"></i>' : ''}
-      <b>${esc(u.name)}</b>${kind === 'liver' ? tierBadge(u.tier) : lvBadge(u)}<span class="ndist">${esc(u.dist.label)}</span>${u.dist.far && u.dist.area ? `<span class="narea">${esc(u.dist.area)}</span>` : ''}</a>`).join('')}</div>`
-      : `<div class="card small muted">Belum ada ${kind === 'liver' ? 'pengunjung' : 'liver'} dengan lokasi aktif di sekitarmu.</div>`}`;
+  const more = !full && d.total > near.length ? `<a class="small more" href="#/nearby">Lihat semua ${d.total} ›</a>` : !full && near.length ? '<a class="small more" href="#/nearby">Semua ›</a>' : '';
+  return `<div id="nearwrap" data-kind="${kind}" data-full="${full ? 1 : ''}">${head(more)}
+    <div class="row between wrap" style="gap:8px;margin:-4px 0 10px">${radiusChips(r)}<span class="small muted">${d.total || 0} ${who} dalam ${r} km${here ? ` dari ${esc(here)}` : ''}</span></div>
+    ${near.length ? (full ? `<div class="neargrid">${near.map((u) => nearCard(u, kind)).join('')}</div>` : `<div class="nearrow">${near.map((u) => nearCard(u, kind)).join('')}</div>`)
+      : `<div class="card small muted">Belum ada ${who} dengan lokasi aktif dalam ${r} km. ${r < 40 ? 'Coba perbesar radius.' : ''}</div>`}</div>`;
 }
+// klik chip radius: simpan pilihan & muat ulang blok di tempat
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest?.('[data-rad]'); if (!b) return;
+  const w = b.closest('#nearwrap'); localStorage.setItem('jvc_radius', b.dataset.rad);
+  if (!w) return;
+  $$('[data-rad]', w).forEach((x) => x.classList.toggle('on', x === b));
+  const html = await nearbyBlock(w.dataset.kind, !!w.dataset.full);
+  const t = document.createElement('div'); t.innerHTML = html; const nu = t.firstElementChild; if (nu && w.isConnected) { w.replaceWith(nu); bindGeoButtons(); }
+});
+VIEWS.nearby = async () => {
+  const kind = S.me.role === 'liver' ? 'liver' : 'visitor';
+  $('#main').innerHTML = `<h1>📍 Teman Terdekat</h1><p class="muted">${kind === 'liver' ? 'Semua pengunjung' : 'Semua liver'} di sekitarmu. Pilih radius 1–40 km. Lokasi pasti tidak pernah ditampilkan, hanya perkiraan jarak.</p>${await nearbyBlock(kind, true)}`;
+  bindGeoButtons();
+};
 function bindGeoButtons() { $$('[data-geo]').forEach((b) => (b.onclick = async () => { b.disabled = true; const r = await Geo.update(true); toast(r?.ok ? 'Lokasi aktif ✓' : 'Izin lokasi ditolak. Memakai perkiraan kota dari jaringan.', r?.ok ? 'ok' : ''); render(true); })); }
 
 // ---- Efek tampilan "kedalaman": kartu miring 3D mengikuti jari/kursor, getar ringan saat tap, transisi halus.
@@ -1203,12 +1228,14 @@ VIEWS.recs = async () => {
 };
 VIEWS.people = async (g = '') => {
   const { people } = await api('/people' + (g ? '?gender=' + g : ''));
-  $('#main').innerHTML = `<h1>Cari Teman 💞</h1><p class="muted">Temukan teman cowok atau cewek dan mulai ngobrol.</p>
+  const nearHtml = S.me.role === 'visitor' || S.me.role === 'liver' ? await nearbyBlock(S.me.role === 'liver' ? 'liver' : 'visitor') : '';
+  $('#main').innerHTML = `<h1>Cari Teman 💞</h1><p class="muted">Temukan teman cowok atau cewek dan mulai ngobrol.</p>${nearHtml}
     <div class="tabs"><button data-g="" class="${!g ? 'on' : ''}">Semua</button><button data-g="P" class="${g === 'P' ? 'on' : ''}">👩 Cewek</button><button data-g="L" class="${g === 'L' ? 'on' : ''}">👨 Cowok</button></div>
     ${people.length ? `<div class="grid g2 stack">${people.map((p) => `<a class="card row" href="#/user/${p.id}">${avatar(p)}<div style="flex:1;min-width:0"><div style="font-weight:700">${esc(p.name)} ${p.online ? '<span class="dot on"></span>' : ''}</div>
       <div class="small muted">${genderName[p.gender]}${p.city ? ' · ' + esc(p.city) : ''}</div><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.bio)}</div></div><span class="btn sm primary">Chat</span></a>`).join('')}</div>`
       : '<div class="card empty"><div class="big">🔍</div>Belum ada pengguna.</div>'}`;
   $$('.tabs button').forEach((b) => (b.onclick = () => (location.hash = '#/people' + (b.dataset.g ? '/' + b.dataset.g : ''))));
+  bindGeoButtons();
 };
 VIEWS.user = async (id) => {
   const { user: u } = await api('/users/' + id);

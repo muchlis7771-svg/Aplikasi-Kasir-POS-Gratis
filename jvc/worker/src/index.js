@@ -842,12 +842,14 @@ export class Hub extends DurableObject {
     if (meU.loc_hidden) return { hidden: true, users: [] };
     const rows = this.all(`SELECT * FROM users WHERE role=? AND banned=0 AND loc_hidden=0 AND lat IS NOT NULL AND id<>? AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`,
       role, me.id, meU.lat - 15, meU.lat + 15, meU.lng - 15, meU.lng + 15);
-    const out = rows.map((u) => ({ u, d: this.distInfo(meU, u) })).sort((a, b) => a.d.km - b.d.km).slice(0, Math.min(60, parseInt(q.limit) || 30))
+    const rad = Math.max(1, Math.min(40, parseFloat(q.radius) || 0)) || 0;
+    const all = rows.map((u) => ({ u, d: this.distInfo(meU, u) })).filter((x) => !q.radius || x.d.km <= rad).sort((a, b) => a.d.km - b.d.km);
+    const out = all.slice(0, Math.min(100, parseInt(q.limit) || 30))
       .map(({ u, d }) => {
         const base = role === 'liver' ? this.publicUser(u) : { id: u.id, name: u.name, avatar: u.avatar, gender: u.gender, tier: this.tier(u), level: levelOf(u.xp), online: this.presence.has(u.id), role: 'visitor' };
         return { ...base, dist: { label: d.label, area: d.area, far: d.far } };
       });
-    return { users: out, me: { district: meU.loc_district, city: meU.loc_city, province: meU.loc_province } };
+    return { users: out, total: all.length, radius: rad || null, me: { district: meU.loc_district, city: meU.loc_city, province: meU.loc_province } };
   }
   // ---- Laporan keuntungan Headadmin (komisi token + penjualan token + pencairan liver)
   profit(q) {

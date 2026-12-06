@@ -723,3 +723,9 @@ body.theater .dwrap{max-width:1400px}
 .uprow{display:flex;align-items:center;gap:10px}.uprow .uplbl{flex:1;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .uppct{font-size:20px;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;min-width:52px}
 .upbar{height:10px;border-radius:99px;background:#f6e4f0;margin:8px 0 6px;overflow:hidden}.upbar i{display:block;height:100%;width:0;background:var(--grad);transition:width .25s;border-radius:99px}
+
+.rchips{display:flex;gap:6px;flex-wrap:wrap}
+.rchips button{border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:12.5px;font-weight:700;padding:6px 12px;border-radius:99px;cursor:pointer;transition:all .2s}
+.rchips button.on{background:var(--grad);color:#fff;border-color:transparent;box-shadow:0 6px 14px rgba(230,50,120,.25)}
+.neargrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.neargrid .ncard{flex:none}
