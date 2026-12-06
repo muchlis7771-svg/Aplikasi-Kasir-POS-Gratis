@@ -677,7 +677,8 @@ VIEWS['admin-drama'] = async (openId) => {
         const thumb = await thumbAt(u, Math.min(3, dur * 0.2), dur).catch(() => '');
         URL.revokeObjectURL(u);
         const title = f.name.replace(/\.[^.]+$/, '').slice(0, 80);
-        const mid = await uploadMedia(f, { title, duration: dur, thumb }, (pct) => (st.textContent = `Upload ${i + 1}/${files.length}: ${pct}%`));
+        const ui = upUI(st, `Episode ${i + 1}/${files.length}: ${f.name}`);
+        const mid = await uploadMedia(f, { title, duration: dur, thumb }, (p, x) => ui.set(p, x), { ctl: ui.ctl }).finally(() => ui.remove());
         await api(`/admin/series/${sid}/episodes`, { body: { media_id: mid, title, thumb } });
       } catch (e) { toast(`${f.name}: ${e.message}`, 'err'); }
     }
@@ -951,7 +952,7 @@ const uploadStatusVideo = (file, onProg) => new Promise((ok, bad) => {
   x.setRequestHeader('Content-Type', file.type || 'video/mp4');
   if (S.token) x.setRequestHeader('Authorization', 'Bearer ' + S.token);
   if (isNativeApp && window.JVC_APP_VERSION) x.setRequestHeader('X-JVC-App', String(window.JVC_APP_VERSION));
-  x.upload.onprogress = (e) => e.lengthComputable && onProg(Math.round((e.loaded / e.total) * 100));
+  x.upload.onprogress = (e) => e.lengthComputable && onProg(Math.round((e.loaded / e.total) * 100), e.loaded, e.total);
   x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch {} x.status < 300 ? ok(d) : bad(new Error(d.error || 'Gagal mengunggah video')); };
   x.onerror = () => bad(new Error('Koneksi terputus saat mengunggah'));
   x.send(file);
@@ -1029,7 +1030,7 @@ const StatusComposer = {
       try {
         if (st.mode === 'video') {
           const bar = $('#scbar', el); bar.classList.remove('hidden');
-          const r = await uploadStatusVideo(st.file, (pc) => { bar.firstChild.style.width = pc + '%'; btn.textContent = pc + '%'; });
+          const r = await uploadStatusVideo(st.file, (pc, l, t) => { bar.firstChild.style.width = pc + '%'; btn.textContent = `${pc}% · ${fmtBytes(l)} / ${fmtBytes(t)}`; });
           body.video = r.key;
         }
         await api('/statuses', { body });
@@ -1952,23 +1953,91 @@ function bindMyRecs() {
 }
 
 // ------------------------------------------------------------------ Upload video (multipart ke R2, per 10 MB)
-async function uploadMedia(blob, { title, duration, thumb }, onProgress) {
-  const { media_id } = await api('/media/upload/start', { body: { title, size: blob.size, type: blob.type || 'video/mp4' } });
-  const PART = 10 * 1024 * 1024, parts = [];
-  const n = Math.max(1, Math.ceil(blob.size / PART));
-  for (let i = 0; i < n; i++) {
-    let tries = 0;
-    for (;;) {
-      try {
-        const res = await fetch(`${API()}/api/media/upload/${media_id}/part?n=${i + 1}`, { method: 'PUT', headers: { Authorization: 'Bearer ' + S.token, 'Content-Type': 'application/octet-stream' }, body: blob.slice(i * PART, (i + 1) * PART) });
-        const d = await res.json(); if (!res.ok) throw new Error(d.error || 'Upload gagal');
-        parts.push(d.part); break;
-      } catch (e) { if (++tries >= 3) { api(`/media/upload/${media_id}/abort`, { body: {} }).catch(() => {}); throw e; } await new Promise((r) => setTimeout(r, 1500 * tries)); }
+const fmtBytes = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+const fmtEta = (s) => (!isFinite(s) || s <= 0 ? '' : s < 60 ? Math.ceil(s) + ' dtk' : s < 3600 ? Math.ceil(s / 60) + ' mnt' : Math.floor(s / 3600) + ' j ' + Math.round((s % 3600) / 60) + ' mnt');
+// Kotak progres upload: bar, persen, ukuran terkirim/total, kecepatan, sisa waktu, tombol batal.
+function upUI(host, label = 'Mengupload') {
+  const el = document.createElement('div'); el.className = 'upbox';
+  el.innerHTML = `<div class="uprow"><b class="uppct">0%</b><span class="uplbl">${esc(label)}</span><button type="button" class="btn sm ghost upx">Batal</button></div><div class="upbar"><i></i></div><div class="upinfo small muted">Menyiapkan…</div>`;
+  host.innerHTML = ''; host.appendChild(el);
+  const ctl = { cancelled: false, xhrs: new Set() };
+  $('.upx', el).onclick = async () => { if (!(await confirmBox('Batalkan upload ini?'))) return; ctl.cancelled = true; ctl.xhrs.forEach((x) => x.abort()); };
+  const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+  window.addEventListener('beforeunload', warn);
+  return {
+    ctl, el,
+    set(p, i = {}) {
+      $('.uppct', el).textContent = p + '%'; $('.upbar i', el).style.width = p + '%';
+      if (i.total) $('.upinfo', el).textContent = `${fmtBytes(i.loaded)} / ${fmtBytes(i.total)}${i.speed ? ' · ' + fmtBytes(i.speed) + '/dtk' : ''}${i.eta ? ' · sisa ±' + fmtEta(i.eta) : ''}${i.note ? ' · ' + i.note : ''}`;
+    },
+    label(t) { $('.uplbl', el).textContent = t; },
+    note(t) { $('.upinfo', el).textContent = t; },
+    done(t) { window.removeEventListener('beforeunload', warn); $('.upx', el)?.remove(); if (t) { $('.uplbl', el).textContent = t; } },
+    remove() { window.removeEventListener('beforeunload', warn); el.remove(); },
+  };
+}
+// Upload video bertahap (multipart R2). Tiap bagian dikirim dengan progres per byte, 3 bagian sekaligus.
+// Bila koneksi putus: dicoba ulang otomatis; bila tetap gagal, pilih file yang sama lagi -> upload dilanjutkan dari bagian terakhir.
+async function uploadMedia(blob, meta, onProgress, opts = {}) {
+  const ctl = opts.ctl || { cancelled: false, xhrs: new Set() };
+  const total = blob.size, MB = 1048576;
+  const PART = Math.min(90 * MB, Math.max(10 * MB, Math.ceil(total / 9000 / MB) * MB));
+  const n = Math.max(1, Math.ceil(total / PART));
+  const rkey = blob.name ? `jvc_up_${blob.name}_${total}_${blob.lastModified || 0}` : '';
+  let st = null; try { st = rkey ? JSON.parse(localStorage.getItem(rkey) || 'null') : null; } catch {}
+  if (st && (st.part !== PART || !(await api(`/media/upload/${st.media_id}/status`).then(() => true).catch(() => false)))) st = null;
+  const resumed = !!st;
+  if (!st) { const { media_id } = await api('/media/upload/start', { body: { title: meta.title, size: total, type: blob.type || 'video/mp4' } }); st = { media_id, part: PART, done: {} }; }
+  const save = () => { if (rkey) try { localStorage.setItem(rkey, JSON.stringify(st)); } catch {} };
+  save();
+  const psize = (k) => Math.min(PART, total - (k - 1) * PART);
+  const inflight = {}, hist = []; let note = resumed ? 'melanjutkan upload sebelumnya' : '';
+  const report = () => {
+    let l = 0; for (const k in st.done) l += psize(+k); for (const k in inflight) l += inflight[k];
+    const t = Date.now(); hist.push([t, l]); while (hist.length > 2 && t - hist[0][0] > 8000) hist.shift();
+    const dt = (t - hist[0][0]) / 1000, speed = dt > 0.8 ? Math.max(0, (l - hist[0][1]) / dt) : 0;
+    onProgress && onProgress(Math.min(100, Math.floor((l / Math.max(1, total)) * 100)), { loaded: l, total, speed, eta: speed > 0 ? (total - l) / speed : 0, note });
+  };
+  const sendPart = (k) => new Promise((ok, bad) => {
+    const x = new XMLHttpRequest(); ctl.xhrs.add(x);
+    x.open('PUT', `${API()}/api/media/upload/${st.media_id}/part?n=${k}`);
+    x.setRequestHeader('Authorization', 'Bearer ' + S.token); x.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (isNativeApp && window.JVC_APP_VERSION) x.setRequestHeader('X-JVC-App', String(window.JVC_APP_VERSION));
+    x.upload.onprogress = (e) => { inflight[k] = e.loaded; report(); };
+    x.onload = () => { ctl.xhrs.delete(x); let d = {}; try { d = JSON.parse(x.responseText); } catch {} x.status < 300 && d.part ? ok(d.part.etag) : bad(Object.assign(new Error(d.error || 'Upload gagal'), { http: x.status })); };
+    x.onerror = x.ontimeout = () => { ctl.xhrs.delete(x); bad(new Error('Koneksi terputus')); };
+    x.onabort = () => { ctl.xhrs.delete(x); bad(new Error('Upload dibatalkan')); };
+    x.timeout = 10 * 60e3;
+    x.send(blob.slice((k - 1) * PART, (k - 1) * PART + psize(k)));
+  });
+  const waitOnline = () => (navigator.onLine ? Promise.resolve() : new Promise((r) => window.addEventListener('online', r, { once: true })));
+  const todo = []; for (let k = 1; k <= n; k++) if (!st.done[k]) todo.push(k);
+  let failed = null;
+  const worker = async () => {
+    while (todo.length && !failed && !ctl.cancelled) {
+      const k = todo.shift();
+      for (let tries = 0; ; tries++) {
+        try { st.done[k] = await sendPart(k); delete inflight[k]; save(); report(); note = ''; break; }
+        catch (e) {
+          delete inflight[k];
+          if (ctl.cancelled) return;
+          if ((e.http && e.http < 500 && e.http !== 408 && e.http !== 429) || tries >= 12) { failed = e; return; }
+          note = 'koneksi terputus, mencoba lagi…'; report();
+          await waitOnline(); await new Promise((r) => setTimeout(r, Math.min(30000, 1500 * 2 ** tries)));
+          note = '';
+        }
+      }
     }
-    onProgress && onProgress(Math.round(((i + 1) / n) * 100));
-  }
-  await api(`/media/upload/${media_id}/complete`, { body: { parts, duration, thumb } });
-  return media_id;
+  };
+  report();
+  await Promise.all([worker(), worker(), worker()]);
+  if (ctl.cancelled) { api(`/media/upload/${st.media_id}/abort`, { body: {} }).catch(() => {}); if (rkey) localStorage.removeItem(rkey); throw new Error('Upload dibatalkan'); }
+  if (failed) throw new Error(failed.message + '. Pilih file yang sama lagi untuk melanjutkan upload dari bagian terakhir.');
+  const info = meta.info ? await meta.info : meta;
+  const parts = Object.keys(st.done).map(Number).sort((a, b) => a - b).map((k) => ({ partNumber: k, etag: st.done[k] }));
+  await api(`/media/upload/${st.media_id}/complete`, { body: { parts, duration: info.duration, thumb: info.thumb } });
+  if (rkey) localStorage.removeItem(rkey);
+  return st.media_id;
 }
 
 // ------------------------------------------------------------------ Nonton rekaman / cuplikan (gratis X menit, lalu token per menit)
@@ -2240,11 +2309,13 @@ VIEWS['admin-media'] = async (openId) => {
       : '<div class="card empty"><div class="big">🎬</div>Belum ada video.</div>'}`;
   $('#vu').onclick = async () => {
     const f = $('#vf').files[0]; if (!f) return toast('Pilih file video dulu', 'err');
-    const btn = $('#vu'); btn.disabled = true;
+    const btn = $('#vu'); btn.disabled = true; btn.textContent = 'Sedang mengupload…';
+    const ui = upUI($('#vp'), `Mengupload ${f.name}`);
     try {
-      const meta = await videoMeta(f);
+      const metaP = videoMeta(f);
       const title = $('#vt').value || f.name.replace(/\.[^.]+$/, '');
-      const id = await uploadMedia(f, { title, duration: meta.duration, thumb: meta.thumb }, (p) => ($('#vp').textContent = `Mengupload... ${p}%`));
+      const id = await uploadMedia(f, { title, info: metaP }, (p, i) => ui.set(p, i), { ctl: ui.ctl });
+      const meta = await metaP; ui.done('Upload selesai ✓');
       const every = +$('#va').value * 60, owners = pickedOwners(document, 'vl'), rate = +$('#vr').value || null;
       if (every > 0 && meta.duration > 0) {
         const parts = splitRanges(meta.duration, every);
@@ -2253,7 +2324,7 @@ VIEWS['admin-media'] = async (openId) => {
         toast(`Terupload & dipotong jadi ${clips.length} cuplikan`, 'ok');
       } else toast('Video terupload. Tekan ✂️ Potong untuk membuat cuplikan.', 'ok');
       render(true);
-    } catch (e) { toast(e.message, 'err'); btn.disabled = false; }
+    } catch (e) { toast(e.message, 'err'); ui.remove(); btn.disabled = false; btn.textContent = 'Upload'; }
   };
   const hostIds = channels.filter((c) => c.free).map((c) => c.id);
   bindPicker(document, 'vl', hostIds);
@@ -2413,40 +2484,67 @@ function splitRanges(total, every) {
 // ---- Pemotong pintar (AI di browser): putar video cepat tanpa suara keluar, ukur tiap detik:
 // energi & perubahan suara (bicara, tawa, musik), gerakan gambar, pergantian adegan, warna. Lalu pilih
 // rentang paling menarik dan rapikan titik potong ke jeda suara / pergantian adegan supaya tidak memotong kalimat.
-async function aiAnalyze(url, onProg, abort) {
-  const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.preload = 'auto'; v.playsInline = true; v.src = url;
-  await new Promise((ok, err) => { v.onloadedmetadata = ok; v.onerror = () => err(new Error('Video gagal dimuat untuk dianalisis')); });
+async function aiAnalyze(url, onProg, abort, refresh) {
+  const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.preload = 'auto'; v.playsInline = true;
+  const load = (u) => new Promise((ok, err) => { v.onloadedmetadata = ok; v.onerror = () => err(new Error('Video gagal dimuat untuk dianalisis')); v.src = u; });
+  await load(url);
   const dur = v.duration; if (!isFinite(dur) || dur <= 0) throw new Error('Durasi video tidak terbaca');
   const ac = new (window.AudioContext || window.webkitAudioContext)(); const an = ac.createAnalyser(); an.fftSize = 2048;
   const gain = ac.createGain(); gain.gain.value = 0; ac.createMediaElementSource(v).connect(an); an.connect(gain); gain.connect(ac.destination);
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 36; const cx = cv.getContext('2d', { willReadFrequently: true });
   const B = Array.from({ length: Math.ceil(dur) }, () => ({ a: 0, m: 0, c: 0, n: 0, cut: 0 }));
-  const buf = new Float32Array(an.fftSize); let prev = null;
+  const buf = new Float32Array(an.fftSize); let prev = null, reached = 0;
   try { await ac.resume(); } catch {}
-  v.playbackRate = dur > 1200 ? 16 : 8; v.volume = 1;
-  await v.play();
-  await new Promise((ok) => {
-    const tick = () => {
-      if (abort.stop || v.ended || v.currentTime >= dur - 0.15) return ok();
-      const b = B[Math.min(B.length - 1, Math.floor(v.currentTime))];
-      an.getFloatTimeDomainData(buf); let e = 0; for (let i = 0; i < buf.length; i += 2) e += buf[i] * buf[i];
-      let diff = 0, sat = 0;
-      try {
-        cx.drawImage(v, 0, 0, 64, 36); const d = cx.getImageData(0, 0, 64, 36).data;
-        for (let i = 0; i < d.length; i += 4) { sat += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); if (prev) diff += Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]); }
-        prev = d;
-      } catch {}
-      const px = 64 * 36, md = diff / px / 3;
-      b.a += Math.sqrt(e / (buf.length / 2)); b.m += md; b.c += sat / px; b.n++; if (md > 35) b.cut = 1;
-      onProg(v.currentTime / dur); setTimeout(tick, 50);
-    };
-    tick();
-  });
+  const sample = () => {
+    const b = B[Math.min(B.length - 1, Math.floor(v.currentTime))];
+    an.getFloatTimeDomainData(buf); let e = 0; for (let i = 0; i < buf.length; i += 2) e += buf[i] * buf[i];
+    let diff = 0, sat = 0;
+    try {
+      cx.drawImage(v, 0, 0, 64, 36); const d = cx.getImageData(0, 0, 64, 36).data;
+      for (let i = 0; i < d.length; i += 4) { sat += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); if (prev) diff += Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]); }
+      prev = d;
+    } catch {}
+    const px = 64 * 36, md = diff / px / 3;
+    b.a += Math.sqrt(e / (buf.length / 2)); b.m += md; b.c += sat / px; b.n++; if (md > 35) b.cut = 1;
+    reached = Math.max(reached, v.currentTime);
+  };
+  // koneksi/tiket putus: ambil link baru lalu lanjut dari posisi terakhir
+  const recover = async (t) => { try { await load(await refresh()); v.currentTime = t; await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 15000); }); } catch {} };
+  const stopped = () => abort.stop || abort.partial;
+  const LONG = dur > 6 * 3600;
+  if (!LONG) {
+    v.playbackRate = dur > 1200 ? 16 : 8; v.volume = 1;
+    await v.play().catch(() => {});
+    await new Promise((ok) => {
+      let lastT = -1, still = 0;
+      const tick = async () => {
+        if (stopped() || v.ended || v.currentTime >= dur - 0.15) return ok();
+        if (v.currentTime === lastT) { if (++still > 240) { still = 0; prev = null; await recover(v.currentTime); v.playbackRate = dur > 1200 ? 16 : 8; v.play().catch(() => {}); } }
+        else { still = 0; lastT = v.currentTime; sample(); }
+        onProg(v.currentTime / dur, v.currentTime, dur); setTimeout(tick, 50);
+      };
+      tick();
+    });
+  } else {
+    // Video sangat panjang: ambil cuplikan pendek tiap S detik di seluruh video (waktu analisis tetap ±30-60 menit berapa pun panjangnya)
+    const S = Math.max(10, Math.ceil(dur / 2000)); v.volume = 1;
+    for (let t = 0; t < dur - 1 && !stopped(); t += S) {
+      v.currentTime = t;
+      const ok = await new Promise((r) => { const to = setTimeout(() => r(false), 12000); v.onseeked = () => { clearTimeout(to); r(true); }; });
+      if (!ok) await recover(t);
+      prev = null; v.playbackRate = 4;
+      await v.play().catch(() => {});
+      for (let k = 0; k < 9 && !stopped(); k++) { await new Promise((r) => setTimeout(r, 50)); sample(); }
+      v.pause();
+      onProg(t / dur, t, dur);
+    }
+  }
   v.pause(); v.removeAttribute('src'); v.load(); ac.close().catch(() => {});
+  const upto = abort.partial ? Math.max(30, Math.ceil(reached) + 1) : B.length;
   // isi detik yang tidak tersampel dengan nilai tetangga
   let last = { a: 0, m: 0, c: 0 };
-  const sec = B.map((b) => (b.n ? (last = { a: b.a / b.n, m: b.m / b.n, c: b.c / b.n, cut: b.cut }) : { ...last, cut: 0 }));
-  return { dur, sec, audio: sec.some((x) => x.a > 0.002) };
+  const sec = B.slice(0, upto).map((b) => (b.n ? (last = { a: b.a / b.n, m: b.m / b.n, c: b.c / b.n, cut: b.cut }) : { ...last, cut: 0 }));
+  return { dur: Math.min(dur, upto), sec, audio: sec.some((x) => x.a > 0.002), long: LONG, partial: !!abort.partial };
 }
 function aiPick({ dur, sec, audio }, len, count) {
   const q = (arr, p) => { const s2 = [...arr].sort((x, y) => x - y); return s2[Math.floor((s2.length - 1) * p)] || 1e-9; };
@@ -2499,10 +2597,10 @@ async function cutEditor(m, liverOpts) {
     <p class="small muted" style="margin-top:-6px">Durasi ${fmtDur(dur)}. Potongan memakai file asli tanpa diubah: teks di video, gambar dan suara tetap utuh.</p>
     <video id="ce" src="${API() + url}" controls playsinline preload="metadata" style="width:100%;border-radius:12px;background:#000;max-height:42vh"></video>
     <div class="cutmode"><button type="button" class="on" data-cm="ai">✨ Potong dengan AI</button><button type="button" data-cm="man">✂️ Potong manual</button></div>
-    <div class="aibox" id="modeAi"><div class="small muted" style="margin-bottom:6px">AI memutar video dengan cepat, menilai suara, gerakan dan pergantian adegan, lalu memilih bagian paling menarik. Hasilnya masuk ke daftar potongan di bawah dan bisa diubah sebelum disimpan.</div>
+    <div class="aibox" id="modeAi"><div class="small muted" style="margin-bottom:6px">AI memutar video dengan cepat, menilai suara, gerakan dan pergantian adegan, lalu memilih bagian paling menarik. Tidak ada batas durasi: video puluhan jam juga bisa (video di atas 6 jam dianalisis per bagian, ±30–60 menit). Hasilnya masuk ke daftar potongan di bawah dan bisa diubah sebelum disimpan.</div>
       <div class="row wrap" style="gap:8px;margin-top:8px"><select id="ail" style="flex:1;min-width:110px">${[15, 30, 45, 60, 90].map((x) => `<option value="${x}" ${x === 30 ? 'selected' : ''}>${x} detik/klip</option>`).join('')}</select>
         <select id="ain" style="flex:1;min-width:90px">${[3, 5, 8, 12, 20].map((x) => `<option value="${x}" ${x === 5 ? 'selected' : ''}>${x} klip</option>`).join('')}</select>
-        <button class="btn primary sm" id="aigo">✨ Mulai potong AI</button></div>
+        <button class="btn primary sm" id="aigo">✨ Mulai potong AI</button><button class="btn sm hidden" id="aistop">⏹ Hentikan &amp; pakai hasil sejauh ini</button></div>
       <div class="aiprog hidden" id="aip"><i></i></div><div class="small muted" id="ait"></div></div>
     <div id="modeMan" class="hidden"><div class="small muted" style="margin-top:8px">Putar video, tekan "⏺ Di sini" di titik mulai dan titik selesai, lalu "➕ Tambah ke daftar potongan". Ulangi untuk potongan berikutnya.</div>
     <div class="row wrap" style="gap:6px;margin-top:8px;justify-content:center">${[-10, -1, -0.1, 0.1, 1, 10].map((d) => `<button class="btn sm ghost" data-nu="${d}">${d > 0 ? '+' : ''}${d}s</button>`).join('')}<span class="chip" id="cur">0:00.0</span></div>
@@ -2535,10 +2633,12 @@ async function cutEditor(m, liverOpts) {
     v.onloadedmetadata = () => { if (isFinite(v.duration) && v.duration > 0) { dur = v.duration; if (!m.duration) b = Math.min(dur, 300); } show(); };
     const abort = { stop: false }; const oldClose = close; close = () => { abort.stop = true; oldClose(); };
     $('#aigo', el).onclick = async () => {
-      const btn = $('#aigo', el); btn.disabled = true; abort.stop = false;
+      const btn = $('#aigo', el); btn.disabled = true; abort.stop = false; abort.partial = false;
+      const stopB = $('#aistop', el); stopB.classList.remove('hidden'); stopB.onclick = () => { abort.partial = true; stopB.disabled = true; };
       const bar = $('#aip', el); bar.classList.remove('hidden'); const t0 = Date.now();
+      const refresh = async () => API() + (await api(`/admin/media/${m.id}/ticket`)).url;
       try {
-        const res = await aiAnalyze(API() + url, (f) => { bar.firstChild.style.width = Math.round(f * 100) + '%'; const el2 = (Date.now() - t0) / 1000; $('#ait', el).textContent = `Menganalisis ${Math.round(f * 100)}% · sisa ±${Math.max(0, Math.round(el2 / Math.max(f, 0.01) - el2))} dtk`; }, abort);
+        const res = await aiAnalyze(API() + url, (f, at, total) => { bar.firstChild.style.width = (f * 100).toFixed(1) + '%'; const el2 = (Date.now() - t0) / 1000; $('#ait', el).textContent = `Menganalisis ${(f * 100).toFixed(1)}% · posisi ${fmtDur(at)} dari ${fmtDur(total)} · sisa ±${fmtEta(el2 / Math.max(f, 0.001) - el2) || '…'}`; }, abort, refresh);
         if (abort.stop) return;
         const picks = aiPick(res, +$('#ail', el).value, +$('#ain', el).value);
         const base = $('#ct', el).value || m.title || 'Video';
@@ -2547,9 +2647,9 @@ async function cutEditor(m, liverOpts) {
           pending.push({ title: `${base} · Sorotan ${i + 1}`, start_s: pk.start_s, end_s: pk.end_s, thumb: grabThumb(v) });
         }
         v.onseeked = null; show();
-        $('#ait', el).textContent = `Selesai: ${picks.length} klip terbaik ditemukan${res.audio ? '' : ' (video tanpa suara: dinilai dari gerakan)'}. Cek ▶, ubah judul, lalu Simpan.`;
+        $('#ait', el).textContent = `Selesai: ${picks.length} klip terbaik ditemukan${res.partial ? ` dari ${fmtDur(res.dur)} pertama` : ''}${res.audio ? '' : ' (video tanpa suara: dinilai dari gerakan)'}. Cek ▶, ubah judul, lalu Simpan.`;
       } catch (e) { toast(e.message, 'err'); $('#ait', el).textContent = ''; }
-      btn.disabled = false; bar.classList.add('hidden');
+      btn.disabled = false; bar.classList.add('hidden'); stopB.classList.add('hidden'); stopB.disabled = false;
     };
     v.ontimeupdate = () => ($('#cur', el).textContent = fmtPrec(v.currentTime));
     $$('[data-nu]', el).forEach((x) => (x.onclick = () => { v.pause(); v.currentTime = Math.max(0, Math.min(dur || 1e9, v.currentTime + +x.dataset.nu)); }));

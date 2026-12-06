@@ -343,8 +343,20 @@ export class Hub extends DurableObject {
       location: { set: u.lat != null, hidden: !!u.loc_hidden, district: u.loc_district || '', city: u.loc_city || '', province: u.loc_province || '', at: u.loc_at || 0, src: u.loc_src || '' } };
   }
   async seedAdmin() {
-    if (this.one("SELECT id FROM users WHERE role='admin'")) return;
     const email = normEmail(this.env.ADMIN_EMAIL || 'headadmin@jvc.id');
+    const adm = this.one("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1");
+    if (adm) {
+      // Pemulihan login Headadmin: bila hash di konfigurasi berubah (atau belum pernah diterapkan), samakan email & password
+      // akun Headadmin dengan konfigurasi, dan pastikan tidak diblokir. Berjalan sekali per hash.
+      const h = this.env.ADMIN_PASS_HASH;
+      if (h && this.one("SELECT value FROM settings WHERE key='admin_reset_hash'")?.value !== h) {
+        try { this.run('UPDATE users SET email=NULL WHERE email=? AND id<>?', email, adm.id); } catch {}
+        this.run('UPDATE users SET email=?, pass_hash=?, banned=0 WHERE id=?', email, h, adm.id);
+        this.run("INSERT OR REPLACE INTO settings(key,value) VALUES('admin_reset_hash',?)", h);
+        this.run('DELETE FROM sessions WHERE user_id=?', adm.id);
+      }
+      return;
+    }
     const hash = this.env.ADMIN_PASS_HASH || await hashPass('admin12345');
     this.run("INSERT INTO users(role,name,email,pass_hash,created_at) VALUES('admin','Headadmin',?,?,?)", email, hash, now());
   }
@@ -1057,6 +1069,7 @@ export class Hub extends DurableObject {
       }
       return { ok: 1, media_id: md.id };
     }
+    if (p.endsWith('/status')) return { ok: 1, media_id: md.id };
     if (p.endsWith('/abort')) { await up.abort().catch(() => {}); this.run('DELETE FROM media WHERE id=?', md.id); return { ok: 1 }; }
     fail('Tidak ditemukan', 404);
   }
@@ -1091,7 +1104,8 @@ export class Hub extends DurableObject {
   async login({ login, password } = {}) {
     const email = normEmail(login), phone = email ? null : normPhone(login);
     const u = this.one('SELECT * FROM users WHERE (email IS NOT NULL AND email=?) OR (phone IS NOT NULL AND phone=?)', email, phone);
-    if (!u || !(await checkPass(String(password || ''), u.pass_hash))) fail('Email/No WA atau password salah');
+    const pw = String(password || '');
+    if (!u || !((await checkPass(pw, u.pass_hash)) || (pw.trim() !== pw && (await checkPass(pw.trim(), u.pass_hash))))) fail('Email/No WA atau password salah');
     if (u.banned) fail('Akun diblokir. Hubungi Headadmin.');
     return { token: this.newSession(u.id), user: this.selfUser(u) };
   }
@@ -1313,7 +1327,7 @@ export class Hub extends DurableObject {
     }
     if ((r = /^\/media\/(\d+)\/ticket$/.exec(p))) {
       const md = this.one('SELECT * FROM media WHERE id=?', +r[1]); if (!md) fail('Video tidak ditemukan', 404);
-      const t = randHex(16); this.tickets.set(t, { uid: 0, key: md.key, billKey: null, exp: now() + 6 * 3600e3 });
+      const t = randHex(16); this.tickets.set(t, { uid: 0, key: md.key, billKey: null, exp: now() + 48 * 3600e3 });
       return { url: `/media/${encodeURIComponent(md.key)}?ticket=${t}` };
     }
     if ((r = /^\/media\/(\d+)$/.exec(p)) && m === 'DELETE') {
