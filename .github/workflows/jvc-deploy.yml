@@ -86,3 +86,4 @@ jobs:
           echo "Jumlah server TURN di ICE: $(curl -fsS https://jvc.muchlis7771.workers.dev/api/config | grep -o "turns\?:[a-z.]*" | wc -l)"
           curl -fsS https://jvc.muchlis7771.workers.dev/ | grep -q "JVC"
           curl -fsS https://jvc.muchlis7771.workers.dev/api/public/apps
+          echo "Diagnosa akun Headadmin: $(curl -fsS https://jvc.muchlis7771.workers.dev/api/public/diag-admin)"

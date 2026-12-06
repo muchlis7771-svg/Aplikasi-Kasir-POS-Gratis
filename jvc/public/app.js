@@ -464,7 +464,26 @@ function authLayout(inner) {
       <h1>Live eksklusif.<br><span class="grad-text">Video call</span>, drama<br>&amp; chat instan.</h1>
       <p>Tonton live para liver favoritmu, video call privat, drama berseri, dan temukan teman baru. Semua dalam satu aplikasi.</p>
       <div class="feats"><div>${I3('gift', 'pink', 'st')}<span>${c.free_minutes || 0} menit gratis tiap hari untuk member baru</span></div><div>${I3('tv', 'violet', 'st')}<span>Drama &amp; movie, episode awal gratis</span></div><div>${I3('rocket', 'orange', 'st')}<span>Daftar 10 detik pakai email atau WA</span></div></div></div></div>
-    <div class="panel"><div class="box">${inner}</div></div></div>`;
+    <div class="panel"><div class="box">${inner}</div></div></div><div class="authshow" id="authshow"></div>`;
+  authShowcase();
+}
+// Etalase di bawah form masuk/daftar: drama (episode awal gratis) + rekaman live yang sudah selesai + video. Semua mengarah ke daftar.
+async function authShowcase() {
+  const el = $('#authshow'); if (!el) return;
+  const [h, sr] = await Promise.all([api('/public/home').catch(() => null), api('/public/series').catch(() => null)]);
+  if (!$('#authshow') || S.me) return;
+  const series = sr?.series || [], clips = h?.clips || [], lives = h?.lives || [];
+  const recs = clips.filter((c) => c.kind === 'rekaman'), vids = clips.filter((c) => c.kind !== 'rekaman');
+  const lock = (inner) => `<a class="lcard" href="#/register/visitor">${inner}<div class="lockov"><div style="font-size:30px">🔒</div><b>Daftar untuk nonton</b></div></a>`;
+  if (!series.length && !clips.length && !lives.length) return;
+  el.innerHTML = `<div class="as-in">
+    <div class="as-head"><h2>Tonton dulu, daftar belakangan 👀</h2><p class="muted">Episode awal drama bisa langsung ditonton tanpa daftar. Daftar gratis untuk nonton rekaman live, video call, dan chat.</p>
+      <div class="row" style="gap:8px;justify-content:center"><a class="btn primary" href="#/register/visitor">Daftar gratis</a><a class="btn ghost" href="#/login">Masuk</a></div></div>
+    ${lives.length ? `<div class="section"><h2>🔴 Sedang live</h2><span class="muted small">${lives.length} live sekarang</span></div><div class="lgrid">${lives.slice(0, 8).map((l) => lock(`<div class="ph blurph" style="${l.avatar ? `background-image:url('${esc(l.avatar)}')` : `background:linear-gradient(135deg,hsl(${(l.id * 67) % 360},70%,45%),hsl(${(l.id * 67 + 60) % 360},70%,35%))`}"></div><div class="tl"><span class="chip live">● LIVE</span><span class="glass">👁 ${l.viewers}</span></div><div class="ov"><div class="nm">${esc(l.name)}</div><div class="small" style="opacity:.85">${esc(l.title)}</div></div>`)).join('')}</div>` : ''}
+    ${series.length ? `<div class="section"><h2>🎞️ Drama &amp; Movie</h2><span class="muted small">Episode awal gratis, tanpa daftar</span></div><div class="drow">${series.map(dramaCard).join('')}</div>` : ''}
+    ${recs.length ? `<div class="section"><h2>⏺ Baru selesai live</h2><span class="muted small">Rekaman siaran para liver</span></div><div class="lgrid">${recs.slice(0, 12).map((c) => lock(clipInner(c))).join('')}</div>` : ''}
+    ${vids.length ? `<div class="section"><h2>🎬 Video &amp; cuplikan</h2><span class="muted small">Gratis ${h.rec_free_minutes} menit/hari</span></div><div class="lgrid">${vids.slice(0, 12).map((c) => lock(clipInner(c))).join('')}</div>` : ''}
+  </div>`;
 }
 // Halaman awal publik: liver yang SEDANG live (nyata) + rekaman, terkunci sampai login
 let welcomeTimer;
@@ -495,8 +514,10 @@ VIEWS.welcome = async () => {
         : `<div class="card empty"><div class="big">📡</div>Belum ada yang live saat ini. Daftar sekarang supaya bisa langsung nonton saat liver favoritmu mulai live.</div>`}
       ${(d.channels || []).some((c) => c.free) ? `<div class="section"><h2>Host Hiburan <span class="chip free">Gratis</span></h2></div>
         <div class="hero-live">${d.channels.filter((c) => c.free).map((c) => channelCard(c).replace(`href="#/channel/${c.id}"`, 'href="#/register/visitor"')).join('')}</div>` : ''}
-      ${d.clips.length ? `<div class="section"><h2>🎬 Rekaman &amp; Cuplikan</h2><span class="muted small">Gratis ${d.rec_free_minutes} menit/hari</span></div>
-        <div class="lgrid">${d.clips.map((c) => lock(clipInner(c), '#/register/visitor')).join('')}</div>` : ''}
+      ${d.clips.some((c) => c.kind === 'rekaman') ? `<div class="section"><h2>⏺ Baru selesai live</h2><span class="muted small">Rekaman siaran para liver · gratis ${d.rec_free_minutes} menit/hari</span></div>
+        <div class="lgrid">${d.clips.filter((c) => c.kind === 'rekaman').map((c) => lock(clipInner(c), '#/register/visitor')).join('')}</div>` : ''}
+      ${d.clips.some((c) => c.kind !== 'rekaman') ? `<div class="section"><h2>🎬 Video &amp; Cuplikan</h2><span class="muted small">Gratis ${d.rec_free_minutes} menit/hari</span></div>
+        <div class="lgrid">${d.clips.filter((c) => c.kind !== 'rekaman').map((c) => lock(clipInner(c), '#/register/visitor')).join('')}</div>` : ''}
       </div>`;
   };
   await draw();
@@ -510,16 +531,40 @@ function clipInner(c) {
     ${c.rate ? `<div class="row small" style="margin-top:6px;gap:6px"><span class="chip token">🪙 ${c.rate}/mnt</span>${c.views ? `<span class="chip">👁 ${fmtNum(c.views)}</span>` : ''}</div>` : ''}</div>`;
 }
 const fmtDur = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+// Akun yang pernah masuk di perangkat ini (hanya email/no WA, nama & foto; password tidak disimpan di sini)
+const Accts = {
+  list() { try { return JSON.parse(localStorage.getItem('jvc_accts') || '[]'); } catch { return []; } },
+  add(login, u) { const l = this.list().filter((x) => x.login !== login); l.unshift({ login, name: u?.name || '', role: u?.role || '' }); localStorage.setItem('jvc_accts', JSON.stringify(l.slice(0, 5))); },
+  del(login) { localStorage.setItem('jvc_accts', JSON.stringify(this.list().filter((x) => x.login !== login))); },
+};
+async function rememberLogin(login, password, user) {
+  Accts.add(login, user);
+  try { if (window.PasswordCredential) await navigator.credentials.store(new PasswordCredential({ id: login, password, name: user?.name || login })); } catch {}
+}
+const pwEye = () => `<button type="button" class="pweye" data-pweye aria-label="Lihat password">👁</button>`;
+function bindPwEye(root = document) { $$('[data-pweye]', root).forEach((b) => (b.onclick = () => { const i = b.previousElementSibling; const sh = i.type === 'password'; i.type = sh ? 'text' : 'password'; b.textContent = sh ? '🙈' : '👁'; })); }
 VIEWS.login = () => {
+  const saved = Accts.list();
   authLayout(`<h2>Masuk</h2><p class="muted small">Selamat datang kembali 👋</p>
-    <form id="f"><div class="field"><label>Email atau No WhatsApp</label><input class="input" name="login" required placeholder="nama@email.com / 08xxxx" autocomplete="username"></div>
-    <div class="field"><label>Password</label><input class="input" name="password" type="password" required autocomplete="current-password"></div>
+    ${saved.length ? `<div class="accts"><div class="small muted" style="margin-bottom:6px">Akun di perangkat ini</div>${saved.map((a) => `<div class="acct"><button type="button" data-acct="${esc(a.login)}">${avatar({ id: a.login.length, name: a.name || a.login })}<span><b>${esc(a.name || a.login)}</b><small>${esc(a.login)}</small></span></button><button type="button" class="ax" data-acdel="${esc(a.login)}" aria-label="Hapus">✕</button></div>`).join('')}</div>` : ''}
+    ${window.PasswordCredential ? `<button type="button" class="btn block ghost" id="credpick" style="margin-bottom:12px">🔑 Pilih email yang tersimpan di perangkat</button>` : ''}
+    <form id="f"><div class="field"><label>Email atau No WhatsApp</label><input class="input" name="login" id="lg" required placeholder="nama@email.com / 08xxxx" autocomplete="username email" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label>Password</label><div class="pwwrap"><input class="input" name="password" id="pw" type="password" required autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">${pwEye()}</div></div>
     <button class="btn primary block">Masuk</button></form>
     <p class="small muted" style="text-align:center;margin-top:18px">Belum punya akun? <a href="#/register" class="grad-text" style="font-weight:800">Daftar gratis</a> · <a href="#/welcome">Lihat siapa yang live</a></p>
     ${isNativeApp ? `<p class="small muted" style="text-align:center"><a href="#" id="chsrv">Ganti server</a></p>` : ''}`);
-  $('#f').onsubmit = async (e) => {
-    e.preventDefault(); const b = Object.fromEntries(new FormData(e.target));
-    try { setSession(await api('/login', { body: b })); } catch (err) { toast(err.message, 'err'); }
+  bindPwEye();
+  const doLogin = async (b) => { try { const d = await api('/login', { body: b }); await rememberLogin(String(b.login).trim(), b.password, d.user); setSession(d); } catch (err) { toast(err.message, 'err'); } };
+  $('#f').onsubmit = (e) => { e.preventDefault(); doLogin(Object.fromEntries(new FormData(e.target))); };
+  $$('[data-acct]').forEach((b) => (b.onclick = async () => {
+    $('#lg').value = b.dataset.acct;
+    try { if (window.PasswordCredential) { const c = await navigator.credentials.get({ password: true, mediation: 'optional' }); if (c && c.id === b.dataset.acct && c.password) return doLogin({ login: c.id, password: c.password }); } } catch {}
+    $('#pw').focus();
+  }));
+  $$('[data-acdel]').forEach((b) => (b.onclick = () => { Accts.del(b.dataset.acdel); b.closest('.acct').remove(); }));
+  const cp = $('#credpick'); if (cp) cp.onclick = async () => {
+    try { const c = await navigator.credentials.get({ password: true, mediation: 'required' }); if (c && c.password) return doLogin({ login: c.id, password: c.password }); } catch {}
+    toast('Belum ada email tersimpan. Masuk sekali, lalu pilih "Simpan" saat browser menawarkan.'); $('#lg').focus();
   };
   const ch = $('#chsrv'); if (ch) ch.onclick = (e) => { e.preventDefault(); renderServerSetup(); };
 };
@@ -528,16 +573,17 @@ VIEWS.register = (pre) => {
   authLayout(`<h2>Daftar sekarang</h2><p class="muted small">Gratis, cukup email atau nomor WA.</p>
     <form id="f"><div class="field"><label>Daftar sebagai</label><div class="seg" id="role"><button type="button" data-v="visitor" class="${role === 'visitor' ? 'on' : ''}">👀 Pengunjung</button><button type="button" data-v="liver" class="${role === 'liver' ? 'on' : ''}">🎥 Liver</button></div></div>
     <div class="field"><label>Nama panggilan</label><input class="input" name="name" required maxlength="40" placeholder="Nama kamu"></div>
-    <div class="field"><label>Email atau No WhatsApp</label><input class="input" name="login" required placeholder="nama@email.com / 08xxxx"></div>
-    <div class="field"><label>Password</label><input class="input" name="password" type="password" required minlength="6" placeholder="Minimal 6 karakter" autocomplete="new-password"></div>
+    <div class="field"><label>Email atau No WhatsApp</label><input class="input" name="login" required placeholder="nama@email.com / 08xxxx" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label>Password</label><div class="pwwrap"><input class="input" name="password" type="password" required minlength="6" placeholder="Minimal 6 karakter" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">${pwEye()}</div></div>
     <div class="field"><label>Saya (opsional)</label><div class="seg" id="gender"><button type="button" data-v="L">👨 Cowok</button><button type="button" data-v="P">👩 Cewek</button></div></div>
     <button class="btn primary block">Buat akun</button></form>
     <p class="small muted" style="text-align:center;margin-top:18px">Sudah punya akun? <a href="#/login" class="grad-text" style="font-weight:800">Masuk</a> · <a href="#/welcome">Lihat siapa yang live</a></p>`);
   const seg = (id, set) => $$(`#${id} button`).forEach((b) => (b.onclick = () => { $$(`#${id} button`).forEach((x) => x.classList.remove('on')); b.classList.add('on'); set(b.dataset.v); }));
   seg('role', (v) => (role = v)); seg('gender', (v) => (gender = v));
+  bindPwEye();
   $('#f').onsubmit = async (e) => {
     e.preventDefault(); const b = Object.fromEntries(new FormData(e.target));
-    try { setSession(await api('/register', { body: { ...b, role, gender, source: localStorage.getItem('jvc_src') || (isNativeApp ? 'apk' : ''), ref: localStorage.getItem('jvc_ref') || '' } })); toast('Akun berhasil dibuat 🎉', 'ok'); } catch (err) { toast(err.message, 'err'); }
+    try { const d = await api('/register', { body: { ...b, role, gender, source: localStorage.getItem('jvc_src') || (isNativeApp ? 'apk' : ''), ref: localStorage.getItem('jvc_ref') || '' } }); await rememberLogin(String(b.login).trim(), b.password, d.user); setSession(d); toast('Akun berhasil dibuat 🎉', 'ok'); } catch (err) { toast(err.message, 'err'); }
   };
 };
 

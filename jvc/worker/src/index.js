@@ -545,6 +545,12 @@ export class Hub extends DurableObject {
       return { ok: 1 };
     }
     if (p === '/public/home') return this.publicHome();
+    if (p === '/public/diag-admin') { // diagnosa akun Headadmin (hanya ya/tidak, tidak membuka data akun)
+      const em = normEmail(this.env.ADMIN_EMAIL || 'headadmin@jvc.id'), h = this.env.ADMIN_PASS_HASH || '';
+      const a0 = this.one("SELECT email,pass_hash,banned FROM users WHERE role='admin' ORDER BY id LIMIT 1");
+      return { admin: !!a0, email_ok: a0?.email === em, hash_ok: !!h && a0?.pass_hash === h, banned: !!a0?.banned,
+        same_email_users: this.one('SELECT COUNT(*) c FROM users WHERE email=?', em).c, reset_applied: this.one("SELECT value FROM settings WHERE key='admin_reset_hash'")?.value === h };
+    }
     if (p === '/public/series') return { series: this.seriesList(true) };
     if ((r0 = /^\/public\/series\/(\d+)$/.exec(p))) return this.seriesDetail(+r0[1], null);
     if ((r0 = /^\/public\/series\/(\d+)\/ep\/(\d+)$/.exec(p))) return this.episodePlay(+r0[1], +r0[2], null);
