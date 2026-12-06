@@ -885,7 +885,7 @@ VIEWS.wallet = async () => {
   let tokens = c.packages[1] || c.packages[0] || 10, method = 'transfer';
   $('#main').innerHTML = `<h1>Token 🪙</h1>
     <div class="grid g2 stack"><div class="banner"><div style="position:relative;z-index:1"><div class="small" style="opacity:.9;font-weight:700">Saldo token</div><div style="font-size:40px;font-weight:800" class="tokbig">${fmtNum(S.me.tokens)}</div>
-      <div class="small freebig" style="opacity:.9">🎁 Sisa gratis hari ini: ${S.me.free_left} menit</div></div></div>
+      ${S.me.bonus_tokens ? `<div class="small" style="opacity:.9">termasuk 🎁 ${fmtNum(S.me.bonus_tokens)} token bonus (dipakai lebih dulu)</div>` : ''}<div class="small freebig" style="opacity:.9">🎁 Sisa gratis hari ini: ${S.me.free_left} menit</div></div></div>
       <div class="card"><div class="k muted small">Harga</div><div style="font-size:26px;font-weight:800">${rp(c.token_price)} <span class="small muted">/ token</span></div><div class="small muted" style="margin-top:6px">Token dipakai per menit untuk nonton live & video call. Pembayaran dikonfirmasi Headadmin.</div></div></div>
     <div class="section"><h2>Beli token</h2></div>
     ${c.first_topup_bonus > 0 && !orders.some((o) => o.status === 'approved') ? `<div class="card promo"><b>🎁 Bonus ${c.first_topup_bonus}% untuk pembelian pertamamu!</b><div class="small">Beli 🪙 100 token, dapat tambahan 🪙 ${Math.floor(100 * c.first_topup_bonus / 100)} token gratis.</div></div>` : ''}
@@ -1039,7 +1039,7 @@ VIEWS.earnings = async () => {
   const [{ withdrawals }, { ledger }] = await Promise.all([api('/withdrawals'), api('/ledger')]);
   $('#main').innerHTML = `<h1>Pendapatan 💰</h1>
     <div class="grid g2 stack"><div class="banner"><div style="position:relative;z-index:1"><div class="small" style="opacity:.9;font-weight:700">Token bisa dicairkan</div><div style="font-size:40px;font-weight:800" id="earnVal">${fmtNum(S.me.earnings)}</div>
-      <div class="small" style="opacity:.9">≈ ${rp(S.me.earnings * c.liver_payout_price)} (${rp(c.liver_payout_price)}/token)</div></div></div>
+      <div class="small" style="opacity:.9">≈ ${rp(S.me.earnings * c.liver_payout_price)} (${rp(c.liver_payout_price)}/token)</div>${S.me.bonus_earnings ? `<div class="small" style="opacity:.9;margin-top:6px">⭐ Poin bonus: <b>${fmtNum(S.me.bonus_earnings)}</b> · dari penonton yang memakai token bonus. Tidak bisa dicairkan, tapi tetap dihitung untuk level &amp; peringkat.</div>` : ''}</div></div>
       <div class="card"><h3>💱 Tukar token ke Rupiah</h3><p class="small muted" style="margin-top:-4px">1 token = <b>${rp(c.liver_payout_price)}</b> · minimal ${c.min_withdraw} token. Headadmin mentransfer ke rekening/e-wallet kamu.</p>
       <div class="field"><label>Jumlah token</label><input class="input" id="wt" type="number" min="${c.min_withdraw}" value="${S.me.earnings}"></div>
       <div class="row between" style="margin-bottom:12px"><span class="muted">Kamu terima</span><b style="font-size:22px" id="wrp">${rp(S.me.earnings * c.liver_payout_price)}</b></div>
@@ -2113,9 +2113,9 @@ VIEWS['admin-settings'] = async () => {
       <div class="row" style="gap:8px">${onGrowth ? '' : '<button type="button" class="btn primary" id="pgrow">✨ Pakai pengaturan rekomendasi</button>'}${s.preset_backup ? '<button type="button" class="btn ghost" id="prest">↩ Kembalikan pengaturan sebelumnya</button>' : ''}</div></div>
     <div class="tblwrap" style="margin-top:12px"><table class="tbl"><tr><th>Pengaturan</th><th>Sekarang</th><th>Rekomendasi</th></tr>${Object.keys(G).map((k) => `<tr><td>${GL[k][0]}</td><td>${esc(s[k])}${GL[k][1]}</td><td><b>${G[k]}${GL[k][1]}</b></td></tr>`).join('')}</table></div>
     <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:700">Dampak ke keuntungan Headadmin</summary><ul class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.6">
-      <li><b>Liver baru</b> (${G.liver_new_days} hari pertama) memberi komisi ${G.liver_new_commission}% saja, bukan ${G.commission}%. Penghasilan Anda dari liver baru turun sementara, tapi liver lebih semangat live dan mengajak penontonnya.</li>
-      <li><b>Bonus daftar, menit gratis, bonus ajak teman</b> adalah token gratis. Biayanya baru terasa saat token itu dipakai menonton dan liver mencairkan bagiannya (sekitar ${rp(s.liver_payout_price)} per token × bagian liver).</li>
-      <li><b>Bonus beli pertama ${G.first_topup_bonus}%</b> hanya sekali per pengguna dan membuat orang mau membeli token pertama, setelah itu biasanya lanjut membeli.</li>
+      <li><b>Liver baru</b> (${G.liver_new_days} hari pertama) memberi komisi ${G.liver_new_commission}% saja, bukan ${G.commission}%. Keuntungan Anda dari liver baru lebih kecil sementara, tapi tetap untung dan liver lebih semangat live.</li>
+      <li><b>Anda tidak pernah keluar uang pribadi.</b> Bonus daftar, bonus beli pertama ${G.first_topup_bonus}%, bonus ajak teman dan bonus dari Headadmin masuk sebagai <b>token bonus</b>. Saat dipakai, bagian liver menjadi <b>poin bonus</b> yang tidak bisa dicairkan (tetap dihitung untuk level &amp; peringkat). Menit gratis juga tidak dibayar ke liver.</li>
+      <li>Liver hanya bisa mencairkan pendapatan dari token yang benar-benar dibeli. Ada pengaman tambahan: total pencairan tidak bisa melebihi total uang pembelian token yang sudah Anda konfirmasi.</li>
       <li>Pantau hasilnya di <a href="#/admin-profit" style="color:#d6246e;font-weight:700">Keuntungan</a>. Bila keuntungan terlalu turun, tekan "Kembalikan pengaturan sebelumnya".</li></ul></details></div>`;
   const f = (k, label, type = 'text', hint = '') => `<div class="field"><label>${label}</label><input class="input" name="${k}" type="${type}" value="${esc(s[k])}">${hint ? `<div class="small muted" style="margin-top:4px">${hint}</div>` : ''}</div>`;
   $('#main').innerHTML = `<h1>Pengaturan</h1>${growthCard}<form id="sf"><div class="grid g2 stack">

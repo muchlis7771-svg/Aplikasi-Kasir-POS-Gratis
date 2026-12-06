@@ -239,7 +239,7 @@ export class Hub extends DurableObject {
       "payout_number TEXT DEFAULT ''", "payout_name TEXT DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} } // sudah ada
     for (const col of ['rate INTEGER', 'published INTEGER NOT NULL DEFAULT 1', 'in_feed INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN ' + col); } catch {} }
     for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0', 'cam_rate INTEGER NOT NULL DEFAULT 0', 'lat REAL', 'lng REAL', "loc_district TEXT NOT NULL DEFAULT ''",
-      "loc_city TEXT NOT NULL DEFAULT ''", "loc_province TEXT NOT NULL DEFAULT ''", 'loc_hidden INTEGER NOT NULL DEFAULT 0', 'ref_by INTEGER', 'ref_paid INTEGER NOT NULL DEFAULT 0', 'loc_at INTEGER NOT NULL DEFAULT 0', "loc_src TEXT NOT NULL DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
+      "loc_city TEXT NOT NULL DEFAULT ''", "loc_province TEXT NOT NULL DEFAULT ''", 'loc_hidden INTEGER NOT NULL DEFAULT 0', 'ref_by INTEGER', 'ref_paid INTEGER NOT NULL DEFAULT 0', 'bonus_tokens INTEGER NOT NULL DEFAULT 0', 'bonus_earnings INTEGER NOT NULL DEFAULT 0', 'loc_at INTEGER NOT NULL DEFAULT 0', "loc_src TEXT NOT NULL DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
     for (const col of ['bg INTEGER NOT NULL DEFAULT 0', "video TEXT NOT NULL DEFAULT ''", 'font INTEGER NOT NULL DEFAULT 0', "privacy TEXT NOT NULL DEFAULT 'public'"]) { try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN ' + col); } catch {} }
     if (!this.one("SELECT value FROM settings WHERE key='growth_v1'")) { // Mode Pertumbuhan jadi bawaan (sekali), simpan cadangan agar bisa dikembalikan
       const cur = this.allSettings(), bak = {}; for (const k of Object.keys(GROWTH_PRESET)) bak[k] = cur[k];
@@ -291,6 +291,18 @@ export class Hub extends DurableObject {
   }
   allSettings() { const o = { ...DEFAULT_SETTINGS }; for (const r of this.all('SELECT key,value FROM settings')) o[r.key] = r.value; return o; }
   getUser(id) { return this.one('SELECT * FROM users WHERE id=?', id); }
+  // token bonus (daftar, beli pertama, ajak teman, bonus admin) bukan uang: dipakai lebih dulu,
+  // dan bagian liver dari token bonus masuk "poin bonus" yang tidak bisa dicairkan.
+  addBonus(uid, amt) { this.run('UPDATE users SET tokens=tokens+?, bonus_tokens=bonus_tokens+? WHERE id=?', amt, amt, uid); }
+  spend(payer, liverId, kind, cost) {
+    const bonusUsed = Math.min(Math.max(0, Math.min(payer.bonus_tokens || 0, payer.tokens)), cost), paid = cost - bonusUsed;
+    const comm = liverId ? this.commOf(kind, liverId) : 100;
+    const share = Math.floor(cost * (100 - comm) / 100), paidShare = Math.floor(paid * (100 - comm) / 100), bonusShare = share - paidShare;
+    this.run('UPDATE users SET tokens=tokens-?, bonus_tokens=bonus_tokens-? WHERE id=?', cost, bonusUsed, payer.id);
+    this.revenue(kind, payer.id, liverId, paid, paidShare);
+    if (liverId) this.run('UPDATE users SET earnings=earnings+?, bonus_earnings=bonus_earnings+? WHERE id=?', paidShare, bonusShare, liverId);
+    return { share, paidShare, bonusShare, bonusUsed };
+  }
   ledger(uid, kind, amount, note = '') { this.run('INSERT INTO ledger(user_id,kind,amount,note,created_at) VALUES(?,?,?,?,?)', uid, kind, amount, note, now()); }
   freeLeft(u) {
     if (!u || u.role !== 'visitor') return 0;
@@ -302,7 +314,7 @@ export class Hub extends DurableObject {
   // Tier pengunjung berdasarkan saldo token (saldo persisnya tidak pernah ditampilkan ke liver)
   tier(u) {
     if (!u || u.role !== 'visitor') return '';
-    const t = u.tokens || 0;
+    const t = Math.max(0, (u.tokens || 0) - (u.bonus_tokens || 0));
     return t >= this.num('tier_diamond') ? 'diamond' : t >= this.num('tier_gold') ? 'gold' : t >= this.num('tier_silver') ? 'silver' : 'member';
   }
   publicUser(u, extra = {}) {
@@ -316,7 +328,7 @@ export class Hub extends DurableObject {
     return `${u.payout_method === 'ewallet' ? 'E-wallet' : 'Bank'} ${u.payout_provider} ${u.payout_number} a.n. ${u.payout_name}`;
   }
   selfUser(u) {
-    return { ...this.publicUser(u), email: u.email, phone: u.phone, tokens: u.tokens, earnings: u.earnings,
+    return { ...this.publicUser(u), email: u.email, phone: u.phone, tokens: u.tokens, earnings: u.earnings, bonus_tokens: Math.min(u.bonus_tokens || 0, u.tokens || 0), bonus_earnings: u.bonus_earnings || 0,
       bank_info: this.payoutText(u), payout: { method: u.payout_method || 'bank', provider: u.payout_provider || '', number: u.payout_number || '', name: u.payout_name || '' },
       created_at: u.created_at, free_left: this.freeLeft(u), xp: u.xp || 0,
       location: { set: u.lat != null, hidden: !!u.loc_hidden, district: u.loc_district || '', city: u.loc_city || '', province: u.loc_province || '', at: u.loc_at || 0, src: u.loc_src || '' } };
@@ -390,17 +402,15 @@ export class Hub extends DurableObject {
       this.run('UPDATE sessions_log SET minutes=minutes+1, free_minutes=free_minutes+1 WHERE id=?', b.logId);
     } else {
       if (payer.tokens < b.rate) return false;
-      const share = b.liverId ? Math.floor(b.rate * (100 - this.commOf(b.kind, b.liverId)) / 100) : 0;
-      this.run('UPDATE users SET tokens=tokens-? WHERE id=?', b.rate, payer.id);
-      this.revenue(b.kind, payer.id, b.liverId, b.rate, share);
+      const sp = this.spend(payer, b.liverId, b.kind, b.rate);
       this.run('UPDATE sessions_log SET minutes=minutes+1, tokens=tokens+? WHERE id=?', b.rate, b.logId);
       const label = { call: 'Video call', live: 'Nonton live', rec: 'Nonton rekaman', cam: 'Cam-to-cam' }[b.kind];
       const lname = b.liverId ? this.getUser(b.liverId)?.name || '' : 'JVC';
       this.ledger(payer.id, b.kind, -b.rate, `${label} ${lname}`);
       this.run('UPDATE users SET xp=xp+? WHERE id=?', b.rate, payer.id);
       if (b.liverId) {
-        this.run('UPDATE users SET earnings=earnings+?, xp=xp+? WHERE id=?', share, b.rate, b.liverId);
-        this.ledger(b.liverId, 'earn', share, `${label} oleh ${payer.name}`);
+        this.run('UPDATE users SET xp=xp+? WHERE id=?', b.rate, b.liverId);
+        this.ledger(b.liverId, 'earn', sp.share, `${label} oleh ${payer.name}${sp.bonusShare ? ` (${sp.bonusShare} poin bonus)` : ''}`);
         this.pushUser(b.liverId);
       }
     }
@@ -699,12 +709,11 @@ export class Hub extends DurableObject {
     if (!(room && room.viewers.has(uid)) && !call) return { error: 'Kirim gift saat menonton live atau video call' };
     const qty = Math.max(1, Math.min(99, parseInt(d.qty) || 1)); const cost = g.c * qty;
     if (u.tokens < cost) return { error: `Token kurang. Gift ${g.n} x${qty} butuh ${cost} token.`, needTokens: true };
-    const share = Math.floor(cost * (100 - this.commOf('gift', liver.id)) / 100);
-    this.run('UPDATE users SET tokens=tokens-?, xp=xp+? WHERE id=?', cost, cost, u.id);
-    this.revenue('gift', u.id, liver.id, cost, share);
-    this.run('UPDATE users SET earnings=earnings+?, xp=xp+? WHERE id=?', share, cost, liver.id);
+    const sp = this.spend(u, liver.id, 'gift', cost), share = sp.share;
+    this.run('UPDATE users SET xp=xp+? WHERE id=?', cost, u.id);
+    this.run('UPDATE users SET xp=xp+? WHERE id=?', cost, liver.id);
     this.ledger(u.id, 'gift', -cost, `Gift ${g.e} ${g.n} x${qty} untuk ${liver.name}`);
-    this.ledger(liver.id, 'earn', share, `Gift ${g.e} ${g.n} x${qty} dari ${u.name}`);
+    this.ledger(liver.id, 'earn', share, `Gift ${g.e} ${g.n} x${qty} dari ${u.name}${sp.bonusShare ? ` (${sp.bonusShare} poin bonus)` : ''}`);
     this.pushUser(u.id); this.pushUser(liver.id);
     const ev = { liverId: liver.id, gift: g, qty, from: { id: u.id, name: u.name, tier: this.tier(u), level: levelOf(u.xp + cost) } };
     if (room && room.viewers.has(uid)) this.emitRoom(liver.id, 'gift', ev);
@@ -836,7 +845,7 @@ export class Hub extends DurableObject {
       series.push({ day: new Date(a + 7 * 3600e3).toISOString().slice(0, 10), commission: rv.c, spent: rv.g, sales_rp: sl, payouts_rp: po });
     }
     const top = this.all(`SELECT u.id,u.name, SUM(r.admin_cut) cut, SUM(r.gross) gross FROM revenue r JOIN users u ON u.id=r.liver_id WHERE r.created_at>=? GROUP BY u.id ORDER BY cut DESC LIMIT 10`, dayStart - 29 * DAY);
-    const liab = this.one("SELECT COALESCE(SUM(CASE WHEN role='visitor' THEN tokens END),0) v, COALESCE(SUM(CASE WHEN role='liver' THEN earnings END),0) l FROM users");
+    const liab = this.one("SELECT COALESCE(SUM(CASE WHEN role='visitor' THEN MAX(0,tokens-bonus_tokens) END),0) v, COALESCE(SUM(CASE WHEN role='liver' THEN earnings END),0) l FROM users");
     const pendW = this.one("SELECT COALESCE(SUM(amount),0) a, COUNT(*) n FROM withdrawals WHERE status='pending'");
     return { token_price: price, payout_price: payPrice, commission: this.num('commission'), commission_by_kind: Object.fromEntries(kinds.map((k) => [k, this.commOf(k)])),
       today: range(dayStart), week: range(dayStart - 6 * DAY), month: range(dayStart - 29 * DAY), all: range(0), series, top_livers: top,
@@ -933,9 +942,9 @@ export class Hub extends DurableObject {
     if (this.one('SELECT id FROM users WHERE email=? OR phone=?', email, phone)) fail('Email / No WA sudah terdaftar, silakan login');
     const hash = await hashPass(String(password));
     const bonus = role === 'visitor' ? this.num('welcome_bonus') : 0;
-    const uid = this.insert(`INSERT INTO users(role,name,email,phone,pass_hash,gender,tokens,live_rate,call_rate,created_at,last_seen)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?)`, role, String(name).trim().slice(0, 40), email, phone, hash, ['L', 'P'].includes(gender) ? gender : '',
-      bonus, this.num('default_live_rate'), this.num('default_call_rate'), now(), now());
+    const uid = this.insert(`INSERT INTO users(role,name,email,phone,pass_hash,gender,tokens,bonus_tokens,live_rate,call_rate,created_at,last_seen)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, role, String(name).trim().slice(0, 40), email, phone, hash, ['L', 'P'].includes(gender) ? gender : '',
+      bonus, bonus, this.num('default_live_rate'), this.num('default_call_rate'), now(), now());
     if (bonus) this.ledger(uid, 'bonus', bonus, 'Bonus pendaftaran');
     const refU = parseInt(ref) ? this.getUser(parseInt(ref)) : null;
     if (refU && refU.role !== 'admin' && role === 'visitor') this.run('UPDATE users SET ref_by=? WHERE id=?', refU.id, uid);
@@ -1018,6 +1027,11 @@ export class Hub extends DurableObject {
     const tokens = parseInt(b.tokens);
     if (!tokens || tokens < this.num('min_withdraw')) fail(`Minimal pencairan ${this.num('min_withdraw')} token`);
     if (tokens > u.earnings) fail('Pendapatan tidak cukup');
+    // pengaman: total pencairan tidak boleh melebihi uang pembelian token yang benar-benar masuk
+    const amount = tokens * this.num('liver_payout_price');
+    const inn = this.one("SELECT COALESCE(SUM(amount),0) a FROM orders WHERE status='approved'").a;
+    const out = this.one("SELECT COALESCE(SUM(amount),0) a FROM withdrawals WHERE status IN ('pending','paid')").a;
+    if (out + amount > inn) fail('Pencairan belum bisa diproses saat ini. Silakan coba lagi nanti atau hubungi Headadmin.');
     const bank = this.payoutText(u).trim(); if (!bank) fail('Simpan dulu rekening / e-wallet kamu di Profil');
     this.run('UPDATE users SET earnings=earnings-? WHERE id=?', tokens, u.id);
     this.run('INSERT INTO withdrawals(user_id,tokens,amount,bank_info,created_at) VALUES(?,?,?,?,?)', u.id, tokens, tokens * this.num('liver_payout_price'), bank.slice(0, 200), now());
@@ -1040,8 +1054,9 @@ export class Hub extends DurableObject {
       const u = this.getUser(+r[1]); const amt = parseInt(b.tokens);
       if (!u || u.role === 'admin') fail('User tidak ditemukan'); if (!amt) fail('Jumlah token tidak valid');
       const note = String(b.note || 'Bonus dari Headadmin').slice(0, 100);
-      if (u.role === 'liver' && b.target !== 'tokens') this.run('UPDATE users SET earnings=MAX(0,earnings+?) WHERE id=?', amt, u.id);
-      else this.run('UPDATE users SET tokens=MAX(0,tokens+?) WHERE id=?', amt, u.id);
+      if (u.role === 'liver' && b.target !== 'tokens') { if (amt > 0) this.run('UPDATE users SET bonus_earnings=bonus_earnings+? WHERE id=?', amt, u.id); else this.run('UPDATE users SET earnings=MAX(0,earnings+?) WHERE id=?', amt, u.id); }
+      else if (amt > 0) this.addBonus(u.id, amt);
+      else this.run('UPDATE users SET tokens=MAX(0,tokens+?), bonus_tokens=MIN(bonus_tokens,MAX(0,tokens+?)) WHERE id=?', amt, amt, u.id);
       this.ledger(u.id, 'bonus', amt, note); this.pushUser(u.id);
       this.notify(u.id, `🎁 Kamu menerima bonus ${amt} token dari Headadmin. ${note}`);
       return { user: this.selfUser(this.getUser(u.id)) };
@@ -1066,14 +1081,14 @@ export class Hub extends DurableObject {
         this.ledger(o.user_id, 'topup', o.tokens, `Pembelian #${o.id}`);
         const first = !this.one("SELECT id FROM orders WHERE user_id=? AND status='approved' AND id<>?", o.user_id, o.id);
         const fb = first ? Math.floor(o.tokens * Math.max(0, Math.min(100, this.num('first_topup_bonus'))) / 100) : 0;
-        if (fb > 0) { this.run('UPDATE users SET tokens=tokens+? WHERE id=?', fb, o.user_id); this.ledger(o.user_id, 'bonus', fb, `Bonus isi ulang pertama ${this.num('first_topup_bonus')}%`); this.notify(o.user_id, `🎁 Bonus isi ulang pertama: +${fb} token!`); }
+        if (fb > 0) { this.addBonus(o.user_id, fb); this.ledger(o.user_id, 'bonus', fb, `Bonus isi ulang pertama ${this.num('first_topup_bonus')}%`); this.notify(o.user_id, `🎁 Bonus isi ulang pertama: +${fb} token!`); }
         const buyer = this.getUser(o.user_id), rb = this.num('referral_bonus');
         if (first && buyer.ref_by && !buyer.ref_paid && rb > 0) {
-          this.run('UPDATE users SET tokens=tokens+?, ref_paid=1 WHERE id=?', rb, buyer.id); this.ledger(buyer.id, 'bonus', rb, 'Bonus diajak teman');
+          this.addBonus(buyer.id, rb); this.run('UPDATE users SET ref_paid=1 WHERE id=?', buyer.id); this.ledger(buyer.id, 'bonus', rb, 'Bonus diajak teman');
           const inv = this.getUser(buyer.ref_by);
           if (inv) {
-            if (inv.role === 'liver') { this.run('UPDATE users SET earnings=earnings+? WHERE id=?', rb, inv.id); }
-            else this.run('UPDATE users SET tokens=tokens+? WHERE id=?', rb, inv.id);
+            if (inv.role === 'liver') this.run('UPDATE users SET bonus_earnings=bonus_earnings+? WHERE id=?', rb, inv.id);
+            else this.addBonus(inv.id, rb);
             this.ledger(inv.id, 'bonus', rb, `Bonus ajak teman (${buyer.name})`); this.notify(inv.id, `🎉 ${buyer.name} bergabung lewat ajakanmu. Bonus +${rb} token!`); this.pushUser(inv.id);
           }
         }
