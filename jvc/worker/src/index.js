@@ -74,6 +74,11 @@ export default {
         if (lat.code > appVer) return json({ error: 'Versi JVC kamu sudah lama. Silakan update aplikasi dulu.', update: true }, 426);
       }
       const stub = env.HUB.get(env.HUB.idFromName('global'));
+      if (url.pathname === '/api/me/location' && req.cf) {
+        const h = new Headers(req.headers), cf = req.cf;
+        for (const [k, v] of [['x-geo-lat', cf.latitude], ['x-geo-lng', cf.longitude], ['x-geo-city', cf.city], ['x-geo-region', cf.region], ['x-geo-country', cf.country]]) if (v) h.set(k, encodeURIComponent(String(v)));
+        return stub.fetch(new Request(req, { headers: h }));
+      }
       return stub.fetch(req);
     }
     return env.ASSETS.fetch(req);
@@ -209,6 +214,7 @@ CREATE INDEX IF NOT EXISTS idx_rev_time ON revenue(created_at);
 CREATE TABLE IF NOT EXISTS live_history(id INTEGER PRIMARY KEY AUTOINCREMENT, liver_id INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL,
   ended_at INTEGER, peak INTEGER NOT NULL DEFAULT 0, unique_viewers INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, admin_cut INTEGER NOT NULL DEFAULT 0,
   ended_by TEXT NOT NULL DEFAULT '', clip_id INTEGER);
+CREATE TABLE IF NOT EXISTS geo_cache(k TEXT PRIMARY KEY, district TEXT, city TEXT, province TEXT, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS rec_usage(user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day));`;
 
 // ---------------------------------------------------------------- Durable Object
@@ -221,7 +227,8 @@ export class Hub extends DurableObject {
     for (const col of ["source TEXT DEFAULT ''", 'views INTEGER NOT NULL DEFAULT 0', "payout_method TEXT DEFAULT ''", "payout_provider TEXT DEFAULT ''",
       "payout_number TEXT DEFAULT ''", "payout_name TEXT DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} } // sudah ada
     for (const col of ['rate INTEGER', 'published INTEGER NOT NULL DEFAULT 1', 'in_feed INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN ' + col); } catch {} }
-    for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0', 'cam_rate INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
+    for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0', 'cam_rate INTEGER NOT NULL DEFAULT 0', 'lat REAL', 'lng REAL', "loc_district TEXT NOT NULL DEFAULT ''",
+      "loc_city TEXT NOT NULL DEFAULT ''", "loc_province TEXT NOT NULL DEFAULT ''", 'loc_hidden INTEGER NOT NULL DEFAULT 0', 'loc_at INTEGER NOT NULL DEFAULT 0', "loc_src TEXT NOT NULL DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
     for (const col of ['bg INTEGER NOT NULL DEFAULT 0', "video TEXT NOT NULL DEFAULT ''", 'font INTEGER NOT NULL DEFAULT 0', "privacy TEXT NOT NULL DEFAULT 'public'"]) { try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN ' + col); } catch {} }
     if (!this.one("SELECT value FROM settings WHERE key='revenue_v1'")) {
       const c = this.num('commission');
@@ -289,7 +296,8 @@ export class Hub extends DurableObject {
   selfUser(u) {
     return { ...this.publicUser(u), email: u.email, phone: u.phone, tokens: u.tokens, earnings: u.earnings,
       bank_info: this.payoutText(u), payout: { method: u.payout_method || 'bank', provider: u.payout_provider || '', number: u.payout_number || '', name: u.payout_name || '' },
-      created_at: u.created_at, free_left: this.freeLeft(u), xp: u.xp || 0 };
+      created_at: u.created_at, free_left: this.freeLeft(u), xp: u.xp || 0,
+      location: { set: u.lat != null, hidden: !!u.loc_hidden, district: u.loc_district || '', city: u.loc_city || '', province: u.loc_province || '', at: u.loc_at || 0, src: u.loc_src || '' } };
   }
   async seedAdmin() {
     if (this.one("SELECT id FROM users WHERE role='admin'")) return;
@@ -505,9 +513,11 @@ export class Hub extends DurableObject {
     if (p === '/logout') { this.run('DELETE FROM sessions WHERE token=?', token); return { ok: 1 }; }
     if (p === '/me' && m === 'GET') return { user: this.selfUser(me) };
     if (p === '/me' && m === 'PUT') return this.updateMe(me, body);
+    if (p === '/me/location' && m === 'POST') return this.setLocation(me, body, req);
+    if (p === '/nearby' && m === 'GET') return this.nearby(me, q);
     if (p === '/livers') { const out = this.livers();
       const sts = new Map(this.all("SELECT user_id, text FROM statuses WHERE id IN (SELECT MAX(id) FROM statuses WHERE created_at>=? AND privacy='public' GROUP BY user_id) AND text<>''", now() - 86400e3).map((x) => [x.user_id, x.text]));
-      out.livers.forEach((l) => (l.status_text = sts.get(l.id) || '')); const f = new Set(this.all('SELECT liver_id FROM follows WHERE user_id=?', me.id).map((x) => x.liver_id)); out.livers.forEach((l) => (l.following = f.has(l.id))); return out; }
+      out.livers.forEach((l) => (l.status_text = sts.get(l.id) || '')); const f = new Set(this.all('SELECT liver_id FROM follows WHERE user_id=?', me.id).map((x) => x.liver_id)); out.livers.forEach((l) => (l.following = f.has(l.id))); out.livers = this.withDist(me, out.livers).map(({ _km, ...l }) => l); return out; }
     if (p === '/support') { const a = this.one("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1"); return { admin: { id: a.id, name: 'Headadmin', role: 'admin' } }; }
     if (p === '/clips') return { clips: this.clipList() };
     if (p === '/channels') return { channels: this.channelList().map(({ hidden, ...c }) => c) };
@@ -715,6 +725,66 @@ export class Hub extends DurableObject {
     const rankOf = (g) => (g.user_id === me.id ? 0 : g.following ? 1 : 2);
     list.sort((a, b) => rankOf(a) - rankOf(b) || b.last - a.last);
     return { stories: list.slice(0, 60) };
+  }
+  // ---- Lokasi: hanya disimpan kasar (dibulatkan ~1 km). Pengguna lain hanya melihat jarak (dibulatkan) dan,
+  // bila jauh, nama kecamatan/kota/provinsi. Koordinat tidak pernah dikirim ke pengguna lain.
+  async reverseGeo(lat, lng) {
+    const k = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+    const c = this.one('SELECT * FROM geo_cache WHERE k=?', k); if (c) return c;
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=id&lat=${lat}&lon=${lng}`,
+        { headers: { 'User-Agent': 'JVC-App/1.0 (+https://jvc.muchlis7771.workers.dev)' }, signal: AbortSignal.timeout(6000) });
+      if (!r.ok) return null;
+      const a = (await r.json()).address || {};
+      const clean = (x) => String(x || '').replace(/^(Kecamatan|Kota|Kabupaten|Provinsi)\s+/i, '').slice(0, 60);
+      const out = { district: clean(a.city_district || a.suburb || a.municipality || a.village || a.town), city: String(a.city || a.county || a.regency || a.town || '').slice(0, 60), province: clean(a.state || a.region) };
+      this.run('INSERT OR REPLACE INTO geo_cache(k,district,city,province,at) VALUES(?,?,?,?,?)', k, out.district, out.city, out.province, now());
+      return out;
+    } catch { return null; }
+  }
+  async setLocation(me, b, req) {
+    let lat = +b.lat, lng = +b.lng, src = 'gps';
+    if ('hidden' in b) this.run('UPDATE users SET loc_hidden=? WHERE id=?', b.hidden ? 1 : 0, me.id);
+    if (!(isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng))) {
+      const g = (k) => decodeURIComponent(req.headers.get('x-geo-' + k) || '');
+      lat = +g('lat'); lng = +g('lng'); src = 'ip';
+      if (!(isFinite(lat) && isFinite(lng) && (lat || lng))) return { user: this.selfUser(this.getUser(me.id)), located: false };
+      if (b.only_if_empty && me.lat != null) return { user: this.selfUser(this.getUser(me.id)), located: true };
+    }
+    lat = Math.round(lat * 100) / 100; lng = Math.round(lng * 100) / 100;
+    const geo = (await this.reverseGeo(lat, lng)) || {};
+    const g = (k) => decodeURIComponent(req.headers.get('x-geo-' + k) || '');
+    const city = geo.city || (src === 'ip' ? g('city') : '') || me.loc_city || '', province = geo.province || (src === 'ip' ? g('region') : '') || me.loc_province || '';
+    this.run('UPDATE users SET lat=?, lng=?, loc_district=?, loc_city=?, loc_province=?, loc_at=?, loc_src=? WHERE id=?', lat, lng, geo.district || '', city, province, now(), src, me.id);
+    if (!me.city && city) this.run('UPDATE users SET city=? WHERE id=?', city.slice(0, 40), me.id);
+    return { user: this.selfUser(this.getUser(me.id)), located: true };
+  }
+  distInfo(a, b) {
+    if (a.lat == null || b.lat == null) return null;
+    const R = 6371, toR = (x) => (x * Math.PI) / 180, dLat = toR(b.lat - a.lat), dLng = toR(b.lng - a.lng);
+    const km = 2 * R * Math.asin(Math.sqrt(Math.sin(dLat / 2) ** 2 + Math.cos(toR(a.lat)) * Math.cos(toR(b.lat)) * Math.sin(dLng / 2) ** 2));
+    const r = km < 1.5 ? 1 : km < 10 ? Math.round(km) : km < 100 ? Math.round(km / 5) * 5 : Math.round(km / 10) * 10;
+    const far = km >= 30 || (a.loc_province && b.loc_province && a.loc_province !== b.loc_province) || (km >= 15 && a.loc_city && b.loc_city && a.loc_city !== b.loc_city);
+    const area = far ? [b.loc_district, b.loc_city, b.loc_province].filter(Boolean).join(', ') : '';
+    return { km: Math.round(km * 10) / 10, label: `${km < 1.5 ? '< 1,5' : '± ' + r.toLocaleString('id-ID')} km`, area, far: !!far };
+  }
+  withDist(me, list) {
+    const meU = this.getUser(me.id);
+    return list.map((x) => { const u = this.getUser(x.id); const d = !u || u.loc_hidden || meU.loc_hidden ? null : this.distInfo(meU, u); return { ...x, dist: d ? { label: d.label, area: d.area, far: d.far } : null, _km: d ? d.km : 1e9 }; });
+  }
+  nearby(me, q) {
+    const role = me.role === 'liver' ? 'visitor' : 'liver';
+    const meU = this.getUser(me.id);
+    if (meU.lat == null) return { needLocation: true, users: [] };
+    if (meU.loc_hidden) return { hidden: true, users: [] };
+    const rows = this.all(`SELECT * FROM users WHERE role=? AND banned=0 AND loc_hidden=0 AND lat IS NOT NULL AND id<>? AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`,
+      role, me.id, meU.lat - 15, meU.lat + 15, meU.lng - 15, meU.lng + 15);
+    const out = rows.map((u) => ({ u, d: this.distInfo(meU, u) })).sort((a, b) => a.d.km - b.d.km).slice(0, Math.min(60, parseInt(q.limit) || 30))
+      .map(({ u, d }) => {
+        const base = role === 'liver' ? this.publicUser(u) : { id: u.id, name: u.name, avatar: u.avatar, gender: u.gender, tier: this.tier(u), level: levelOf(u.xp), online: this.presence.has(u.id), role: 'visitor' };
+        return { ...base, dist: { label: d.label, area: d.area, far: d.far } };
+      });
+    return { users: out, me: { district: meU.loc_district, city: meU.loc_city, province: meU.loc_province } };
   }
   // ---- Laporan keuntungan Headadmin (komisi token + penjualan token + pencairan liver)
   profit(q) {

@@ -492,3 +492,38 @@ label.opick.on{border-color:#ff4d8d;background:#fff0f6;color:#c2185b}
 .creq>div{flex:1}
 #cambtn.on{background:#ff4d8d!important}
 .pbar:hover rect+rect,.pbar:hover rect:last-of-type{fill:#a21caf}
+
+/* ---- lokasi & izin */
+.permhero{font-size:44px;width:76px;height:76px;margin:0 auto 6px;border-radius:24px;display:grid;place-items:center;background:var(--grad);box-shadow:0 14px 34px rgba(255,45,135,.4)}
+.permrow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.permrow>span{font-size:24px;width:40px;height:40px;flex-shrink:0;border-radius:12px;display:grid;place-items:center;background:var(--card2)}
+.nearrow{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x mandatory;scrollbar-width:none}
+.nearrow::-webkit-scrollbar{display:none}
+.ncard{position:relative;flex:0 0 118px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:14px 8px 12px;border-radius:18px;background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);transition:transform .2s,box-shadow .2s}
+.ncard .avatar{width:56px;height:56px;font-size:22px}
+.ncard b{font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ncard .ndist{font-size:12px;font-weight:800;color:var(--pink)}
+.ncard .narea{font-size:10.5px;color:var(--muted);line-height:1.25}
+.ncard .ndot{position:absolute;top:12px;right:30px;width:11px;height:11px;border-radius:50%;background:var(--green);border:2px solid var(--card2)}
+.ncard .flive{position:absolute;top:8px;left:8px;font-style:normal;font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:6px;background:var(--red)}
+.ldist{color:#fff;font-weight:700;margin-top:2px}
+
+/* ---- tampilan berdimensi: kaca, kedalaman, miring 3D, transisi */
+.pagein{animation:pagein .38s cubic-bezier(.2,.8,.2,1)}
+@keyframes pagein{from{opacity:0;transform:translateY(14px) scale(.99)}to{opacity:1;transform:none}}
+body.fx::before{content:'';position:fixed;inset:-20%;z-index:-1;pointer-events:none;background:radial-gradient(40% 35% at 20% 20%,rgba(168,85,247,.28),transparent 70%),radial-gradient(35% 30% at 80% 30%,rgba(255,45,135,.22),transparent 70%),radial-gradient(40% 35% at 50% 85%,rgba(34,211,238,.14),transparent 70%);animation:aurora 22s ease-in-out infinite alternate}
+@keyframes aurora{0%{transform:translate3d(0,0,0) rotate(0)}50%{transform:translate3d(3%,-2%,0) rotate(6deg)}100%{transform:translate3d(-3%,2%,0) rotate(-4deg)}}
+body.fx .card,body.fx .stat{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 14px 34px rgba(10,0,40,.35)}
+body.fx .topbar,body.fx .bottomnav{backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4)}
+body.fx .lcard,body.fx .hcard,body.fx .ncard,body.fx .stat,body.fx .quick a{transform-style:preserve-3d;will-change:transform;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+body.fx .lcard::after,body.fx .ncard::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(260px circle at var(--gx,50%) var(--gy,0%),rgba(255,255,255,.16),transparent 45%);opacity:0;transition:opacity .25s}
+body.fx .lcard:hover::after,body.fx .ncard:hover::after{opacity:1}
+body.fx .lcard:hover,body.fx .ncard:hover{box-shadow:0 22px 50px rgba(10,0,40,.55),0 0 0 1px rgba(255,255,255,.08)}
+body.fx .lcard:active,body.fx .ncard:active,body.fx .hcard:active,body.fx .quick a:active{transform:scale(.96)!important;transition-duration:.08s}
+body.fx .lcard.islive{box-shadow:0 0 0 2px rgba(255,77,109,.55),0 16px 40px rgba(255,45,135,.3);animation:livepulse 2.4s ease-in-out infinite}
+@keyframes livepulse{50%{box-shadow:0 0 0 3px rgba(255,77,109,.8),0 20px 46px rgba(255,45,135,.45)}}
+body.fx .btn.primary{background-size:200% 200%;animation:gradmove 6s ease infinite}
+@keyframes gradmove{50%{background-position:100% 50%}}
+body.fx .modal{animation:modalin .3s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes modalin{from{opacity:0;transform:translateY(20px) scale(.94)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.pagein{animation:none}}

@@ -13,7 +13,7 @@ const post = async (p, body) => { const r = await fetch(B + '/api' + p, { method
   const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
   const page = async (tok) => {
     const c = await browser.newContext({ viewport: { width: 480, height: 800 }, permissions: ['camera', 'microphone'] });
-    await c.addInitScript((t) => localStorage.setItem('jvc_token', t), tok);
+    await c.addInitScript((t) => { localStorage.setItem('jvc_token', t); localStorage.setItem('jvc_perm_v1', 'done'); }, tok);
     const p = await c.newPage(); p.on('pageerror', (e) => console.log('PAGEERR', e.message)); return p;
   };
   const liver = await post('/register', { name: 'Uji Liver', login: `ujiliver${sfx}@uji.id`, password: 'rahasia1', role: 'liver' });

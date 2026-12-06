@@ -95,7 +95,9 @@ async function boot() {
     if (S.me && S.me.role === 'admin' && isNativeApp) { logoutLocal(true); toast('Headadmin silakan login lewat browser (web JVC).', 'err'); }
     if (S.me) connectSocket();
   }
-  render();
+  FX.init();
+  await render();
+  if (S.me) setTimeout(() => Perm.onboard(), 600);
 }
 // APK: cek versi terbaru di server; bila ada, wajib update (unduh APK baru dari server)
 async function checkAppUpdate() {
@@ -156,7 +158,7 @@ function logoutLocal(silent) {
 }
 function setSession(d) {
   if (d.user.role === 'admin' && isNativeApp) { toast('Akun Headadmin hanya bisa dipakai lewat browser (web JVC).', 'err'); return; }
-  S.token = d.token; S.me = d.user; localStorage.setItem('jvc_token', d.token); connectSocket();
+  S.token = d.token; S.me = d.user; localStorage.setItem('jvc_token', d.token); connectSocket(); setTimeout(() => Perm.onboard(), 1200);
   location.hash = S.me.role === 'admin' ? '#/admin' : S.me.role === 'liver' ? '#/studio' : '#/home';
   render();
 }
@@ -331,6 +333,7 @@ async function render(soft) {
   if (!main || !soft) $('#app').innerHTML = shell('<div class="empty"><div class="big">⏳</div>Memuat...</div>');
   updateChrome();
   try { await VIEWS[route](...args); } catch (e) { $('#main').innerHTML = `<div class="empty"><div class="big">⚠️</div>${esc(e.message)}</div>`; }
+  if (!soft) { const m = $('#main'); if (m) { m.classList.remove('pagein'); void m.offsetWidth; m.classList.add('pagein'); } }
   updateChrome();
 }
 
@@ -414,11 +417,90 @@ VIEWS.register = (pre) => {
 };
 
 // ------------------------------------------------------------------ visitor / common views
+// ---- Lokasi & izin: minta izin lokasi, kamera, mikrofon saat pertama buka (dengan penjelasan).
+// Lokasi dikirim ke server lalu dibulatkan (~1 km); pengguna lain hanya melihat jarak kira-kira / nama daerah.
+const Geo = {
+  get(timeout = 12000) {
+    return new Promise((ok) => {
+      if (!navigator.geolocation) return ok(null);
+      navigator.geolocation.getCurrentPosition((p) => ok(p.coords), () => ok(null), { enableHighAccuracy: false, timeout, maximumAge: 10 * 60e3 });
+    });
+  },
+  async update(force) {
+    if (!S.me || S.me.role === 'admin') return;
+    const last = S.me.location?.at || 0;
+    if (!force && Date.now() - last < 3 * 3600e3 && S.me.location?.src === 'gps') return;
+    const c = await this.get();
+    try {
+      const r = await api('/me/location', { body: c ? { lat: c.latitude, lng: c.longitude } : { only_if_empty: !force } });
+      if (r.user) S.me = { ...S.me, ...r.user };
+      return { ok: !!c, located: r.located };
+    } catch { return { ok: false }; }
+  },
+  label(u) { const d = u?.dist; if (!d) return ''; return d.far && d.area ? `📍 ${d.label} · ${esc(d.area)}` : `📍 ${d.label}`; },
+};
+const Perm = {
+  KEY: 'jvc_perm_v1',
+  async onboard() {
+    if (!S.me || S.me.role === 'admin') return;
+    if (localStorage.getItem(this.KEY)) { Geo.update(); return; }
+    const isL = S.me.role === 'liver';
+    modal(`<div style="text-align:center"><div class="permhero">🔐</div><h2>Izinkan akses</h2><p class="muted" style="margin-top:-4px">Supaya JVC berjalan lancar, izinkan akses berikut. Kamu bisa mengubahnya kapan saja.</p></div>
+      <div class="permrow"><span>📍</span><div><b>Lokasi</b><div class="small muted">Menampilkan ${isL ? 'pengunjung' : 'liver'} terdekat. Orang lain hanya melihat jarak kira-kira (± km) atau nama daerah, tidak pernah titik lokasimu.</div></div></div>
+      <div class="permrow"><span>📷</span><div><b>Kamera</b><div class="small muted">${isL ? 'Untuk siaran live dan video call.' : 'Untuk video call dan cam-to-cam dengan liver.'}</div></div></div>
+      <div class="permrow"><span>🎙️</span><div><b>Mikrofon</b><div class="small muted">Agar suaramu terdengar jernih saat live dan video call.</div></div></div>
+      <button class="btn primary block" id="pgo" style="margin-top:14px">Izinkan semua</button><button class="btn ghost block" id="plater" style="margin-top:8px">Nanti saja</button>`, (el, close) => {
+      $('#plater', el).onclick = () => { localStorage.setItem(this.KEY, 'later'); close(); Geo.update(); };
+      $('#pgo', el).onclick = async () => {
+        const b = $('#pgo', el); b.disabled = true; b.textContent = 'Meminta izin…';
+        const g = await Geo.update(true);
+        try { const st = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); st.getTracks().forEach((t) => t.stop()); } catch {}
+        localStorage.setItem(this.KEY, 'done'); close();
+        toast(g?.ok ? 'Izin diberikan. Lokasi aktif ✓' : 'Lokasi tidak diizinkan, memakai perkiraan kota dari jaringan', g?.ok ? 'ok' : '');
+        if (S.route === 'home' || S.route === 'studio') render(true);
+      };
+    });
+  },
+};
+async function nearbyBlock(kind) {
+  const d = await api('/nearby?limit=24').catch(() => null); if (!d) return '';
+  const title = kind === 'liver' ? 'Pengunjung terdekat' : 'Liver terdekat';
+  if (d.hidden) return `<div class="section"><h2 class="sh">📍 ${title}</h2></div><div class="card small muted">Lokasimu disembunyikan. Aktifkan lagi di <a href="#/profile" style="color:#d6246e;font-weight:700">Profil</a> untuk melihat ${kind === 'liver' ? 'pengunjung' : 'liver'} terdekat.</div>`;
+  if (d.needLocation) return `<div class="section"><h2 class="sh">📍 ${title}</h2></div><div class="card row between wrap" style="gap:10px"><span class="small muted">Aktifkan lokasi untuk melihat ${kind === 'liver' ? 'pengunjung' : 'liver'} di sekitarmu.</span><button class="btn sm primary" data-geo>📍 Aktifkan lokasi</button></div>`;
+  const near = d.users;
+  const here = [d.me.district, d.me.city].filter(Boolean).join(', ');
+  return `<div class="section"><h2 class="sh">📍 ${title}</h2>${here ? `<span class="small muted">di sekitar ${esc(here)}</span>` : ''}</div>
+    ${near.length ? `<div class="nearrow">${near.map((u) => `<a class="ncard" href="#/${kind === 'liver' ? 'user' : u.live ? 'live' : 'user'}/${u.id}">${avatar(u)}${u.live ? '<i class="flive">LIVE</i>' : u.online ? '<i class="ndot"></i>' : ''}
+      <b>${esc(u.name)}</b>${kind === 'liver' ? tierBadge(u.tier) : lvBadge(u)}<span class="ndist">${esc(u.dist.label)}</span>${u.dist.far && u.dist.area ? `<span class="narea">${esc(u.dist.area)}</span>` : ''}</a>`).join('')}</div>`
+      : `<div class="card small muted">Belum ada ${kind === 'liver' ? 'pengunjung' : 'liver'} dengan lokasi aktif di sekitarmu.</div>`}`;
+}
+function bindGeoButtons() { $$('[data-geo]').forEach((b) => (b.onclick = async () => { b.disabled = true; const r = await Geo.update(true); toast(r?.ok ? 'Lokasi aktif ✓' : 'Izin lokasi ditolak. Memakai perkiraan kota dari jaringan.', r?.ok ? 'ok' : ''); render(true); })); }
+
+// ---- Efek tampilan "kedalaman": kartu miring 3D mengikuti jari/kursor, getar ringan saat tap, transisi halus.
+// Otomatis dimatikan di HP lemah atau bila pengguna memilih "kurangi gerakan".
+const FX = {
+  lite: matchMedia('(prefers-reduced-motion: reduce)').matches || (navigator.hardwareConcurrency || 8) <= 3 || (navigator.deviceMemory || 4) <= 2,
+  init() {
+    document.body.classList.toggle('fx', !this.lite); document.body.classList.toggle('lite', this.lite);
+    const sel = '.lcard,.hcard,.ncard,.stat,.quick a';
+    document.addEventListener('pointermove', (e) => {
+      if (this.lite || e.pointerType === 'touch') return;
+      const c = e.target.closest?.(sel); if (!c) return;
+      const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+      c.style.transform = `perspective(700px) rotateX(${(-y * 8).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg) translateZ(6px)`;
+      c.style.setProperty('--gx', `${(x + 0.5) * 100}%`); c.style.setProperty('--gy', `${(y + 0.5) * 100}%`);
+    }, { passive: true });
+    document.addEventListener('pointerout', (e) => { const c = e.target.closest?.(sel); if (c && !c.contains(e.relatedTarget)) c.style.transform = ''; }, { passive: true });
+    document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.btn,.nav a,.bnav a,.quick a,.lcard,.hcard,.ncard,.fbtn,.st-ring')) this.buzz(8); }, { passive: true });
+  },
+  buzz(p) { try { if (!this.lite && navigator.vibrate) navigator.vibrate(p); } catch {} },
+};
+
 function liverCard(l) {
   const bg = l.avatar ? `background-image:url('${esc(l.avatar)}')` : `background:linear-gradient(135deg,hsl(${(l.id * 67) % 360},70%,45%),hsl(${(l.id * 67 + 60) % 360},70%,35%))`;
   return `<a class="lcard ${l.live ? 'islive' : ''}" href="#/${l.live ? 'live' : 'user'}/${l.id}"><div class="ph" style="${bg}">${l.avatar ? '' : esc(l.name[0]?.toUpperCase())}</div>
     <div class="tl">${l.live ? '<span class="chip live">● LIVE</span>' : l.online ? (l.busy ? '<span class="chip">📞 Sibuk</span>' : '<span class="chip on">● Online</span>') : '<span class="chip off">○ Offline</span>'}${l.live ? `<span class="glass">👁 ${l.viewers}</span>` : ''}</div>
-    <div class="ov"><div class="nm">${esc(l.name)} ${lvBadge(l)}</div><div class="small" style="opacity:.85">${l.live ? esc(l.live_title) : esc(l.city || genderName[l.gender] || '')}</div>${l.status_text ? `<div class="small stx">💭 ${esc(l.status_text)}</div>` : ''}
+    <div class="ov"><div class="nm">${esc(l.name)} ${lvBadge(l)}</div><div class="small" style="opacity:.85">${l.live ? esc(l.live_title) : esc(l.city || genderName[l.gender] || '')}</div>${l.dist ? `<div class="small ldist">${Geo.label(l)}</div>` : ''}${l.status_text ? `<div class="small stx">💭 ${esc(l.status_text)}</div>` : ''}
     <div class="row small" style="margin-top:6px;gap:6px"><span class="chip token">${l.live ? '🔴' : '📹'} 🪙 ${l.live ? l.live_rate : l.call_rate}/mnt</span>${l.views ? `<span class="chip">🔥 ${fmtNum(l.views)}</span>` : ''}</div></div>
     ${S.me?.role === 'visitor' ? `<button class="fav" data-fav="${l.id}" title="Ikuti">${l.following ? '❤️' : '🤍'}</button>` : ''}</a>`;
 }
@@ -432,10 +514,12 @@ VIEWS.home = async () => {
   const H = (ico, t, extra = '') => `<div class="section"><h2 class="sh">${ICO[ico]}${t}</h2>${extra}</div>`;
   const pop = [...livers].filter((l) => l.views > 0).sort((x, y) => y.views - x.views).slice(0, 6);
   const strip = me.role === 'admin' ? '' : await Stories.strip();
+  const near = me.role === 'visitor' ? await nearbyBlock('visitor') : '';
   $('#main').innerHTML = `${strip}
     ${me.role === 'visitor' ? `<div class="hello">${avatar(me, 'sm')}<div class="hx"><b>Hai, ${esc(me.name)}</b><span>${me.free_left > 0 ? `${me.free_left} menit gratis hari ini` : `${fmtNum(me.tokens)} token`}</span></div><a href="#/wallet" class="btn sm primary">${ICO.coin}Isi</a></div>` : ''}
     <div class="quick"><a href="#/status">${ICO.play}<span>Feed</span></a><a href="#/rank">${ICO.trophy}<span>Peringkat</span></a><a href="#/recs">${ICO.film}<span>Video</span></a>${me.role === 'visitor' ? `<a href="#/people">${ICO.users}<span>Teman</span></a>` : `<a href="#/chats">${ICO.chat}<span>Chat</span></a>`}</div>
     ${lives.length ? H('live', 'Sedang Live', `<span class="pill-live">${lives.length}</span>`) + `<div class="hero-live">${lives.map(liverCard).join('')}</div>` : ''}
+    ${near}
     ${channels.some((c) => c.free) ? H('sparkle', 'Host Hiburan', '<span class="chip free">Gratis</span>') + `<div class="hgrid">${channels.filter((c) => c.free).sort((a, b) => (b.rb - a.rb) || (b.clips - a.clips)).map(hostCard).join('')}</div>` : ''}
     ${pop.length ? H('star', 'Populer') + `<div class="hero-live">${pop.map(liverCard).join('')}</div>` : ''}
     ${H('video', 'Liver')}
@@ -445,6 +529,7 @@ VIEWS.home = async () => {
     ${clips.length ? H('play', 'Video', clips.length > 8 ? '<a class="small more" href="#/recs">Semua ›</a>' : '') + `<div class="lgrid">${clips.slice(0, 8).map((c) => `<a class="lcard" href="#/rec/${c.id}">${clipInner(c)}</a>`).join('')}</div>` : ''}`;
   $$('[data-hf]').forEach((b) => (b.onclick = () => { S.homeFilter = b.dataset.hf; render(true); }));
   const so = $('#stories'); if (so) Stories.bind(so, () => S.route === 'home' && render(true));
+  bindGeoButtons();
   if (me.role === 'admin') $$('.lcard.islive').forEach((a) => { const b = document.createElement('button'); b.className = 'stoplive'; b.textContent = '⛔ Hentikan'; b.onclick = async (e) => { e.preventDefault(); e.stopPropagation(); if (await adminStopLive(+a.getAttribute('href').split('/').pop())) render(true); }; a.appendChild(b); });
 };
 function channelCard(c) {
@@ -872,10 +957,17 @@ VIEWS.profile = async () => {
         <div class="field" style="margin:0"><label>Nama pemilik (sesuai rekening)</label><input class="input" id="poa" value="${esc(u.payout.name)}" placeholder="Nama lengkap"></div></div>` : ''}
     <div class="field"><label>Password baru (opsional)</label><input class="input" type="password" name="new_password" minlength="6" autocomplete="new-password"></div>
     <button class="btn primary block">Simpan</button></form></div>
-    <div class="col"><div class="card"><h3>Akun</h3><p class="small muted">Terdaftar sejak ${new Date(u.created_at).toLocaleDateString('id-ID')}</p>
+    <div class="col">${u.role !== 'admin' ? `<div class="card"><h3>📍 Lokasi</h3>
+      <p class="small muted" style="margin-top:-4px">${u.location?.set ? `Daerahmu: <b>${esc([u.location.district, u.location.city, u.location.province].filter(Boolean).join(', ') || 'terdeteksi')}</b>${u.location.src === 'ip' ? ' (perkiraan dari jaringan)' : ''}` : 'Lokasi belum aktif.'}
+      Orang lain hanya melihat jarak kira-kira (± km), atau nama kecamatan/kota/provinsi bila jauh. Titik lokasimu tidak pernah ditampilkan.</p>
+      <label class="check"><input type="checkbox" id="lochide" ${u.location?.hidden ? 'checked' : ''}> Sembunyikan lokasi saya</label>
+      <button class="btn block" data-geo style="margin-top:8px">📍 Perbarui lokasi</button></div>` : ''}
+      <div class="card"><h3>Akun</h3><p class="small muted">Terdaftar sejak ${new Date(u.created_at).toLocaleDateString('id-ID')}</p>
       ${deferredInstall ? '<button class="btn block" onclick="installApp()" style="margin-bottom:10px">📲 Instal Aplikasi</button>' : ''}
       ${u.role !== 'admin' ? '<button class="btn block" style="margin-bottom:10px" onclick="supportChat()">🛟 Chat Headadmin</button>' : ''}
       <button class="btn red block" id="lo">Keluar</button></div></div></div>`;
+  bindGeoButtons();
+  const lh = $('#lochide'); if (lh) lh.onchange = async () => { try { const r = await api('/me/location', { body: { hidden: lh.checked, only_if_empty: true } }); if (r.user) S.me = { ...S.me, ...r.user }; toast(lh.checked ? 'Lokasimu disembunyikan' : 'Lokasimu ditampilkan sebagai jarak kira-kira', 'ok'); } catch (e) { toast(e.message, 'err'); } };
   let poMethod = u.payout?.method === 'ewallet' ? 'ewallet' : 'bank';
   const fillProv = () => { const sel = $('#pop'); if (!sel) return; sel.innerHTML = PROVIDERS[poMethod].map((x) => `<option ${x === u.payout.provider ? 'selected' : ''}>${x}</option>`).join(''); $('#pol').textContent = poMethod === 'ewallet' ? 'E-wallet' : 'Bank'; };
   fillProv();
@@ -913,9 +1005,10 @@ VIEWS.studio = async () => {
     <div class="card"><p class="muted small" style="margin:0">Biarkan aplikasi tetap terbuka saat online. Pengunjung bisa langsung menelepon kamu, dan kamu akan menerima notifikasi panggilan masuk di sini.</p></div>
     <div class="section"><h2>👥 Penonton aktif</h2><div class="tabs" style="margin:0"><button data-sc="online" class="on">Online sekarang</button><button data-sc="24h">Aktif 24 jam</button></div></div>
     <div class="card" id="aud"><div class="empty small">Memuat...</div></div>
+    ${await nearbyBlock('liver')}
     ${await myRecsCard()}
     <div class="section"><h2>Bantuan</h2></div><button class="btn block" onclick="supportChat()">🛟 Chat Headadmin</button>`;
-  bindMyRecs();
+  bindMyRecs(); bindGeoButtons();
   $('#go').onclick = () => Live.host($('#lt').value, $('#rec').checked);
   $('#rSave').onclick = async () => {
     try { const r = await api('/me', { method: 'PUT', body: { live_rate: +$('#rLive').value, call_rate: +$('#rCall').value, cam_rate: +$('#rCam').value } }); if (r.user) S.me = r.user; toast('Tarif disimpan', 'ok'); } catch (e) { toast(e.message, 'err'); }
@@ -2114,7 +2207,7 @@ const Gifts = {
       $$('[data-g]', el).forEach((b) => (b.onclick = () => { $$('[data-g]', el).forEach((x) => x.classList.remove('on')); b.classList.add('on'); sel = b.dataset.g; upd(); }));
       $$('[data-q]', el).forEach((b) => (b.onclick = () => { $$('[data-q]', el).forEach((x) => x.classList.remove('on')); b.classList.add('on'); qty = +b.dataset.q; upd(); }));
       upd();
-      $('#gsend', el).onclick = () => S.socket.emit('gift:send', { liverId, gift: sel, qty }, (r) => {
+      $('#gsend', el).onclick = () => FX.buzz([15, 40, 25]) || S.socket.emit('gift:send', { liverId, gift: sel, qty }, (r) => {
         if (r?.error) { toast(r.error, 'err'); if (r.needTokens) { close(); Gifts.buy(); } return; }
         $('#gbal', el).textContent = fmtNum(r.tokens);
       });
