@@ -997,6 +997,34 @@ async function uploadMedia(blob, { title, duration, thumb }, onProgress) {
 }
 
 // ------------------------------------------------------------------ Nonton rekaman / cuplikan (gratis X menit, lalu token per menit)
+// Penjernih saat diputar: sedikit kontras/saturasi/ketajaman untuk gambar; untuk suara: EQ kejelasan vokal + kompresor
+// lembut supaya suara pelan terdengar jelas tanpa pecah. File asli tidak diubah.
+const Enhance = {
+  ac: null, nodes: null, on: true,
+  attach(v) {
+    try {
+      if (!(navigator.userActivation?.hasBeenActive ?? true)) return;
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      ac.resume().then(() => {
+        if (ac.state !== 'running') { ac.close(); return; }
+        const src = ac.createMediaElementSource(v);
+        const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
+        const pres = ac.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 3000; pres.Q.value = 0.9; pres.gain.value = 3.5;
+        const air = ac.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 9000; air.gain.value = 2;
+        const comp = ac.createDynamicsCompressor(); comp.threshold.value = -24; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.005; comp.release.value = 0.2;
+        const out = ac.createGain(); out.gain.value = 1.15;
+        src.connect(hp); hp.connect(pres); pres.connect(air); air.connect(comp); comp.connect(out); out.connect(ac.destination);
+        this.ac = ac; this.nodes = { src, hp, pres, air, comp, out }; this.set(this.on);
+      }).catch(() => {});
+    } catch {}
+  },
+  set(on) {
+    this.on = on; const n = this.nodes; if (!n) return;
+    n.pres.gain.value = on ? 3.5 : 0; n.air.gain.value = on ? 2 : 0; n.hp.frequency.value = on ? 70 : 10;
+    n.comp.ratio.value = on ? 3 : 1; n.out.gain.value = on ? 1.15 : 1;
+  },
+  close() { try { this.ac?.close(); } catch {} this.ac = null; this.nodes = null; },
+};
 const Rec = {
   open: false,
   play(id) {
@@ -1006,7 +1034,8 @@ const Rec = {
       <div class="center" id="rwait"><div><div class="ring"><div class="avatar lg">🎬</div></div><b>Memuat video...</b></div></div>
       <div class="bottom"><div style="text-align:center;margin-bottom:8px"><span class="glass" id="rinfo"></span></div>
         <input type="range" id="rseek" min="0" max="100" value="0" style="width:100%">
-        <div class="controls"><button class="btn round" id="rplay">⏸</button><button class="btn round" id="rmute">🔊</button><button class="btn round" id="rfs">⛶</button></div></div>`);
+        <div class="controls"><button class="btn round" id="rplay">⏸</button><button class="btn round" id="rmute">🔊</button><button class="btn round" id="rfs">⛶</button><button class="btn round on" id="renh" title="Video & suara jernih">HD</button></div></div>`);
+    $('#renh', st).onclick = (e) => { const on = !e.currentTarget.classList.contains('on'); e.currentTarget.classList.toggle('on', on); $('#recv', st)?.classList.toggle('enh', on); Enhance.set(on); };
     S.socket.emit('rec:start', { clipId: +id }, (r) => {
       if (!this.open) return S.socket.emit('rec:stop');
       if (r?.error) { this.paywall(r.error); return; }
@@ -1014,7 +1043,8 @@ const Rec = {
       $('#rkind', st).textContent = r.kind === 'rekaman' ? '⏺ REKAMAN' : '🎬 VIDEO';
       $('#rhost', st).innerHTML = `${avatar(r.liver, 'sm')}<div><b>${esc(r.title)}</b><div class="small" style="opacity:.8">${esc(r.liver.name)} · bukan siaran langsung</div></div>`;
       this.info(r.using_free, r.free_left);
-      v.src = API() + r.url;
+      v.crossOrigin = 'anonymous'; v.classList.add('enh'); v.src = API() + r.url;
+      Enhance.attach(v);
       v.addEventListener('loadedmetadata', () => { if (r.start_s) v.currentTime = r.start_s; v.play().catch(() => { v.muted = true; v.play(); $('#rmute', st).textContent = '🔇'; }); }, { once: true });
       v.addEventListener('playing', () => $('#rwait', st)?.remove());
       v.addEventListener('timeupdate', () => {
@@ -1041,7 +1071,7 @@ const Rec = {
       $('[data-x]', el).onclick = () => { close(); this.close(); history.back(); };
     });
   },
-  close(silent) { if (this.open) S.socket?.emit('rec:stop'); this.open = false; if (this.v) { this.v.pause(); this.v.removeAttribute('src'); this.v.load(); } this.v = null; this.clip = null; if (!silent) $('.stage')?.remove(); },
+  close(silent) { Enhance.close(); if (this.open) S.socket?.emit('rec:stop'); this.open = false; if (this.v) { this.v.pause(); this.v.removeAttribute('src'); this.v.load(); } this.v = null; this.clip = null; if (!silent) $('.stage')?.remove(); },
 };
 VIEWS.rec = async (id) => { await VIEWS.home().catch(() => {}); Rec.play(id); };
 
@@ -1282,6 +1312,76 @@ function splitRanges(total, every) {
   while (a < total - 0.5) { let b = Math.min(total, a + every); if (total - b < every * 0.25 && total - b > 0) b = total; out.push([+a.toFixed(3), +b.toFixed(3)]); a = b; }
   return out;
 }
+// ---- Pemotong pintar (AI di browser): putar video cepat tanpa suara keluar, ukur tiap detik:
+// energi & perubahan suara (bicara, tawa, musik), gerakan gambar, pergantian adegan, warna. Lalu pilih
+// rentang paling menarik dan rapikan titik potong ke jeda suara / pergantian adegan supaya tidak memotong kalimat.
+async function aiAnalyze(url, onProg, abort) {
+  const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.preload = 'auto'; v.playsInline = true; v.src = url;
+  await new Promise((ok, err) => { v.onloadedmetadata = ok; v.onerror = () => err(new Error('Video gagal dimuat untuk dianalisis')); });
+  const dur = v.duration; if (!isFinite(dur) || dur <= 0) throw new Error('Durasi video tidak terbaca');
+  const ac = new (window.AudioContext || window.webkitAudioContext)(); const an = ac.createAnalyser(); an.fftSize = 2048;
+  const gain = ac.createGain(); gain.gain.value = 0; ac.createMediaElementSource(v).connect(an); an.connect(gain); gain.connect(ac.destination);
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 36; const cx = cv.getContext('2d', { willReadFrequently: true });
+  const B = Array.from({ length: Math.ceil(dur) }, () => ({ a: 0, m: 0, c: 0, n: 0, cut: 0 }));
+  const buf = new Float32Array(an.fftSize); let prev = null;
+  try { await ac.resume(); } catch {}
+  v.playbackRate = dur > 1200 ? 16 : 8; v.volume = 1;
+  await v.play();
+  await new Promise((ok) => {
+    const tick = () => {
+      if (abort.stop || v.ended || v.currentTime >= dur - 0.15) return ok();
+      const b = B[Math.min(B.length - 1, Math.floor(v.currentTime))];
+      an.getFloatTimeDomainData(buf); let e = 0; for (let i = 0; i < buf.length; i += 2) e += buf[i] * buf[i];
+      let diff = 0, sat = 0;
+      try {
+        cx.drawImage(v, 0, 0, 64, 36); const d = cx.getImageData(0, 0, 64, 36).data;
+        for (let i = 0; i < d.length; i += 4) { sat += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); if (prev) diff += Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]); }
+        prev = d;
+      } catch {}
+      const px = 64 * 36, md = diff / px / 3;
+      b.a += Math.sqrt(e / (buf.length / 2)); b.m += md; b.c += sat / px; b.n++; if (md > 35) b.cut = 1;
+      onProg(v.currentTime / dur); setTimeout(tick, 50);
+    };
+    tick();
+  });
+  v.pause(); v.removeAttribute('src'); v.load(); ac.close().catch(() => {});
+  // isi detik yang tidak tersampel dengan nilai tetangga
+  let last = { a: 0, m: 0, c: 0 };
+  const sec = B.map((b) => (b.n ? (last = { a: b.a / b.n, m: b.m / b.n, c: b.c / b.n, cut: b.cut }) : { ...last, cut: 0 }));
+  return { dur, sec, audio: sec.some((x) => x.a > 0.002) };
+}
+function aiPick({ dur, sec, audio }, len, count) {
+  const q = (arr, p) => { const s2 = [...arr].sort((x, y) => x - y); return s2[Math.floor((s2.length - 1) * p)] || 1e-9; };
+  const A = sec.map((x) => x.a), M = sec.map((x) => x.m), C = sec.map((x) => x.c);
+  const na = q(A, 0.95) || 1e-9, nm = q(M, 0.95) || 1e-9, nc = q(C, 0.95) || 1e-9;
+  const score = sec.map((x, i) => {
+    const a = Math.min(1.5, x.a / na), m = Math.min(1.5, x.m / nm), c = Math.min(1.5, x.c / nc);
+    const va = i ? Math.min(1.5, Math.abs(x.a - sec[i - 1].a) / na) : 0; // suara naik-turun (tawa, teriak, musik)
+    return (audio ? 0.4 * a + 0.15 * va : 0) + (audio ? 0.3 : 0.7) * m + 0.1 * c + 0.05 * x.cut - (x.a < na * 0.05 && x.m < nm * 0.05 ? 0.5 : 0);
+  });
+  len = Math.min(len, Math.floor(dur));
+  const pre = [0]; score.forEach((v2) => pre.push(pre[pre.length - 1] + v2));
+  const win = []; for (let st = 0; st + len <= sec.length; st++) win.push({ st, v: (pre[st + len] - pre[st]) / len });
+  win.sort((x, y) => y.v - x.v);
+  const taken = [];
+  for (const w of win) {
+    if (taken.length >= count) break;
+    if (taken.some((t) => w.st < t.st + len + 3 && t.st < w.st + len + 3)) continue;
+    taken.push(w);
+  }
+  // rapikan: mulai & selesai di jeda suara / pergantian adegan terdekat
+  const quiet = (from, to) => { let best = from, bv = 1e9; for (let t = Math.max(0, from); t <= Math.min(sec.length - 1, to); t++) { const v2 = sec[t].cut ? -1 : sec[t].a; if (v2 < bv) { bv = v2; best = t; } } return best; };
+  const out0 = taken.map((w) => {
+    let st = quiet(w.st - 3, w.st + 1), en = quiet(w.st + len - 1, w.st + len + 3) + 1;
+    en = Math.min(dur, Math.max(en, st + Math.max(5, len * 0.6)));
+    let peak = st; for (let t = st; t < en && t < sec.length; t++) if (score[t] > score[peak]) peak = t;
+    return { start_s: st, end_s: +en.toFixed(2), peak, score: w.v };
+  });
+  const best = Math.max(...out0.map((x) => x.score), 0);
+  const out = out0.filter((x) => x.score >= best * 0.35).sort((x, y) => x.start_s - y.start_s);
+  for (let i = 1; i < out.length; i++) if (out[i].start_s < out[i - 1].end_s) out[i].start_s = Math.ceil(out[i - 1].end_s);
+  return out.filter((x) => x.end_s - x.start_s >= 4).sort((x, y) => y.score - x.score);
+}
 // "1:02:03.5" / "62:03" / "3723" -> detik
 function parseTime(t) {
   t = String(t || '').trim().replace(',', '.'); if (!t) return NaN;
@@ -1295,6 +1395,11 @@ async function cutEditor(m, liverOpts) {
   modal(`<h2>✂️ Potong: ${esc(m.title)}</h2>
     <p class="small muted" style="margin-top:-6px">Durasi ${fmtDur(dur)}. Potongan memakai file asli tanpa diubah: teks di video, gambar dan suara tetap utuh.</p>
     <video id="ce" src="${API() + url}" controls playsinline preload="metadata" style="width:100%;border-radius:12px;background:#000;max-height:42vh"></video>
+    <div class="aibox"><div class="row between wrap" style="gap:8px"><b>✨ Potong otomatis AI</b><span class="small muted">cari bagian paling menarik</span></div>
+      <div class="row wrap" style="gap:8px;margin-top:8px"><select id="ail" style="flex:1;min-width:110px">${[15, 30, 45, 60, 90].map((x) => `<option value="${x}" ${x === 30 ? 'selected' : ''}>${x} detik/klip</option>`).join('')}</select>
+        <select id="ain" style="flex:1;min-width:90px">${[3, 5, 8, 12, 20].map((x) => `<option value="${x}" ${x === 5 ? 'selected' : ''}>${x} klip</option>`).join('')}</select>
+        <button class="btn primary sm" id="aigo">Analisis</button></div>
+      <div class="aiprog hidden" id="aip"><i></i></div><div class="small muted" id="ait"></div></div>
     <div class="row wrap" style="gap:6px;margin-top:8px;justify-content:center">${[-10, -1, -0.1, 0.1, 1, 10].map((d) => `<button class="btn sm ghost" data-nu="${d}">${d > 0 ? '+' : ''}${d}s</button>`).join('')}<span class="chip" id="cur">0:00.0</span></div>
     <div class="grid g2" style="margin-top:10px">
       <div class="field"><label>Mulai (j:mm:dd.d)</label><div class="row" style="gap:6px"><input class="input" id="ia"><button class="btn sm" id="ma" title="Pakai posisi video">⏺ Di sini</button><button class="btn sm ghost" id="pa" title="Putar dari titik mulai">▶</button></div></div>
@@ -1318,6 +1423,24 @@ async function cutEditor(m, liverOpts) {
     };
     show();
     v.onloadedmetadata = () => { if (isFinite(v.duration) && v.duration > 0) { dur = v.duration; if (!m.duration) b = Math.min(dur, 300); } show(); };
+    const abort = { stop: false }; const oldClose = close; close = () => { abort.stop = true; oldClose(); };
+    $('#aigo', el).onclick = async () => {
+      const btn = $('#aigo', el); btn.disabled = true; abort.stop = false;
+      const bar = $('#aip', el); bar.classList.remove('hidden'); const t0 = Date.now();
+      try {
+        const res = await aiAnalyze(API() + url, (f) => { bar.firstChild.style.width = Math.round(f * 100) + '%'; const el2 = (Date.now() - t0) / 1000; $('#ait', el).textContent = `Menganalisis ${Math.round(f * 100)}% · sisa ±${Math.max(0, Math.round(el2 / Math.max(f, 0.01) - el2))} dtk`; }, abort);
+        if (abort.stop) return;
+        const picks = aiPick(res, +$('#ail', el).value, +$('#ain', el).value);
+        const base = $('#ct', el).value || m.title || 'Video';
+        for (const [i, pk] of picks.entries()) {
+          v.currentTime = pk.peak + 0.5; await new Promise((ok) => { v.onseeked = ok; setTimeout(ok, 2500); });
+          pending.push({ title: `${base} · Sorotan ${i + 1}`, start_s: pk.start_s, end_s: pk.end_s, thumb: grabThumb(v) });
+        }
+        v.onseeked = null; show();
+        $('#ait', el).textContent = `Selesai: ${picks.length} klip terbaik ditemukan${res.audio ? '' : ' (video tanpa suara: dinilai dari gerakan)'}. Cek ▶, ubah judul, lalu Simpan.`;
+      } catch (e) { toast(e.message, 'err'); $('#ait', el).textContent = ''; }
+      btn.disabled = false; bar.classList.add('hidden');
+    };
     v.ontimeupdate = () => ($('#cur', el).textContent = fmtPrec(v.currentTime));
     $$('[data-nu]', el).forEach((x) => (x.onclick = () => { v.pause(); v.currentTime = Math.max(0, Math.min(dur || 1e9, v.currentTime + +x.dataset.nu)); }));
     const clampAB = () => { a = Math.max(0, a); if (dur) b = Math.min(dur, b); };

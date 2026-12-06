@@ -371,3 +371,8 @@ h1{background:linear-gradient(90deg,#d6246e,#8b3dff);-webkit-background-clip:tex
 .sprev textarea{background:transparent;border:0;color:#fff;font-size:22px;font-weight:800;text-align:center;min-height:200px;outline:none;box-shadow:none}
 .sprev textarea::placeholder{color:rgba(255,255,255,.8)}
 .bgdots{display:flex;gap:6px;flex-wrap:wrap}.bgdots button{width:24px;height:24px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
+
+.aibox{margin:10px 0;padding:12px;border-radius:16px;background:linear-gradient(135deg,#fff0f7,#f3ecff);border:1px solid #f5c6e2}
+.aiprog{height:8px;border-radius:99px;background:#fff;margin-top:10px;overflow:hidden}.aiprog i{display:block;height:100%;width:0;background:var(--grad);transition:width .3s}
+video.enh{filter:contrast(1.06) saturate(1.12) brightness(1.02)}
+.stage .controls .btn.round.on{background:var(--grad)}
