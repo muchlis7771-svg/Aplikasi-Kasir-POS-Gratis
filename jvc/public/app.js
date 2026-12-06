@@ -215,9 +215,17 @@ function setSession(d) {
 class WSock {
   constructor(token) { this.token = token; this.h = {}; this.acks = new Map(); this.n = 0; this.q = []; this.dead = false; this.retry = 0; this.open(); }
   url() { const base = API() || location.origin; return base.replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(this.token) + (isNativeApp && window.JVC_APP_VERSION ? '&v=' + window.JVC_APP_VERSION : ''); }
+  // kembali ke aplikasi / internet kembali: cek koneksi, sambung ulang segera bila mati
+  wake() {
+    if (this.dead) return;
+    const ws = this.ws;
+    if (!ws || ws.readyState > 1 || Date.now() - (this.lastPong || 0) > 60e3) { try { ws && (ws.onclose = null, ws.close()); } catch {} clearInterval(this.ping); this.retry = 0; this.open(); }
+    else if (ws.readyState === 1) ws.send('{"e":"ping"}');
+  }
   open() {
+    if (!this.wired) { this.wired = true; const w = () => document.visibilityState === 'visible' && this.wake(); document.addEventListener('visibilitychange', w); window.addEventListener('online', w); document.addEventListener('resume', w); }
     const ws = this.ws = new WebSocket(this.url());
-    ws.onopen = () => { this.retry = 0; const q = this.q; this.q = []; q.forEach((m) => ws.send(m)); this.fire('connect'); };
+    ws.onopen = () => { this.retry = 0; this.lastPong = Date.now(); const q = this.q; this.q = []; q.forEach((m) => ws.send(m)); this.fire('connect'); };
     ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } if (m.a) { const cb = this.acks.get(m.a); this.acks.delete(m.a); cb && cb(m.d); } else this.fire(m.e, m.d); };
     ws.onclose = (ev) => {
       clearInterval(this.ping);
@@ -248,7 +256,8 @@ function connectSocket() {
   });
   sock.on('dm:typing', ({ from }) => { if (S.route === 'chat' && S.chatWith === from) { const t = $('#typing'); if (t) { t.classList.remove('hidden'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 2000); } } });
   sock.on('lives:changed', () => { if (['home', 'admin', 'admin-lives'].includes(S.route)) softRefresh(); });
-  sock.on('presence', () => { if (S.route === 'home') softRefresh(); });
+  sock.on('presence', () => { if (['home', 'people'].includes(S.route)) softRefresh(); });
+  sock.on('pong', () => { sock.lastPong = Date.now(); });
   sock.on('status:new', (d) => { if (S.route === 'status' && d.user_id !== S.me?.id) { const t = $('.ftabs'); if (t && !$('#fpill')) { const b = document.createElement('button'); b.id = 'fpill'; b.className = 'fpill'; b.textContent = 'Status baru ↑'; b.onclick = () => VIEWS.status(Feed.tab); t.parentNode.appendChild(b); } } });
   sock.on('admin:refresh', () => { if (S.route === 'admin') softRefresh(); });
   sock.on('rtc:signal', ({ from, data }) => RTC.onSignal(from, data));
@@ -1995,13 +2004,14 @@ VIEWS['admin-media'] = async (openId) => {
   bindRbAdmin(document);
   // isi thumbnail yang masih kosong/hitam dari frame video asli (di latar belakang)
   (async () => {
-    const todo = media.flatMap((m) => m.clips.filter((c) => !c.has_thumb).map((c) => ({ m, c }))).slice(0, 30);
+    const all = media.flatMap((m) => m.clips.map((c) => ({ m, c }))), todo = [];
+    for (const x of all) { if (todo.length >= 30) break; if (!x.c.has_thumb || (await thumbIsDark(x.c.thumb))) todo.push(x); }
     const urls = {};
     for (const { m, c } of todo) {
       if (S.route !== 'admin-media') return;
       try {
         urls[m.id] = urls[m.id] || API() + (await api(`/admin/media/${m.id}/ticket`)).url;
-        const th = await thumbAt(urls[m.id], c.start_s + Math.min(2, (c.end_s - c.start_s) * 0.3));
+        const th = await thumbAt(urls[m.id], c.start_s + Math.min(2, (c.end_s - c.start_s) * 0.3), c.end_s);
         if (th) await api('/admin/clips/' + c.id, { method: 'PUT', body: { thumb: th } });
       } catch {}
     }
@@ -2076,7 +2086,45 @@ function bindPicker(root, id, hostIds) {
 }
 const pickedOwners = (root, id) => { const v = $$(`#${id} input:checked`, root).map((i) => (i.value ? +i.value : null)); return v.length ? v : [null]; };
 // Thumbnail dari frame asli video: lompat ke detik t, lewati frame hitam/gelap.
-function thumbAt(src, t) {
+function thumbAt(src, t, end) {
+  const pts = [t]; if (end > t) { const len = end - t; pts.push(t + len * 0.35, t + len * 0.65, t + len * 0.15, t + len * 0.85); }
+  return new Promise((ok) => {
+    const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.muted = true; v.preload = 'auto'; v.playsInline = true;
+    let i = 0, best = '', bestL = -1, done = false;
+    const fin = () => { if (done) return; done = true; try { v.pause(); v.src = ''; } catch {} ok(bestL >= 18 ? best : ''); };
+    const shot = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = 360; c.height = Math.round(360 * (v.videoHeight / v.videoWidth || 1.33));
+        const g = c.getContext('2d'); g.drawImage(v, 0, 0, c.width, c.height);
+        const d = g.getImageData(0, 0, c.width, c.height).data; let sum = 0, n = 0;
+        for (let k = 0; k < d.length; k += 40) { sum += d[k] + d[k + 1] + d[k + 2]; n++; }
+        const L = sum / n / 3; if (L > bestL) { bestL = L; best = c.toDataURL('image/jpeg', 0.78); }
+        if (L > 45 || ++i >= pts.length) return fin();
+        v.currentTime = Math.min(Math.max(0, pts[i]), Math.max(0, (v.duration || pts[i]) - 0.2));
+      } catch { fin(); }
+    };
+    // tunggu sampai frame benar-benar tergambar (di HP, frame tepat setelah seek sering masih hitam)
+    const after = () => {
+      if ('requestVideoFrameCallback' in v) v.play().then(() => v.requestVideoFrameCallback(() => { v.pause(); setTimeout(shot, 30); })).catch(() => setTimeout(shot, 300));
+      else setTimeout(shot, 300);
+    };
+    v.onloadedmetadata = () => { v.currentTime = Math.min(Math.max(0, pts[0]), Math.max(0, (v.duration || pts[0]) - 0.2)); };
+    v.onseeked = after;
+    v.onerror = () => fin();
+    setTimeout(fin, 25000);
+    v.src = src;
+  });
+}
+// thumbnail gelap/hitam -> dianggap tidak ada
+function thumbIsDark(url) {
+  return new Promise((ok) => {
+    if (!url) return ok(true);
+    const im = new Image();
+    im.onload = () => { try { const c = document.createElement('canvas'); c.width = 32; c.height = 32; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 32, 32); const d = g.getImageData(0, 0, 32, 32).data; let s2 = 0; for (let k = 0; k < d.length; k += 4) s2 += d[k] + d[k + 1] + d[k + 2]; ok(s2 / (d.length / 4) / 3 < 14); } catch { ok(false); } };
+    im.onerror = () => ok(true); im.src = url;
+  });
+}
+function thumbAtOld(src, t) {
   return new Promise((ok) => {
     const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.muted = true; v.preload = 'auto'; v.playsInline = true;
     let tries = 0, best = '', done = false;
@@ -2162,6 +2210,11 @@ function aiPick({ dur, sec, audio }, len, count) {
     if (taken.some((t) => w.st < t.st + len + 3 && t.st < w.st + len + 3)) continue;
     taken.push(w);
   }
+  for (const w of win) { // video pendek: izinkan klip lebih rapat agar jumlah klip terpenuhi
+    if (taken.length >= count) break;
+    if (taken.some((t) => w.st < t.st + len && t.st < w.st + len)) continue;
+    taken.push(w);
+  }
   // rapikan: mulai & selesai di jeda suara / pergantian adegan terdekat
   const quiet = (from, to) => { let best = from, bv = 1e9; for (let t = Math.max(0, from); t <= Math.min(sec.length - 1, to); t++) { const v2 = sec[t].cut ? -1 : sec[t].a; if (v2 < bv) { bv = v2; best = t; } } return best; };
   const out0 = taken.map((w) => {
@@ -2171,7 +2224,7 @@ function aiPick({ dur, sec, audio }, len, count) {
     return { start_s: st, end_s: +en.toFixed(2), peak, score: w.v };
   });
   const best = Math.max(...out0.map((x) => x.score), 0);
-  const out = out0.filter((x) => x.score >= best * 0.35).sort((x, y) => x.start_s - y.start_s);
+  const out = out0.slice().sort((x, y) => x.start_s - y.start_s);
   for (let i = 1; i < out.length; i++) if (out[i].start_s < out[i - 1].end_s) out[i].start_s = Math.ceil(out[i - 1].end_s);
   return out.filter((x) => x.end_s - x.start_s >= 4).sort((x, y) => y.score - x.score);
 }
@@ -2188,11 +2241,13 @@ async function cutEditor(m, liverOpts) {
   modal(`<h2>✂️ Potong: ${esc(m.title)}</h2>
     <p class="small muted" style="margin-top:-6px">Durasi ${fmtDur(dur)}. Potongan memakai file asli tanpa diubah: teks di video, gambar dan suara tetap utuh.</p>
     <video id="ce" src="${API() + url}" controls playsinline preload="metadata" style="width:100%;border-radius:12px;background:#000;max-height:42vh"></video>
-    <div class="aibox"><div class="row between wrap" style="gap:8px"><b>✨ Potong otomatis AI</b><span class="small muted">cari bagian paling menarik</span></div>
+    <div class="cutmode"><button type="button" class="on" data-cm="ai">✨ Potong dengan AI</button><button type="button" data-cm="man">✂️ Potong manual</button></div>
+    <div class="aibox" id="modeAi"><div class="small muted" style="margin-bottom:6px">AI memutar video dengan cepat, menilai suara, gerakan dan pergantian adegan, lalu memilih bagian paling menarik. Hasilnya masuk ke daftar potongan di bawah dan bisa diubah sebelum disimpan.</div>
       <div class="row wrap" style="gap:8px;margin-top:8px"><select id="ail" style="flex:1;min-width:110px">${[15, 30, 45, 60, 90].map((x) => `<option value="${x}" ${x === 30 ? 'selected' : ''}>${x} detik/klip</option>`).join('')}</select>
         <select id="ain" style="flex:1;min-width:90px">${[3, 5, 8, 12, 20].map((x) => `<option value="${x}" ${x === 5 ? 'selected' : ''}>${x} klip</option>`).join('')}</select>
-        <button class="btn primary sm" id="aigo">Analisis</button></div>
+        <button class="btn primary sm" id="aigo">✨ Mulai potong AI</button></div>
       <div class="aiprog hidden" id="aip"><i></i></div><div class="small muted" id="ait"></div></div>
+    <div id="modeMan" class="hidden"><div class="small muted" style="margin-top:8px">Putar video, tekan "⏺ Di sini" di titik mulai dan titik selesai, lalu "➕ Tambah ke daftar potongan". Ulangi untuk potongan berikutnya.</div>
     <div class="row wrap" style="gap:6px;margin-top:8px;justify-content:center">${[-10, -1, -0.1, 0.1, 1, 10].map((d) => `<button class="btn sm ghost" data-nu="${d}">${d > 0 ? '+' : ''}${d}s</button>`).join('')}<span class="chip" id="cur">0:00.0</span></div>
     <div class="grid g2" style="margin-top:10px">
       <div class="field"><label>Mulai (j:mm:dd.d)</label><div class="row" style="gap:6px"><input class="input" id="ia"><button class="btn sm" id="ma" title="Pakai posisi video">⏺ Di sini</button><button class="btn sm ghost" id="pa" title="Putar dari titik mulai">▶</button></div></div>
@@ -2202,7 +2257,7 @@ async function cutEditor(m, liverOpts) {
       <div class="field"><label>Tarif token/menit (kosong = default ${liverOpts.rate || ''})</label><input class="input" type="number" min="1" id="cr"></div></div>
     ${liverOpts.picker('cl', [''])}
     <div class="grid g2"><button class="btn block" id="cadd">➕ Tambah ke daftar potongan</button>
-      <div class="row" style="gap:6px"><input class="input" type="number" min="1" id="cev" placeholder="tiap ... menit" style="max-width:130px"><button class="btn block" id="csplit">Bagi rata</button></div></div>
+      <div class="row" style="gap:6px"><input class="input" type="number" min="1" id="cev" placeholder="tiap ... menit" style="max-width:130px"><button class="btn block" id="csplit">Bagi rata</button></div></div></div>
     <div id="cpl" style="margin-top:10px"></div>
     <div class="pubopts"><label class="check"><input type="checkbox" id="cpub" checked> <b>Langsung tayang</b> untuk semua user</label>
       <label class="check"><input type="checkbox" id="cfeed" checked> Bagikan juga ke <b>Feed</b></label>
@@ -2210,10 +2265,11 @@ async function cutEditor(m, liverOpts) {
     <button class="btn primary block" id="cs" style="margin-top:10px">💾 Simpan semua potongan</button>`, (el, close) => {
     bindPicker(el, 'cl', liverOpts.hostIds || []);
     const v = $('#ce', el);
+    $$('[data-cm]', el).forEach((bt) => (bt.onclick = () => { $$('[data-cm]', el).forEach((x) => x.classList.toggle('on', x === bt)); $('#modeAi', el).classList.toggle('hidden', bt.dataset.cm !== 'ai'); $('#modeMan', el).classList.toggle('hidden', bt.dataset.cm !== 'man'); }));
     const show = () => {
       $('#ia', el).value = fmtPrec(a); $('#ib', el).value = fmtPrec(b);
       $('#rg', el).innerHTML = `Rentang: <b>${fmtPrec(a)} – ${fmtPrec(b)}</b> (${fmtPrec(b - a)})`;
-      $('#cpl', el).innerHTML = pending.length ? `<div class="tblwrap"><table class="tbl"><tr><th>#</th><th>Judul</th><th>Rentang</th><th>Durasi</th><th></th></tr>${pending.map((p, i) => `<tr><td>${i + 1}</td><td><input class="input" data-pt="${i}" value="${esc(p.title)}" style="min-width:140px"></td><td>${fmtPrec(p.start_s)} – ${fmtPrec(p.end_s)}</td><td>${fmtDur(p.end_s - p.start_s)}</td><td><button class="btn sm ghost" data-pv="${i}">▶</button><button class="btn sm ghost" data-px="${i}">✕</button></td></tr>`).join('')}</table></div>` : '<div class="small muted">Daftar potongan kosong. Atur rentang lalu tekan ➕, atau Bagi rata.</div>';
+      $('#cpl', el).innerHTML = pending.length ? `<div class="tblwrap"><table class="tbl"><tr><th>#</th><th>Judul</th><th>Rentang</th><th>Durasi</th><th></th></tr>${pending.map((p, i) => `<tr><td>${i + 1}</td><td><input class="input" data-pt="${i}" value="${esc(p.title)}" style="min-width:140px"></td><td>${fmtPrec(p.start_s)} – ${fmtPrec(p.end_s)}</td><td>${fmtDur(p.end_s - p.start_s)}</td><td><button class="btn sm ghost" data-pv="${i}">▶</button><button class="btn sm ghost" data-px="${i}">✕</button></td></tr>`).join('')}</table></div>` : '<div class="small muted" style="text-align:center;padding:8px">Daftar potongan masih kosong. Pakai "Potong dengan AI" atau "Potong manual". Bila tetap kosong, rentang Mulai–Selesai yang akan disimpan.</div>';
       $$('[data-pt]', el).forEach((x) => (x.oninput = () => (pending[+x.dataset.pt].title = x.value)));
       $$('[data-px]', el).forEach((x) => (x.onclick = () => { pending.splice(+x.dataset.px, 1); show(); }));
       $$('[data-pv]', el).forEach((x) => (x.onclick = () => { const p = pending[+x.dataset.pv]; v.currentTime = p.start_s; v.play(); }));
@@ -2262,10 +2318,10 @@ async function cutEditor(m, liverOpts) {
       const list = pending.length ? pending : [{ title: base(), start_s: a, end_s: b, thumb: grabThumb(v) }];
       const owners = pickedOwners(el, 'cl'), rate = +$('#cr', el).value || null;
       const sb = $('#cs', el); sb.disabled = true;
-      for (const [i, x] of list.entries()) { sb.textContent = `Membuat thumbnail ${i + 1}/${list.length}…`; const th = await thumbAt(API() + url, x.start_s + Math.min(2, (x.end_s - x.start_s) * 0.3)); if (th) x.thumb = th; }
+      for (const [i, x] of list.entries()) { sb.textContent = `Membuat thumbnail ${i + 1}/${list.length}…`; const th = await thumbAt(API() + url, x.start_s + Math.min(2, (x.end_s - x.start_s) * 0.3), x.end_s); if (th) x.thumb = th; }
       sb.textContent = '💾 Menyimpan…';
       const published = $('#cpub', el).checked, in_feed = published && $('#cfeed', el).checked;
-      try { await api('/admin/clips', { body: { media_id: m.id, clips: list.flatMap((x) => owners.map((liver_id) => ({ ...x, liver_id, rate, published, in_feed }))) } }); toast(`${list.length * owners.length} potongan ${published ? 'tayang' + (in_feed ? ' & masuk Feed' : '') : 'disimpan sebagai draf'}`, 'ok'); close(); render(true); } catch (e) { toast(e.message, 'err'); sb.disabled = false; sb.textContent = '💾 Simpan semua potongan'; }
+      try { await api('/admin/clips', { body: { media_id: m.id, clips: list.flatMap((x) => owners.map((liver_id) => ({ ...x, liver_id, rate, published, in_feed }))) } }); toast(`${list.length * owners.length} potongan ${published ? 'tayang' + (in_feed ? ' & masuk Feed' : '') : 'disimpan sebagai draf'}`, 'ok'); close(); if (/^#\/admin-media\/\d+/.test(location.hash)) location.hash = '#/admin-media'; else render(true); } catch (e) { toast(e.message, 'err'); sb.disabled = false; sb.textContent = '💾 Simpan semua potongan'; }
     };
   });
 }

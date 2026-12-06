@@ -1179,7 +1179,7 @@ export class Hub extends DurableObject {
     }
     if (p === '/media' && m === 'GET') {
       const media = this.all("SELECT m.id,m.key,m.kind,m.title,m.size,m.duration,m.status,m.created_at,u.name owner_name FROM media m LEFT JOIN users u ON u.id=m.owner_id WHERE m.status='ready' ORDER BY m.id DESC LIMIT 200");
-      const clips = this.all('SELECT c.id,c.media_id,c.liver_id,c.title,c.start_s,c.end_s,c.kind,c.views,c.rate,c.published,c.in_feed,(length(c.thumb)>0) has_thumb,c.created_at,u.name liver_name FROM clips c LEFT JOIN users u ON u.id=c.liver_id ORDER BY c.id');
+      const clips = this.all('SELECT c.id,c.media_id,c.liver_id,c.title,c.start_s,c.end_s,c.kind,c.views,c.rate,c.published,c.in_feed,(length(c.thumb)>0) has_thumb,c.thumb,c.created_at,u.name liver_name FROM clips c LEFT JOIN users u ON u.id=c.liver_id ORDER BY c.id');
       return { media: media.map((x) => ({ ...x, clips: clips.filter((c) => c.media_id === x.id) })),
         livers: this.all("SELECT id,name FROM users WHERE role='liver' AND banned=0 ORDER BY name"), channels: this.channelList(true), rec_rate: this.num('rec_rate') };
     }
@@ -1291,11 +1291,13 @@ export class Hub extends DurableObject {
     if (!u || u.banned) { server.close(4001, 'unauthorized'); return new Response(null, { status: 101, webSocket: client }); }
     const sid = randHex(10);
     const sock = { id: sid, uid: u.id, role: u.role, ws: server };
-    this.sockets.set(sid, sock);
+    sock.seen = now(); this.sockets.set(sid, sock);
+    if (!this.sweeper) this.sweeper = setInterval(() => this.sweepSockets(), 30e3);
     if (!this.presence.has(u.id)) this.presence.set(u.id, new Set());
     this.presence.get(u.id).add(sid);
     this.run('UPDATE users SET last_seen=? WHERE id=?', now(), u.id);
     server.addEventListener('message', (ev) => {
+      sock.seen = now();
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.e === 'ping') return this.send(sid, 'pong');
       const ack = (d) => { if (msg.a) try { server.send(JSON.stringify({ a: msg.a, d })); } catch {} };
@@ -1306,6 +1308,12 @@ export class Hub extends DurableObject {
     this.send(sid, 'hello', { socketId: sid });
     this.emitAdmin('presence'); this.emitAll('presence', { id: u.id, online: true });
     return new Response(null, { status: 101, webSocket: client });
+  }
+  // koneksi "hantu" (HP mati / sinyal hilang tanpa sempat menutup): tanpa ping > 75 dtk dianggap offline
+  sweepSockets() {
+    const lim = now() - 75e3;
+    for (const [sid, sock] of [...this.sockets]) if ((sock.seen || 0) < lim) { try { sock.ws.close(4000, 'timeout'); } catch {} this.onClose(sid); }
+    if (!this.sockets.size) { clearInterval(this.sweeper); this.sweeper = null; }
   }
   stopRec(uid) {
     this.stopBilling(`rec:${uid}`);

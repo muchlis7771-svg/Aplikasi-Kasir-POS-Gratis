@@ -619,3 +619,6 @@ body.fx .sh .i3{animation:spinin 8s ease-in-out infinite}
 .fesrow{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 .fesrow a{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:#fff}
 .fesrow .avatar{width:48px;height:48px;border:2.5px solid #fff;box-shadow:0 6px 16px rgba(0,0,0,.25)}
+.cutmode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 4px}
+.cutmode button{padding:12px;border-radius:14px;border:1.5px solid var(--line);background:#fff;font-weight:800;cursor:pointer;color:var(--text)}
+.cutmode button.on{background:var(--grad);color:#fff;border-color:transparent;box-shadow:0 8px 20px rgba(255,61,139,.3)}
