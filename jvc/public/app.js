@@ -178,6 +178,7 @@ function connectSocket() {
   sock.on('call:accepted', (d) => Call.accepted(d));
   sock.on('call:ended', (d) => Call.ended(d));
   sock.on('live:viewer-joined', (d) => Live.viewerJoined(d));
+  sock.on('live:resfu', () => Live.resfu());
   sock.on('live:viewer-left', (d) => Live.viewerLeft(d));
   sock.on('live:count', (d) => { const el = $('#viewers'); if (el) el.textContent = d.viewers; });
   sock.on('live:chat', (d) => Live.chat(d));
@@ -772,7 +773,7 @@ const RTC = {
       if (!sd.track) continue;
       try {
         const prm = sd.getParameters(); if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
-        if (sd.track.kind === 'audio') { prm.encodings[0].maxBitrate = 64000; prm.encodings[0].priority = 'high'; prm.encodings[0].networkPriority = 'high'; }
+        if (sd.track.kind === 'audio') { prm.encodings[0].maxBitrate = 96000; prm.encodings[0].priority = 'high'; prm.encodings[0].networkPriority = 'high'; }
         else { prm.encodings[0].maxBitrate = vBit; prm.encodings[0].maxFramerate = 30; prm.encodings[0].priority = 'medium'; prm.degradationPreference = 'balanced'; }
         sd.setParameters(prm).catch(() => {});
       } catch {}
@@ -823,6 +824,53 @@ function mediaControls(stream) {
 }
 
 // ------------------------------------------------------------------ Live
+// Cloudflare Realtime SFU (WebRTC real-time, tanpa jeda): liver kirim sekali, penonton menarik dari SFU terdekat.
+const emitAck = (ev, d) => new Promise((ok) => S.socket.emit(ev, d, (r) => ok(r || {})));
+const waitIce = (pc, ms = 1500) => new Promise((ok) => {
+  if (pc.iceGatheringState === 'complete') return ok();
+  const t = setTimeout(ok, ms); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } });
+});
+const SFU = {
+  async publish(stream) {
+    const old = RTC.peers.get('sfu'); if (old) { RTC.peers.delete('sfu'); old.close(); }
+    const pc = new RTCPeerConnection({ iceServers: S.cfg.ice, bundlePolicy: 'max-bundle' });
+    const trs = stream.getTracks().map((t) => pc.addTransceiver(t, { direction: 'sendonly', streams: [stream] }));
+    RTC.peers.set('sfu', pc);
+    await pc.setLocalDescription(await pc.createOffer()); await waitIce(pc);
+    const r = await emitAck('sfu:publish', { sdp: pc.localDescription.sdp, tracks: trs.map((t) => ({ mid: t.mid, trackName: t.sender.track.kind })) });
+    if (r.error) { RTC.peers.delete('sfu'); pc.close(); throw new Error(r.error); }
+    await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
+    RTC.tune();
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' && Live.hosting && RTC.peers.get('sfu') === pc) setTimeout(() => Live.hosting && SFU.publish(stream).catch(() => {}), 1000);
+    };
+    return pc;
+  },
+  async pull(liverId, tries = 0) {
+    const old = RTC.peers.get('sfu'); if (old) { RTC.peers.delete('sfu'); old.close(); }
+    const pc = new RTCPeerConnection({ iceServers: S.cfg.ice, bundlePolicy: 'max-bundle' });
+    RTC.peers.set('sfu', pc);
+    const ms = new MediaStream();
+    pc.ontrack = (e) => {
+      try { if ('jitterBufferTarget' in e.receiver) e.receiver.jitterBufferTarget = e.track.kind === 'audio' ? 60 : 100; } catch {}
+      ms.addTrack(e.track); RTC.onRemote && RTC.onRemote(ms, 'sfu');
+    };
+    const r = await emitAck('sfu:pull', { liverId });
+    if (r.error) throw new Error(r.error);
+    await pc.setRemoteDescription({ type: 'offer', sdp: r.sdp });
+    await pc.setLocalDescription(await pc.createAnswer()); await waitIce(pc);
+    const a = await emitAck('sfu:answer', { liverId, sessionId: r.sessionId, sdp: pc.localDescription.sdp });
+    if (a.error) throw new Error(a.error);
+    pc.onconnectionstatechange = () => {
+      if (!Live.active || Live.liverId !== liverId || RTC.peers.get('sfu') !== pc) return;
+      if (pc.connectionState === 'failed') {
+        if (tries < 3) setTimeout(() => SFU.pull(liverId, tries + 1).catch(() => Live.meshFallback()), 1000);
+        else Live.meshFallback();
+      }
+    };
+    return pc;
+  },
+};
 const Live = {
   active: false, hosting: false, liverId: null, timer: null,
   async host(title, record) {
@@ -850,10 +898,12 @@ const Live = {
       $('#mic', st).onclick = (e) => mc.mic(e.currentTarget); $('#cam', st).onclick = (e) => mc.cam(e.currentTarget); $('#flip', st).onclick = () => mc.flip(v);
       $('#end', st).onclick = async () => { if (await confirmBox('Akhiri live sekarang?')) this.stopHost(); };
       this.bindChat(st, S.me.id);
+      this.sfu = false;
+      if (S.cfg.sfu) SFU.publish(stream).then(() => { this.sfu = true; }).catch((e) => console.warn('SFU gagal, pakai mode langsung', e));
       const t0 = Date.now(); this.timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $('#ltime').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; const e = $('.earnchip2'); if (e) e.textContent = fmtNum(S.me.earnings); }, 1000);
     });
   },
-  async viewerJoined({ socketId, user }) { if (!this.hosting) return; this.sys(`${user.tier && TIERS[user.tier] && user.tier !== 'member' ? TIERS[user.tier][0] + ' ' + TIERS[user.tier][1] + ' · ' : ''}${user.name} bergabung 👋`); try { await RTC.offer(socketId, true); } catch (e) { console.error(e); } },
+  async viewerJoined({ socketId, user, sfu, quiet }) { if (!this.hosting) return; if (sfu) { if (!quiet) this.sys(`${user.name} bergabung 👋`); return; } if (!quiet) this.sys(`${user.tier && TIERS[user.tier] && user.tier !== 'member' ? TIERS[user.tier][0] + ' ' + TIERS[user.tier][1] + ' · ' : ''}${user.name} bergabung 👋`); try { await RTC.offer(socketId, true); } catch (e) { console.error(e); } },
   viewerLeft({ socketId }) { RTC.close(socketId); },
   async stopHost() {
     S.socket.emit('live:stop'); this.hosting = false;
@@ -890,6 +940,10 @@ const Live = {
       $('#lhost', st).innerHTML = `${avatar(r.liver, 'sm')}<div><b>${esc(r.liver.name)}</b><div class="small" style="opacity:.8">${esc(r.title)}</div></div>`;
       $('#viewers', st).textContent = r.viewers;
       $('#billinfo', st).textContent = S.me.role === 'admin' ? '👁 Mode pantau Headadmin' : `🪙 ${r.liver.live_rate} token/menit`;
+      if (r.sfu) {
+        SFU.pull(liverId).catch(() => this.meshFallback());
+        clearTimeout(this.sfuGuard); this.sfuGuard = setTimeout(() => { if (this.active && $('#wait', st)) this.meshFallback(); }, 9000);
+      }
       this.bindChat(st, liverId);
     });
   },
@@ -904,10 +958,16 @@ const Live = {
     const i = document.createElement('i'); i.textContent = ['❤️', '💖', '💕', '💗', '🔥', '😍'][Math.floor(Math.random() * 6)];
     i.style.right = Math.random() * 40 + 'px'; h.appendChild(i); setTimeout(() => i.parentNode && i.parentNode.removeChild(i), 2300);
   },
+  meshFallback() {
+    if (!this.active || this.meshAsked) return; this.meshAsked = true;
+    const p = RTC.peers.get('sfu'); if (p) { RTC.peers.delete('sfu'); p.close(); }
+    S.socket.emit('live:mesh', { liverId: this.liverId });
+  },
+  resfu() { if (this.active && !this.meshAsked) SFU.pull(this.liverId).catch(() => this.meshFallback()); },
   leave() { if (this.active) S.socket.emit('live:leave', { liverId: this.liverId }); this.cleanup(); },
   endedByHost() { if (!this.active) return; this.cleanup(); toast('Live telah berakhir'); location.hash = '#/home'; },
   kicked(reason) { this.cleanup(); toast(reason, 'err'); location.hash = S.me.role === 'visitor' ? '#/wallet' : '#/home'; },
-  cleanup() { this.active = false; clearInterval(this.timer); RTC.closeAll(); $('.stage')?.remove(); },
+  cleanup() { this.active = false; this.meshAsked = false; clearTimeout(this.sfuGuard); clearInterval(this.timer); RTC.closeAll(); $('.stage')?.remove(); },
 };
 VIEWS.live = async (id) => {
   id = +id;

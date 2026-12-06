@@ -328,10 +328,52 @@ export class Hub extends DurableObject {
     this.run('UPDATE sessions_log SET ended_at=? WHERE id=?', now(), b.logId);
     if (reason && b.onStop) b.onStop(reason);
   }
+  // ---- Cloudflare Realtime SFU: liver kirim video SEKALI ke SFU, setiap penonton menarik dari SFU (WebRTC, sub-detik).
+  sfuOn() { return !!(this.env.SFU_APP_ID && this.env.SFU_APP_SECRET); }
+  async sfu(path, method = 'POST', body) {
+    const r = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${this.env.SFU_APP_ID}${path}`, { method,
+      headers: { Authorization: `Bearer ${this.env.SFU_APP_SECRET}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.errorCode) throw new Error(j.errorDescription || `SFU ${r.status}`);
+    const bad = (j.tracks || []).find((t) => t.errorCode); if (bad) throw new Error(bad.errorDescription || bad.errorCode);
+    return j;
+  }
+  async sfuPublish(uid, sid, d) {
+    const room = this.liveRooms.get(uid);
+    if (!room || room.liverSocket !== sid) throw new Error('Live tidak aktif');
+    if (!this.sfuOn()) throw new Error('SFU belum aktif');
+    const ses = await this.sfu('/sessions/new');
+    const tracks = (d.tracks || []).slice(0, 4).map((t) => ({ location: 'local', mid: String(t.mid), trackName: String(t.trackName).slice(0, 32) }));
+    const j = await this.sfu(`/sessions/${ses.sessionId}/tracks/new`, 'POST', { sessionDescription: { type: 'offer', sdp: String(d.sdp) }, tracks });
+    const again = !!room.sfu;
+    room.sfu = { sessionId: ses.sessionId, tracks: tracks.map((t) => t.trackName) };
+    if (again) for (const vsid of room.viewers.values()) this.send(vsid, 'live:resfu', { liverId: uid }); // liver sambung ulang: penonton tarik ulang
+    return { sdp: j.sessionDescription.sdp };
+  }
+  async sfuPull(uid, d) {
+    const room = this.liveRooms.get(+d.liverId);
+    if (!room || !room.viewers.has(uid)) throw new Error('Kamu belum bergabung di live ini');
+    if (!room.sfu) throw new Error('SFU belum siap');
+    const ses = await this.sfu('/sessions/new');
+    const j = await this.sfu(`/sessions/${ses.sessionId}/tracks/new`, 'POST', {
+      tracks: room.sfu.tracks.map((trackName) => ({ location: 'remote', sessionId: room.sfu.sessionId, trackName })) });
+    room.sfuViewers = room.sfuViewers || new Map();
+    const old = room.sfuViewers.get(uid); if (old) this.sfuClose(old);
+    room.sfuViewers.set(uid, { sessionId: ses.sessionId, mids: (j.tracks || []).map((t) => t.mid) });
+    return { sessionId: ses.sessionId, sdp: j.sessionDescription.sdp };
+  }
+  async sfuAnswer(uid, d) {
+    const room = this.liveRooms.get(+d.liverId); const v = room?.sfuViewers?.get(uid);
+    if (!v || v.sessionId !== d.sessionId) throw new Error('Sesi tidak valid');
+    await this.sfu(`/sessions/${v.sessionId}/renegotiate`, 'PUT', { sessionDescription: { type: 'answer', sdp: String(d.sdp) } });
+    return { ok: 1 };
+  }
+  sfuClose(v) { if (v && v.mids?.length) this.sfu(`/sessions/${v.sessionId}/tracks/close`, 'PUT', { tracks: v.mids.map((mid) => ({ mid })), force: true }).catch(() => {}); }
   leaveLive(liverId, viewerId, reason) {
     const room = this.liveRooms.get(liverId); if (!room) return;
     const sid = room.viewers.get(viewerId); if (!sid) return;
     room.viewers.delete(viewerId);
+    if (room.sfuViewers?.has(viewerId)) { this.sfuClose(room.sfuViewers.get(viewerId)); room.sfuViewers.delete(viewerId); }
     this.stopBilling(`live:${liverId}:${viewerId}`);
     if (reason) this.send(sid, 'live:kicked', { liverId, reason });
     this.send(room.liverSocket, 'live:viewer-left', { socketId: sid, userId: viewerId });
@@ -609,7 +651,7 @@ export class Hub extends DurableObject {
     return { app_name: s.app_name, token_price: +s.token_price, packages: s.packages.split(',').map(Number).filter(Boolean),
       min_custom: +s.min_custom, free_minutes: +s.free_minutes, free_days_new: +s.free_days_new, bank_name: s.bank_name,
       bank_account: s.bank_account, bank_holder: s.bank_holder, qris_image: s.qris_image, admin_wa: s.admin_wa, max_rate: +s.max_rate,
-      min_withdraw: +s.min_withdraw, liver_payout_price: +s.liver_payout_price, commission: +s.commission, rec_free_minutes: +s.rec_free_minutes, rec_rate: +s.rec_rate, turn: !!(this.env.TURN_KEY_ID || this.env.TURN_URL),
+      min_withdraw: +s.min_withdraw, liver_payout_price: +s.liver_payout_price, commission: +s.commission, rec_free_minutes: +s.rec_free_minutes, rec_rate: +s.rec_rate, turn: !!(this.env.TURN_KEY_ID || this.env.TURN_URL), sfu: this.sfuOn(),
       tiers: { diamond: +s.tier_diamond, gold: +s.tier_gold, silver: +s.tier_silver }, gifts: GIFTS, ice: await this.iceServers() };
   }
   async register({ name, login, password, role, gender, source } = {}) {
@@ -945,10 +987,10 @@ export class Hub extends DurableObject {
           if (!ok) { room.viewers.delete(uid); return ack({ error: 'Token kamu tidak cukup. Beli token dulu ya.', needTokens: true }); }
         }
         this.run('UPDATE users SET views=views+1 WHERE id=?', liverId);
-        this.send(room.liverSocket, 'live:viewer-joined', { socketId: sid, user: this.publicUser(u) });
+        this.send(room.liverSocket, 'live:viewer-joined', { socketId: sid, user: this.publicUser(u), sfu: !!room.sfu });
         this.emitRoom(liverId, 'live:count', { liverId, viewers: room.viewers.size });
         this.emitAdmin('live');
-        return ack({ ok: 1, title: room.title, liver: this.publicUser(liver), liverSocket: room.liverSocket, viewers: room.viewers.size });
+        return ack({ ok: 1, title: room.title, liver: this.publicUser(liver), liverSocket: room.liverSocket, viewers: room.viewers.size, sfu: !!room.sfu });
       }
       case 'live:leave': { const r = this.liveRooms.get(+d.liverId); if (r && r.viewers.get(uid) === sid) this.leaveLive(+d.liverId, uid); return; }
       case 'live:chat': {
@@ -959,6 +1001,13 @@ export class Hub extends DurableObject {
         return this.emitRoom(liverId, 'live:chat', { liverId, from: { id: uid, name: u.name, role: u.role, tier: this.tier(u) }, body, at: now() });
       }
       case 'gift:send': return ack(this.sendGift(uid, sid, d));
+      case 'sfu:publish': return void this.sfuPublish(uid, sid, d).then(ack, (e) => ack({ error: e.message }));
+      case 'sfu:pull': return void this.sfuPull(uid, d).then(ack, (e) => ack({ error: e.message }));
+      case 'sfu:answer': return void this.sfuAnswer(uid, d).then(ack, (e) => ack({ error: e.message }));
+      case 'live:mesh': { // penonton gagal lewat SFU: minta liver kirim langsung (cadangan)
+        const room = this.liveRooms.get(+d.liverId); if (!room || !room.viewers.has(uid)) return;
+        return this.send(room.liverSocket, 'live:viewer-joined', { socketId: sid, user: this.publicUser(me()), sfu: false, quiet: true });
+      }
       case 'live:heart': {
         const liverId = +d.liverId; const room = this.liveRooms.get(liverId);
         if (!room || (!room.viewers.has(uid) && uid !== liverId)) return;

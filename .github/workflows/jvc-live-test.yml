@@ -1,0 +1,52 @@
+name: Uji live JVC (SFU, banyak penonton)
+# Menjalankan server JVC lokal di runner + aplikasi SFU Cloudflare sementara, lalu 1 liver + banyak penonton
+# (Chromium headless) untuk mengukur: semua penonton dapat video & suara, jalur SFU, dan jeda kamera→layar.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['jvc/worker/**', 'jvc/public/**', 'jvc/e2e-ci/**', '.github/workflows/jvc-live-test.yml']
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Buat aplikasi SFU sementara
+        id: sfu
+        run: |
+          API=https://api.cloudflare.com/client/v4
+          J='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(eval(process.argv[1])??"")}catch(e){console.log("")}})'
+          ACC=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" $API/accounts | node -e "$J" 'j.result[0].id')
+          RES=$(curl -s -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d "{\"name\":\"jvc-sfu-ci-$GITHUB_RUN_ID\"}" "$API/accounts/$ACC/calls/apps")
+          SEC=$(echo "$RES" | node -e "$J" 'j.result&&(j.result.secret||j.result.key)||""')
+          [ -n "$SEC" ] && echo "::add-mask::$SEC"
+          AID=$(echo "$RES" | node -e "$J" 'j.result&&j.result.uid||""')
+          echo "acc=$ACC" >> "$GITHUB_OUTPUT"; echo "app=$AID" >> "$GITHUB_OUTPUT"
+          if [ -n "$SEC" ]; then printf 'SFU_APP_ID=%s\nSFU_APP_SECRET=%s\n' "$AID" "$SEC" > jvc/worker/.dev.vars; echo "SFU sementara siap";
+          else echo "::warning::Gagal membuat SFU sementara"; echo "$RES" | node -e "$J" 'JSON.stringify(j.errors||[])'; fi
+      - name: Jalankan server JVC lokal
+        working-directory: jvc/worker
+        run: |
+          (npx --yes wrangler@4 dev --port 8787 --ip 127.0.0.1 > /tmp/wd.log 2>&1 &)
+          for i in $(seq 1 60); do sleep 2; curl -fs http://127.0.0.1:8787/api/config >/dev/null && break; done
+          curl -fs http://127.0.0.1:8787/api/config | grep -o '"sfu":[a-z]*'
+      - name: Uji 12 penonton
+        working-directory: jvc/e2e-ci
+        run: |
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null 2>&1
+          N=12 node live-load.js
+      - name: Uji 20 penonton
+        working-directory: jvc/e2e-ci
+        run: N=20 node live-load.js || echo "::warning::Uji 20 penonton tidak sempurna (batas CPU runner)"
+      - name: Hapus aplikasi SFU sementara
+        if: always()
+        run: |
+          [ -n "${{ steps.sfu.outputs.app }}" ] && curl -s -o /dev/null -w "hapus SFU: %{http_code}\n" -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/${{ steps.sfu.outputs.acc }}/calls/apps/${{ steps.sfu.outputs.app }}" || true
+      - name: Log server (bila gagal)
+        if: failure()
+        run: tail -60 /tmp/wd.log

@@ -57,10 +57,32 @@ jobs:
             echo "::warning::Gagal membuat TURN (izin Calls/Realtime?). Video tetap jalan (STUN). Lihat jvc/README.md."
             echo "$RES" | node -e "$J" 'JSON.stringify(j.errors||[])'
           fi
+      - name: SFU Cloudflare Realtime (live banyak penonton, real-time) — dibuat sekali
+        run: |
+          if npx --yes wrangler@4 secret list 2>/dev/null | grep -q SFU_APP_ID; then echo "SFU sudah terpasang"; exit 0; fi
+          API=https://api.cloudflare.com/client/v4
+          J='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(eval(process.argv[1])??"")}catch(e){console.log("")}})'
+          ACC=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" $API/accounts | node -e "$J" 'j.result[0].id')
+          [ -n "$ACC" ] || { echo "::warning::Tidak bisa membaca akun Cloudflare untuk SFU"; exit 0; }
+          for OLD in $(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/accounts/$ACC/calls/apps" | node -e "$J" '(j.result||[]).filter(a=>a.name==="jvc-sfu").map(a=>a.uid).join(" ")'); do
+            curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/accounts/$ACC/calls/apps/$OLD" && echo "App SFU lama dihapus"
+          done
+          RES=$(curl -s -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d '{"name":"jvc-sfu"}' "$API/accounts/$ACC/calls/apps")
+          SEC=$(echo "$RES" | node -e "$J" 'j.result&&(j.result.secret||j.result.key)||""')
+          [ -n "$SEC" ] && echo "::add-mask::$SEC"
+          AID=$(echo "$RES" | node -e "$J" 'j.result&&j.result.uid||""')
+          if [ -n "$AID" ] && [ -n "$SEC" ]; then
+            printf '%s' "$AID" | npx --yes wrangler@4 secret put SFU_APP_ID
+            printf '%s' "$SEC" | npx --yes wrangler@4 secret put SFU_APP_SECRET
+            echo "SFU Cloudflare dibuat & dipasang"
+          else
+            echo "::warning::Gagal membuat SFU. Live tetap jalan (mode langsung)."
+            echo "$RES" | node -e "$J" 'JSON.stringify(j.errors||[])'
+          fi
       - name: Tes server hidup
         run: |
           sleep 6
-          curl -fsS https://jvc.muchlis7771.workers.dev/api/config | grep -o "\"turn\":[a-z]*"
+          curl -fsS https://jvc.muchlis7771.workers.dev/api/config | grep -o "\"turn\":[a-z]*\|\"sfu\":[a-z]*"
           echo "Jumlah server TURN di ICE: $(curl -fsS https://jvc.muchlis7771.workers.dev/api/config | grep -o "turns\?:[a-z.]*" | wc -l)"
           curl -fsS https://jvc.muchlis7771.workers.dev/ | grep -q "JVC"
           curl -fsS https://jvc.muchlis7771.workers.dev/api/public/apps
