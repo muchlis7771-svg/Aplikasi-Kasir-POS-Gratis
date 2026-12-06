@@ -197,7 +197,7 @@ function connectSocket() {
     else if (m.from_id !== S.me.id) { S.unread++; updateChrome(); toast('💬 Pesan baru'); if (S.route === 'chats') render(); }
   });
   sock.on('dm:typing', ({ from }) => { if (S.route === 'chat' && S.chatWith === from) { const t = $('#typing'); if (t) { t.classList.remove('hidden'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 2000); } } });
-  sock.on('lives:changed', () => { if (['home', 'admin'].includes(S.route)) softRefresh(); });
+  sock.on('lives:changed', () => { if (['home', 'admin', 'admin-lives'].includes(S.route)) softRefresh(); });
   sock.on('presence', () => { if (S.route === 'home') softRefresh(); });
   sock.on('status:new', (d) => { if (S.route === 'status' && d.user_id !== S.me?.id) { const t = $('.ftabs'); if (t && !$('#fpill')) { const b = document.createElement('button'); b.id = 'fpill'; b.className = 'fpill'; b.textContent = 'Status baru ↑'; b.onclick = () => VIEWS.status(Feed.tab); t.parentNode.appendChild(b); } } });
   sock.on('admin:refresh', () => { if (S.route === 'admin') softRefresh(); });
@@ -279,7 +279,7 @@ const ICO = {
   sparkle: svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'),
 };
 const ROUTE_ICO = { home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
-  admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear', 'admin-profit': 'wallet' };
+  admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear', 'admin-profit': 'wallet', 'admin-lives': 'live' };
 const NAV = {
   visitor: [['home', '🏠', 'Beranda'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
   liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
@@ -291,7 +291,7 @@ function shell(content) {
   return `<div class="topbar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
       <div class="row">${S.me.role === 'visitor' ? `<a href="#/wallet" class="chip token tokchip">🪙 ${fmtNum(S.me.tokens)}</a>` : ''}${S.me.role === 'liver' ? `<a href="#/earnings" class="chip token earnchip">💰 ${fmtNum(S.me.earnings)}</a>` : ''}<a href="#/profile">${avatar(S.me, 'sm')}</a></div></div>
     <div class="shell"><aside class="sidebar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
-      <nav class="nav col" style="gap:4px">${nav.map(link).join('')}${S.me.role === 'admin' ? link(['admin-profit', '💹', 'Keuntungan']) + link(['home', ICO.eye, 'Pantau Liver']) + link(['status', '📝', 'Feed']) + link(['rank', '🏆', 'Peringkat']) + link(['admin-withdrawals', '💸', 'Pencairan']) + link(['admin-sessions', '🕒', 'Riwayat Sesi']) + link(['admin-settings', '⚙️', 'Pengaturan']) : ''}</nav>
+      <nav class="nav col" style="gap:4px">${nav.map(link).join('')}${S.me.role === 'admin' ? link(['admin-profit', '💹', 'Keuntungan']) + link(['admin-lives', '🔴', 'Pantau Live']) + link(['home', ICO.eye, 'Beranda pengguna']) + link(['status', '📝', 'Feed']) + link(['rank', '🏆', 'Peringkat']) + link(['admin-withdrawals', '💸', 'Pencairan']) + link(['admin-sessions', '🕒', 'Riwayat Sesi']) + link(['admin-settings', '⚙️', 'Pengaturan']) : ''}</nav>
       <div id="installBox"></div>
       <div class="me-card">${avatar(S.me)}<div style="min-width:0;flex:1"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis">${esc(S.me.name)}</div>
         <div class="small muted">${roleName[S.me.role]}${S.me.role === 'visitor' ? ` · <span class="tokchip">🪙 ${fmtNum(S.me.tokens)}</span>` : ''}</div></div></div></aside>
@@ -590,7 +590,7 @@ const Stories = {
     const mine = stories.find((g) => g.user_id === me.id);
     const others = stories.filter((g) => g.user_id !== me.id);
     return `<div class="stories" id="stories">
-      <div class="story me"><button class="st-ring ${mine ? 'has' : 'add'}" data-story="${mine ? me.id : ''}">${avatar(me)}</button><button class="st-plus" data-snew>${ICO.plus}</button><span>Cerita kamu</span></div>
+      <div class="story me"><button class="st-ring ${mine ? 'has' : 'add'}" data-story="${mine ? me.id : ''}">${avatar(me)}</button><button class="st-plus" data-snew>${ICO.plus}</button><span>Ceritamu</span></div>
       ${others.map((g) => `<div class="story"><button class="st-ring ${(seen[g.user_id] || 0) >= g.last ? 'seen' : ''}" data-story="${g.user_id}">${avatar(g)}${g.live ? '<i class="flive">LIVE</i>' : ''}</button><span>${esc(g.name.split(' ')[0])}</span></div>`).join('')}
     </div>`;
   },
@@ -1172,7 +1172,7 @@ const Live = {
       if (r?.error) { this.cleanup(); toast(r.error, 'err'); location.hash = r.needTokens ? '#/wallet' : '#/home'; return; }
       $('#lhost', st).innerHTML = `${avatar(r.liver, 'sm')}<div><b>${esc(r.liver.name)}</b><div class="small" style="opacity:.8">${esc(r.title)}</div></div>`;
       $('#viewers', st).textContent = r.viewers;
-      $('#billinfo', st).textContent = S.me.role === 'admin' ? '👁 Mode pantau Headadmin' : `🪙 ${r.liver.live_rate} token/menit`;
+      $('#billinfo', st).textContent = S.me.role === 'admin' ? '👑 Gratis untuk Headadmin · mode pantau' : `🪙 ${r.liver.live_rate} token/menit`;
       if (S.me.role === 'admin') { const b = document.createElement('button'); b.className = 'btn sm red'; b.textContent = '⛔ Hentikan live'; b.onclick = async () => { if (await adminStopLive(liverId)) { this.cleanup(); location.hash = '#/home'; } }; $('.top', st).appendChild(b); }
       if (S.me.role === 'visitor' && r.liver.cam_rate > 0) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.id = 'cambtn'; b.style.background = 'rgba(0,0,0,.4)'; b.title = `Cam-to-cam · ${r.liver.cam_rate} token/menit`; b.textContent = '📷';
@@ -1509,7 +1509,7 @@ const Rec = {
       clearTimeout(this.pt); if (left > 0) this.pt = setTimeout(() => this.info(), 1000);
       return;
     }
-    el.textContent = this.clip.free_host ? '🎁 Gratis · video Host Hiburan' : S.me.role !== 'visitor' ? '🎬 Video' : usingFree ? `🎁 Menit gratis · sisa ${freeLeft} mnt lagi hari ini` : `🪙 ${this.clip.rate} token/menit · saldo ${fmtNum(S.me.tokens)}`;
+    el.textContent = this.clip.free_host ? '🎁 Gratis · video Host Hiburan' : S.me.role === 'admin' ? '👑 Gratis untuk Headadmin' : S.me.role !== 'visitor' ? '🎬 Video' : usingFree ? `🎁 Menit gratis · sisa ${freeLeft} mnt lagi hari ini` : `🪙 ${this.clip.rate} token/menit · saldo ${fmtNum(S.me.tokens)}`;
   },
   paywall(reason) {
     this.v?.pause();
@@ -1587,6 +1587,7 @@ VIEWS.admin = async () => {
   const by = (d, r) => s.signups.find((x) => x.d === d && x.role === r)?.c || 0;
   const max = Math.max(1, ...days.map((d) => by(d, 'liver') + by(d, 'visitor')));
   $('#main').innerHTML = `<h1>Dashboard Headadmin</h1><p class="muted">Ringkasan sistem secara real-time.</p>
+    <a href="#/admin-lives" class="card row between" style="margin-bottom:10px"><div><b style="font-size:17px">🔴 Pantau Live</b><div class="small muted">Liver yang sedang live & riwayat live · tonton gratis</div></div><span style="font-size:22px">›</span></a>
     <a href="#/admin-profit" class="card row between" style="margin-bottom:14px;background:linear-gradient(135deg,#ff2d87,#a855f7);color:#fff;border:0"><div><b style="font-size:17px">💹 Keuntungan Headadmin</b><div class="small" style="opacity:.9">Komisi token, penjualan, pencairan &amp; laba bersih</div></div><span style="font-size:22px">›</span></a>
     <div class="grid g4">${statCard('🎥', 'Total Liver', fmtNum(s.livers), '#/admin-users/liver')}${statCard('👀', 'Total Pengunjung', fmtNum(s.visitors), '#/admin-users/visitor')}
       ${statCard('🟢', 'Liver online', fmtNum(s.online_livers), '#/admin-users/liver/online')}${statCard('🟢', 'Pengunjung online', fmtNum(s.online_visitors), '#/admin-users/visitor/online')}
@@ -2023,6 +2024,34 @@ VIEWS['admin-settings'] = async () => {
     try { await api('/admin/settings', { method: 'PUT', body: b }); S.cfg = await api('/config'); toast('Pengaturan disimpan', 'ok'); } catch (err) { toast(err.message, 'err'); }
   };
   $('#cp').onclick = async () => { try { await api('/me', { method: 'PUT', body: { new_password: $('#np').value } }); toast('Password diganti', 'ok'); $('#np').value = ''; } catch (e) { toast(e.message, 'err'); } };
+};
+
+// ------------------------------------------------------------------ Headadmin: Pantau Live (sedang live & riwayat), tonton gratis
+VIEWS['admin-lives'] = async (tab) => {
+  tab = ['now', 'hist', 'recs'].includes(tab) ? tab : S.ltab || 'now'; S.ltab = tab;
+  const d = await api('/admin/lives');
+  const dur = (a, b) => { const s = Math.max(0, Math.round(((b || Date.now()) - a) / 1000)); return `${Math.floor(s / 3600) ? Math.floor(s / 3600) + 'j ' : ''}${Math.floor((s % 3600) / 60)}m ${s % 60}d`; };
+  const tabs = [['now', `Sedang live (${d.live.length})`], ['hist', `Riwayat live (${d.history.length})`], ['recs', `Rekaman (${d.recordings.length})`]];
+  let body = '';
+  if (tab === 'now') body = d.live.length ? `<div class="grid g2 stack">${d.live.map((x) => `<div class="card"><div class="row" style="gap:10px">${avatar(x.liver)}<div style="flex:1;min-width:0"><b>${esc(x.liver.name)}</b> <span class="chip live">● LIVE</span><div class="small muted">${esc(x.title)}</div></div></div>
+      <div class="grid g3" style="margin:10px 0;gap:8px"><div class="stat" style="padding:10px"><div class="k">Penonton</div><div class="v" style="font-size:20px">${x.viewers}</div><div class="small muted">puncak ${x.peak} · unik ${x.unique_viewers}</div></div>
+        <div class="stat" style="padding:10px"><div class="k">Durasi</div><div class="v" style="font-size:20px" data-since="${x.started_at}">${dur(x.started_at)}</div><div class="small muted">mulai ${fmtClock(x.started_at)}</div></div>
+        <div class="stat" style="padding:10px"><div class="k">Token</div><div class="v" style="font-size:20px">${fmtNum(x.tokens)}</div><div class="small muted">komisi ${fmtNum(x.admin_cut)}</div></div></div>
+      <div class="small muted" style="margin-bottom:8px">${x.sfu ? 'Jalur SFU' : 'Mode langsung'} · ${x.cams ? x.cams + ' cam-to-cam aktif · ' : ''}komentar ${x.chat_off ? 'dimatikan' : 'aktif'}</div>
+      <div class="row" style="gap:8px"><a class="btn primary" href="#/live/${x.liver.id}" style="flex:1">▶ Tonton gratis</a><button class="btn red" data-stop="${x.liver.id}">⛔ Hentikan</button></div></div>`).join('')}</div>`
+    : '<div class="card empty"><div class="big">📡</div>Tidak ada liver yang sedang live.</div>';
+  if (tab === 'hist') body = d.history.length ? `<div class="card"><div class="tblwrap"><table class="tbl"><tr><th>Liver</th><th>Judul</th><th>Mulai</th><th>Durasi</th><th>Penonton puncak / unik</th><th>Token</th><th>Komisi</th><th></th></tr>
+      ${d.history.map((h) => `<tr><td>${esc(h.name)}</td><td>${esc(h.title)}${h.ended_by === 'admin' ? ' <span class="chip draftc">dihentikan Headadmin</span>' : ''}</td><td>${fmtTime(h.started_at)}</td><td>${dur(h.started_at, h.ended_at)}</td><td>${h.peak} / ${h.unique_viewers}</td><td>${fmtNum(h.tokens)}</td><td>${fmtNum(h.admin_cut)}</td>
+        <td>${h.rec_id ? `<a class="btn sm primary" href="#/rec/${h.rec_id}">▶ Rekaman</a>` : '<span class="small muted">tanpa rekaman</span>'}</td></tr>`).join('')}</table></div></div>`
+    : '<div class="card empty">Belum ada riwayat live.</div>';
+  if (tab === 'recs') body = d.recordings.length ? `<div class="card"><div class="tblwrap"><table class="tbl"><tr><th>Liver</th><th>Judul</th><th>Durasi</th><th>Ditonton</th><th>Dibuat</th><th></th></tr>
+      ${d.recordings.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.title)}</td><td>${fmtDur(c.duration)}</td><td>${c.views}</td><td>${fmtTime(c.created_at)}</td><td><a class="btn sm primary" href="#/rec/${c.id}">▶ Tonton gratis</a></td></tr>`).join('')}</table></div></div>`
+    : '<div class="card empty">Belum ada rekaman live.</div>';
+  $('#main').innerHTML = `<h1>Pantau Live</h1><p class="muted">Headadmin menonton live dan rekaman liver <b>gratis tanpa token</b>.</p>
+    <div class="tabs">${tabs.map(([k, t]) => `<button data-lt="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>${body}`;
+  $$('[data-lt]').forEach((b) => (b.onclick = () => VIEWS['admin-lives'](b.dataset.lt)));
+  $$('[data-stop]').forEach((b) => (b.onclick = async () => { if (await adminStopLive(+b.dataset.stop)) VIEWS['admin-lives'](tab); }));
+  clearInterval(VIEWS._lt); VIEWS._lt = setInterval(() => { if (S.route !== 'admin-lives') return clearInterval(VIEWS._lt); $$('[data-since]').forEach((e) => (e.textContent = dur(+e.dataset.since))); }, 1000);
 };
 
 // ------------------------------------------------------------------ Headadmin: Keuntungan

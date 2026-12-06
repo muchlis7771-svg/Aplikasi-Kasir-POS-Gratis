@@ -206,6 +206,9 @@ CREATE TABLE IF NOT EXISTS rebroadcasts(host_id INTEGER PRIMARY KEY, clip_ids TE
 CREATE TABLE IF NOT EXISTS revenue(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payer_id INTEGER, liver_id INTEGER, gross INTEGER NOT NULL,
   liver_share INTEGER NOT NULL DEFAULT 0, admin_cut INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_rev_time ON revenue(created_at);
+CREATE TABLE IF NOT EXISTS live_history(id INTEGER PRIMARY KEY AUTOINCREMENT, liver_id INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL,
+  ended_at INTEGER, peak INTEGER NOT NULL DEFAULT 0, unique_viewers INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, admin_cut INTEGER NOT NULL DEFAULT 0,
+  ended_by TEXT NOT NULL DEFAULT '', clip_id INTEGER);
 CREATE TABLE IF NOT EXISTS rec_usage(user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day));`;
 
 // ---------------------------------------------------------------- Durable Object
@@ -439,8 +442,13 @@ export class Hub extends DurableObject {
     this.send(c.sid, 'cam:ended', { liverId, reason: reason || '' });
     this.send(room.liverSocket, 'cam:ended', { userId: vid, socketId: c.sid });
   }
-  endLive(liverId) {
+  liveMoney(liverId, since, until = now()) {
+    return this.one("SELECT COALESCE(SUM(gross),0) g, COALESCE(SUM(admin_cut),0) c FROM revenue WHERE liver_id=? AND kind IN ('live','gift','cam') AND created_at>=? AND created_at<=?", liverId, since, until);
+  }
+  endLive(liverId, endedBy = '') {
     const room = this.liveRooms.get(liverId); if (!room) return;
+    if (room.histId) { const mo = this.liveMoney(liverId, room.startedAt);
+      this.run('UPDATE live_history SET ended_at=?, peak=?, unique_viewers=?, tokens=?, admin_cut=?, ended_by=? WHERE id=?', now(), room.peak, room.uniq.size, mo.g, mo.c, endedBy, room.histId); }
     for (const vid of [...room.cams.keys()]) this.camEnd(liverId, vid);
     for (const sid of room.viewers.values()) this.send(sid, 'live:ended', { liverId });
     for (const vid of [...room.viewers.keys()]) this.leaveLive(liverId, vid);
@@ -806,8 +814,9 @@ export class Hub extends DurableObject {
       const dur = Math.max(0, +b.duration || 0);
       this.run("UPDATE media SET status='ready', duration=?, upload_id=NULL WHERE id=?", dur, md.id);
       if (md.kind === 'live' && dur > 3) {
-        this.insert("INSERT INTO clips(media_id,liver_id,title,start_s,end_s,thumb,kind,created_at) VALUES(?,?,?,?,?,?,'rekaman',?)", md.id, me.id,
+        const cid = this.insert("INSERT INTO clips(media_id,liver_id,title,start_s,end_s,thumb,kind,created_at) VALUES(?,?,?,?,?,?,'rekaman',?)", md.id, me.id,
           String(md.title || 'Rekaman live').slice(0, 80), 0, dur, typeof b.thumb === 'string' && b.thumb.length < 2e5 ? b.thumb : '', now());
+        this.run('UPDATE live_history SET clip_id=? WHERE id=(SELECT id FROM live_history WHERE liver_id=? AND clip_id IS NULL AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1)', cid, me.id);
         this.emitAll('lives:changed');
       }
       return { ok: 1, media_id: md.id };
@@ -986,10 +995,18 @@ export class Hub extends DurableObject {
       return { settings: this.allSettings() };
     }
     if (p === '/profit' && m === 'GET') return this.profit(q);
+    if (p === '/lives' && m === 'GET') {
+      const live = [...this.liveRooms.values()].map((r) => { const u = this.getUser(r.liverId), mo = this.liveMoney(r.liverId, r.startedAt);
+        return { liver: this.publicUser(u), title: r.title, started_at: r.startedAt, viewers: r.viewers.size, peak: r.peak || 0, unique_viewers: r.uniq?.size || 0, tokens: mo.g, admin_cut: mo.c, cams: r.cams?.size || 0, chat_off: !!r.chatOff, sfu: !!r.sfu }; });
+      const hist = this.all(`SELECT h.*, u.name, u.avatar, c.id rec_id, c.published rec_published FROM live_history h JOIN users u ON u.id=h.liver_id LEFT JOIN clips c ON c.id=h.clip_id
+        WHERE h.ended_at IS NOT NULL ORDER BY h.id DESC LIMIT 300`);
+      const recs = this.all("SELECT c.id,c.title,c.liver_id,c.start_s,c.end_s,c.views,c.created_at,u.name FROM clips c JOIN users u ON u.id=c.liver_id AND u.role='liver' JOIN media m ON m.id=c.media_id AND m.status='ready' WHERE c.kind='rekaman' ORDER BY c.id DESC LIMIT 200");
+      return { live, history: hist, recordings: recs.map((c) => ({ ...c, duration: Math.round(c.end_s - c.start_s) })) };
+    }
     if ((r = /^\/live\/(\d+)\/stop$/.exec(p)) && m === 'POST') {
       const room = this.liveRooms.get(+r[1]); if (!room) fail('Live sudah berakhir');
       this.send(room.liverSocket, 'live:forced', { reason: String(b.reason || 'Live dihentikan oleh Headadmin').slice(0, 200) });
-      this.endLive(+r[1]);
+      this.endLive(+r[1], 'admin');
       return { ok: 1 };
     }
     if (p === '/rebroadcast' && m === 'GET') {
@@ -1186,7 +1203,9 @@ export class Hub extends DurableObject {
         if (sock.role !== 'liver') return ack({ error: 'Khusus liver' });
         if (this.busy.has(uid)) return ack({ error: 'Selesaikan video call dulu' });
         if (this.liveRooms.has(uid)) this.endLive(uid);
-        this.liveRooms.set(uid, { liverId: uid, title: String(d.title || 'Live eksklusif').slice(0, 80), startedAt: now(), viewers: new Map(), liverSocket: sid, chatOff: !!d.chatOff, cams: new Map(), camReq: new Map() });
+        const title = String(d.title || 'Live eksklusif').slice(0, 80), t0 = now();
+        const histId = this.insert('INSERT INTO live_history(liver_id,title,started_at) VALUES(?,?,?)', uid, title, t0);
+        this.liveRooms.set(uid, { liverId: uid, title, startedAt: t0, viewers: new Map(), liverSocket: sid, chatOff: !!d.chatOff, cams: new Map(), camReq: new Map(), histId, peak: 0, uniq: new Set() });
         const lu = me();
         for (const f of this.all('SELECT user_id FROM follows WHERE liver_id=?', uid)) this.emitUser(f.user_id, 'live:started', { liver: this.publicUser(lu), title: this.liveRooms.get(uid).title });
         this.emitAll('lives:changed'); this.emitAdmin('live');
@@ -1249,6 +1268,7 @@ export class Hub extends DurableObject {
           if (!ok) { room.viewers.delete(uid); return ack({ error: 'Token kamu tidak cukup. Beli token dulu ya.', needTokens: true }); }
         }
         this.run('UPDATE users SET views=views+1 WHERE id=?', liverId);
+        room.uniq.add(uid); room.peak = Math.max(room.peak, room.viewers.size);
         this.send(room.liverSocket, 'live:viewer-joined', { socketId: sid, user: this.publicUser(u), sfu: !!room.sfu });
         this.emitRoom(liverId, 'live:count', { liverId, viewers: room.viewers.size });
         this.emitAdmin('live');
