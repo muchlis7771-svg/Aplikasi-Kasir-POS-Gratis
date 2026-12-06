@@ -85,9 +85,10 @@ export default {
 const ticketCache = new Map();
 async function serveMedia(req, env, url) {
   const key = decodeURIComponent(url.pathname.slice(7));
+  const pub = /^s\/\d+\/[\w.-]+$/.test(key);
   const ticket = url.searchParams.get('ticket') || '';
   const ck = ticket + '|' + key, hit = ticketCache.get(ck);
-  if (!hit || hit < Date.now()) {
+  if (!pub && (!hit || hit < Date.now())) {
     const stub = env.HUB.get(env.HUB.idFromName('global'));
     const r = await stub.fetch(`https://hub/api/media-check?ticket=${encodeURIComponent(ticket)}&key=${encodeURIComponent(key)}`);
     if (!r.ok) { ticketCache.delete(ck); return new Response('Tiket tidak berlaku. Buka ulang videonya.', { status: 403, headers: CORS }); }
@@ -98,7 +99,7 @@ async function serveMedia(req, env, url) {
   if (!obj) return new Response('Video tidak ditemukan', { status: 404, headers: CORS });
   const h = new Headers(CORS);
   obj.writeHttpMetadata(h);
-  h.set('Accept-Ranges', 'bytes'); h.set('Cache-Control', 'private, max-age=600');
+  h.set('Accept-Ranges', 'bytes'); h.set('Cache-Control', pub ? 'public, max-age=86400' : 'private, max-age=600');
   let status = 200;
   if (obj.range && req.headers.has('range')) {
     const off = obj.range.offset ?? (obj.range.suffix != null ? obj.size - obj.range.suffix : 0);
@@ -210,9 +211,9 @@ export class Hub extends DurableObject {
     for (const stmt of SCHEMA.split(';').map((s) => s.trim()).filter(Boolean)) this.sqlApi.exec(stmt);
     for (const col of ["source TEXT DEFAULT ''", 'views INTEGER NOT NULL DEFAULT 0', "payout_method TEXT DEFAULT ''", "payout_provider TEXT DEFAULT ''",
       "payout_number TEXT DEFAULT ''", "payout_name TEXT DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} } // sudah ada
-    try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN rate INTEGER'); } catch {}
+    for (const col of ['rate INTEGER', 'published INTEGER NOT NULL DEFAULT 1', 'in_feed INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN ' + col); } catch {} }
     for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
-    try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN bg INTEGER NOT NULL DEFAULT 0'); } catch {}
+    for (const col of ['bg INTEGER NOT NULL DEFAULT 0', "video TEXT NOT NULL DEFAULT ''", 'font INTEGER NOT NULL DEFAULT 0', "privacy TEXT NOT NULL DEFAULT 'public'"]) { try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN ' + col); } catch {} }
     if (!this.one("SELECT value FROM settings WHERE key='seed_hosts_v1'")) {
       SEED_HOSTS.forEach(([name, bio], i) => {
         if (!this.one("SELECT id FROM users WHERE role='channel' AND name=?", name))
@@ -446,7 +447,7 @@ export class Hub extends DurableObject {
       const ev = ['visit', 'download'].includes(b.ev) ? b.ev : 'visit';
       this.hit(src, ev); return { ok: 1 };
     }
-    const isPart = /^\/media\/upload\/\d+\/part$/.test(p);
+    const isPart = /^\/media\/upload\/\d+\/part$/.test(p) || p === '/statuses/video';
     const body = m === 'GET' || isPart ? {} : await req.json().catch(() => ({}));
     const q = Object.fromEntries(url.searchParams);
     if (p === '/config' && m === 'GET') return await this.config();
@@ -462,7 +463,7 @@ export class Hub extends DurableObject {
     if (p === '/me' && m === 'GET') return { user: this.selfUser(me) };
     if (p === '/me' && m === 'PUT') return this.updateMe(me, body);
     if (p === '/livers') { const out = this.livers();
-      const sts = new Map(this.all("SELECT user_id, text FROM statuses WHERE id IN (SELECT MAX(id) FROM statuses WHERE created_at>=? GROUP BY user_id) AND text<>''", now() - 86400e3).map((x) => [x.user_id, x.text]));
+      const sts = new Map(this.all("SELECT user_id, text FROM statuses WHERE id IN (SELECT MAX(id) FROM statuses WHERE created_at>=? AND privacy='public' GROUP BY user_id) AND text<>''", now() - 86400e3).map((x) => [x.user_id, x.text]));
       out.livers.forEach((l) => (l.status_text = sts.get(l.id) || '')); const f = new Set(this.all('SELECT liver_id FROM follows WHERE user_id=?', me.id).map((x) => x.liver_id)); out.livers.forEach((l) => (l.following = f.has(l.id))); return out; }
     if (p === '/support') { const a = this.one("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1"); return { admin: { id: a.id, name: 'Headadmin', role: 'admin' } }; }
     if (p === '/clips') return { clips: this.clipList() };
@@ -472,6 +473,21 @@ export class Hub extends DurableObject {
       return { channel: ch, clips: this.clipList(500, ch.id) };
     }
     if (p === '/statuses' && m === 'GET') return { statuses: this.statusFeed() };
+    if (p === '/stories' && m === 'GET') return this.stories(me);
+    if (p === '/statuses/video' && m === 'POST') {
+      const type = String(req.headers.get('content-type') || '');
+      if (!/^video\//.test(type)) fail('File harus video');
+      const len = +req.headers.get('content-length') || 0;
+      if (len > 40 * 1048576) fail('Video maksimal 40 MB');
+      const recent = this.one('SELECT COUNT(*) c FROM statuses WHERE user_id=? AND created_at>?', me.id, now() - 3600e3).c;
+      if (recent >= 10) fail('Terlalu banyak status dalam 1 jam, coba lagi nanti');
+      const buf = await req.arrayBuffer();
+      if (!buf.byteLength || buf.byteLength > 40 * 1048576) fail('Video maksimal 40 MB');
+      const ext = type.includes('webm') ? 'webm' : type.includes('quicktime') ? 'mov' : 'mp4';
+      const key = `s/${me.id}/${Date.now()}-${randHex(8)}.${ext}`;
+      await this.env.MEDIA.put(key, buf, { httpMetadata: { contentType: type.slice(0, 60) } });
+      return { key };
+    }
     if (p === '/rank') return this.rank(q.period);
     if (p === '/feed') return this.feed(me, q.tab);
     if ((r = /^\/statuses\/(\d+)\/like$/.exec(p)) && m === 'POST') {
@@ -484,17 +500,23 @@ export class Hub extends DurableObject {
     if (p === '/statuses' && m === 'POST') {
       const text = String(body.text || '').trim().slice(0, 500);
       const image = typeof body.image === 'string' && body.image.startsWith('data:image/') && body.image.length < 9e5 ? body.image : '';
-      if (!text && !image) fail('Tulis status atau pilih foto');
+      const video = typeof body.video === 'string' && new RegExp(`^s/${me.id}/[\\w.-]+$`).test(body.video) ? body.video : '';
+      if (!text && !image && !video) fail('Tulis status atau pilih foto/video');
+      const privacy = ['public', 'followers', 'private'].includes(body.privacy) ? body.privacy : 'public';
+      const font = Math.max(0, Math.min(5, parseInt(body.font) || 0));
       const recent = this.one('SELECT COUNT(*) c FROM statuses WHERE user_id=? AND created_at>?', me.id, now() - 3600e3).c;
       if (recent >= 10) fail('Terlalu banyak status dalam 1 jam, coba lagi nanti');
-      const id = this.insert('INSERT INTO statuses(user_id,text,image,bg,created_at) VALUES(?,?,?,?,?)', me.id, text, image, Math.max(0, Math.min(7, parseInt(body.bg) || 0)), now());
-      this.emitAll('status:new', { id, user_id: me.id, name: me.name });
+      const id = this.insert('INSERT INTO statuses(user_id,text,image,video,font,privacy,bg,created_at) VALUES(?,?,?,?,?,?,?,?)', me.id, text, video ? '' : image, video, font, privacy,
+        Math.max(0, Math.min(7, parseInt(body.bg) || 0)), now());
+      if (privacy === 'public') this.emitAll('status:new', { id, user_id: me.id, name: me.name });
       return { id };
     }
     if ((r = /^\/statuses\/(\d+)$/.exec(p)) && m === 'DELETE') {
       const st = this.one('SELECT * FROM statuses WHERE id=?', +r[1]); if (!st) fail('Status tidak ditemukan', 404);
       if (st.user_id !== me.id && me.role !== 'admin') fail('Tidak diizinkan', 403);
-      this.run('DELETE FROM statuses WHERE id=?', st.id); this.run('DELETE FROM status_likes WHERE status_id=?', st.id); return { ok: 1 };
+      this.run('DELETE FROM statuses WHERE id=?', st.id); this.run('DELETE FROM status_likes WHERE status_id=?', st.id);
+      if (st.video) await this.env.MEDIA.delete(st.video).catch(() => {});
+      return { ok: 1 };
     }
     if ((r = /^\/follow\/(\d+)$/.exec(p)) && m === 'POST') {
       const l = this.one("SELECT id FROM users WHERE id=? AND role='liver'", +r[1]); if (!l) fail('Liver tidak ditemukan');
@@ -559,9 +581,9 @@ export class Hub extends DurableObject {
     fail('Tidak ditemukan', 404);
   }
   channelList(all = false) {
-    return this.all(`SELECT u.id,u.name,u.bio,u.avatar,u.banned hidden,u.free_watch free,(SELECT COUNT(*) FROM clips c WHERE c.liver_id=u.id) clips,
+    return this.all(`SELECT u.id,u.name,u.bio,u.avatar,u.banned hidden,u.free_watch free,(SELECT COUNT(*) FROM clips c WHERE c.liver_id=u.id AND c.published=1) clips,
       (SELECT COALESCE(SUM(views),0) FROM clips c WHERE c.liver_id=u.id) views FROM users u WHERE u.role='channel' ${all ? '' : 'AND u.banned=0'} ORDER BY u.id`)
-      .filter((c) => all || c.clips > 0);
+      .filter((c) => all || c.clips > 0 || c.free);
   }
   rank(period) {
     const dayStart = new Date(today() + 'T00:00:00+07:00').getTime();
@@ -603,19 +625,40 @@ export class Hub extends DurableObject {
     const args = [now() - 14 * 86400e3];
     if (tab === 'following') { where = 'AND s.user_id IN (SELECT liver_id FROM follows WHERE user_id=?)'; args.push(me.id); }
     if (tab === 'livers') where = "AND u.role='liver'";
-    const sts = this.all(`SELECT s.id,s.user_id,s.text,s.image,s.bg,s.created_at,u.name,u.avatar,u.role,u.xp,
+    const sts = this.all(`SELECT s.id,s.user_id,s.text,s.image,s.video,s.font,s.privacy,s.bg,s.created_at,u.name,u.avatar,u.role,u.xp,
       (SELECT COUNT(*) FROM status_likes l WHERE l.status_id=s.id) likes, (SELECT 1 FROM status_likes l WHERE l.status_id=s.id AND l.user_id=?) liked
-      FROM statuses s JOIN users u ON u.id=s.user_id AND u.banned=0 WHERE s.created_at>=? ${where} ORDER BY s.id DESC LIMIT 100`, me.id, ...args)
+      FROM statuses s JOIN users u ON u.id=s.user_id AND u.banned=0 WHERE s.created_at>=? ${where} AND ${this.visSql(me)} ORDER BY s.id DESC LIMIT 100`, me.id, ...args)
       .map((x) => ({ type: 'status', ...x, liked: !!x.liked, level: levelOf(x.xp), xp: undefined, online: this.presence.has(x.user_id), live: this.liveRooms.has(x.user_id) }));
     if (tab !== 'foryou') return { items: sts };
-    const clips = this.clipList(60).filter((c) => c.free).map((c) => ({ type: 'clip', ...c }));
+    const clips = this.clipList(80).filter((c) => c.free || c.in_feed).map((c) => ({ type: 'clip', ...c }));
     const items = []; let i = 0, j = 0;
     while (i < sts.length || j < clips.length) { if (i < sts.length) items.push(sts[i++]); if (j < clips.length) items.push(clips[j++]); }
     return { items };
   }
+  visSql(me) {
+    if (me.role === 'admin') return '1=1';
+    const id = +me.id;
+    return `(s.privacy='public' OR s.user_id=${id} OR (s.privacy='followers' AND s.user_id IN (SELECT liver_id FROM follows WHERE user_id=${id})))`;
+  }
+  stories(me) {
+    const rows = this.all(`SELECT s.id,s.user_id,s.text,s.image,s.video,s.font,s.privacy,s.bg,s.created_at,u.name,u.avatar,u.role,
+      (SELECT COUNT(*) FROM status_likes l WHERE l.status_id=s.id) likes, (SELECT 1 FROM status_likes l WHERE l.status_id=s.id AND l.user_id=?) liked
+      FROM statuses s JOIN users u ON u.id=s.user_id AND u.banned=0 WHERE s.created_at>=? AND ${this.visSql(me)} ORDER BY s.id ASC LIMIT 400`, me.id, now() - 86400e3);
+    const fol = new Set(this.all('SELECT liver_id FROM follows WHERE user_id=?', me.id).map((x) => x.liver_id));
+    const by = new Map();
+    for (const x of rows) {
+      let g = by.get(x.user_id);
+      if (!g) by.set(x.user_id, (g = { user_id: x.user_id, name: x.name, avatar: x.avatar, role: x.role, live: this.liveRooms.has(x.user_id), following: fol.has(x.user_id), items: [] }));
+      g.items.push({ id: x.id, text: x.text, image: x.image, video: x.video, font: x.font, privacy: x.privacy, bg: x.bg, created_at: x.created_at, likes: x.likes, liked: !!x.liked });
+    }
+    const list = [...by.values()].map((g) => ({ ...g, last: g.items[g.items.length - 1].id }));
+    const rankOf = (g) => (g.user_id === me.id ? 0 : g.following ? 1 : 2);
+    list.sort((a, b) => rankOf(a) - rankOf(b) || b.last - a.last);
+    return { stories: list.slice(0, 60) };
+  }
   statusFeed(limit = 100) {
     return this.all(`SELECT s.id,s.user_id,s.text,s.image,s.created_at,u.name,u.avatar,u.role FROM statuses s JOIN users u ON u.id=s.user_id AND u.banned=0
-      WHERE s.created_at>=? ORDER BY s.id DESC LIMIT ?`, now() - 7 * 86400e3, limit)
+      WHERE s.created_at>=? AND s.privacy='public' ORDER BY s.id DESC LIMIT ?`, now() - 7 * 86400e3, limit)
       .map((x) => ({ ...x, online: this.presence.has(x.user_id), live: this.liveRooms.has(x.user_id) }));
   }
   publicHome() {
@@ -628,9 +671,9 @@ export class Hub extends DurableObject {
       livers_total: this.one("SELECT COUNT(*) c FROM users WHERE role='liver' AND banned=0").c };
   }
   clipList(limit = 200, ownerId = null) {
-    const filter = ownerId ? 'WHERE c.liver_id=?' : ''; const args = ownerId ? [ownerId] : [];
+    const filter = ownerId ? 'WHERE c.published=1 AND c.liver_id=?' : 'WHERE c.published=1'; const args = ownerId ? [ownerId] : [];
     const def = Math.max(1, this.num('rec_rate'));
-    return this.all(`SELECT c.id,c.title,c.thumb,c.kind,c.start_s,c.end_s,c.views,c.created_at,c.liver_id,c.rate,u.name liver_name,u.avatar liver_avatar,u.role owner_role,u.free_watch owner_free
+    return this.all(`SELECT c.id,c.title,c.thumb,c.kind,c.start_s,c.end_s,c.views,c.created_at,c.liver_id,c.rate,c.in_feed,u.name liver_name,u.avatar liver_avatar,u.role owner_role,u.free_watch owner_free
       FROM clips c JOIN media m ON m.id=c.media_id AND m.status='ready' LEFT JOIN users u ON u.id=c.liver_id ${filter} ORDER BY c.id DESC LIMIT ?`, ...args, limit)
       .map((c) => ({ ...c, rate: c.owner_role === 'channel' && c.owner_free ? 0 : c.rate || def, free: !!(c.owner_role === 'channel' && c.owner_free), duration: Math.round(c.end_s - c.start_s), liver_name: c.liver_name || 'JVC', channel: c.owner_role === 'channel' }));
   }
@@ -842,7 +885,7 @@ export class Hub extends DurableObject {
     }
     if (p === '/media' && m === 'GET') {
       const media = this.all("SELECT m.id,m.key,m.kind,m.title,m.size,m.duration,m.status,m.created_at,u.name owner_name FROM media m LEFT JOIN users u ON u.id=m.owner_id WHERE m.status='ready' ORDER BY m.id DESC LIMIT 200");
-      const clips = this.all('SELECT c.id,c.media_id,c.liver_id,c.title,c.start_s,c.end_s,c.kind,c.views,c.rate,c.created_at,u.name liver_name FROM clips c LEFT JOIN users u ON u.id=c.liver_id ORDER BY c.id');
+      const clips = this.all('SELECT c.id,c.media_id,c.liver_id,c.title,c.start_s,c.end_s,c.kind,c.views,c.rate,c.published,c.in_feed,(length(c.thumb)>0) has_thumb,c.created_at,u.name liver_name FROM clips c LEFT JOIN users u ON u.id=c.liver_id ORDER BY c.id');
       return { media: media.map((x) => ({ ...x, clips: clips.filter((c) => c.media_id === x.id) })),
         livers: this.all("SELECT id,name FROM users WHERE role='liver' AND banned=0 ORDER BY name"), channels: this.channelList(true), rec_rate: this.num('rec_rate') };
     }
@@ -866,8 +909,21 @@ export class Hub extends DurableObject {
         if (!(en > st + 1)) fail('Durasi cuplikan minimal 1 detik');
         const liver = c.liver_id ? this.one("SELECT id FROM users WHERE id=? AND role IN ('liver','channel')", +c.liver_id) : null;
         const rate = parseInt(c.rate) > 0 ? Math.min(1000, parseInt(c.rate)) : null;
-        ids.push(this.insert('INSERT INTO clips(media_id,liver_id,title,start_s,end_s,thumb,kind,rate,created_at) VALUES(?,?,?,?,?,?,?,?,?)', md.id, liver ? liver.id : null,
-          String(c.title || md.title || 'Video').slice(0, 80), st, en, typeof c.thumb === 'string' && c.thumb.length < 2e5 ? c.thumb : '', c.kind === 'rekaman' ? 'rekaman' : 'cuplikan', rate, now()));
+        ids.push(this.insert('INSERT INTO clips(media_id,liver_id,title,start_s,end_s,thumb,kind,rate,published,in_feed,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', md.id, liver ? liver.id : null,
+          String(c.title || md.title || 'Video').slice(0, 80), st, en, typeof c.thumb === 'string' && c.thumb.length < 2e5 ? c.thumb : '', c.kind === 'rekaman' ? 'rekaman' : 'cuplikan', rate,
+          c.published === false || c.published === 0 ? 0 : 1, c.in_feed ? 1 : 0, now()));
+      }
+      this.emitAll('lives:changed');
+      return { ids };
+    }
+    if ((r = /^\/clips\/(\d+)\/copy$/.exec(p)) && m === 'POST') {
+      const c = this.one('SELECT * FROM clips WHERE id=?', +r[1]); if (!c) fail('Video tidak ditemukan', 404);
+      const ids = [];
+      for (const lid of (Array.isArray(b.liver_ids) ? b.liver_ids : []).slice(0, 100)) {
+        const o = lid ? this.one("SELECT id FROM users WHERE id=? AND role IN ('liver','channel')", +lid) : null;
+        if (lid && !o) continue;
+        ids.push(this.insert('INSERT INTO clips(media_id,liver_id,title,start_s,end_s,thumb,kind,rate,published,in_feed,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', c.media_id, o ? o.id : null,
+          c.title, c.start_s, c.end_s, c.thumb, c.kind, c.rate, c.published, c.in_feed, now()));
       }
       this.emitAll('lives:changed');
       return { ids };
@@ -876,8 +932,11 @@ export class Hub extends DurableObject {
     if ((r = /^\/clips\/(\d+)$/.exec(p)) && m === 'PUT') {
       const c = this.one('SELECT * FROM clips WHERE id=?', +r[1]); if (!c) fail('Video tidak ditemukan', 404);
       const owner = b.liver_id ? this.one("SELECT id FROM users WHERE id=? AND role IN ('liver','channel')", +b.liver_id) : null;
-      this.run('UPDATE clips SET title=?, rate=?, liver_id=? WHERE id=?', String(b.title || c.title).slice(0, 80), parseInt(b.rate) > 0 ? Math.min(1000, parseInt(b.rate)) : null,
-        'liver_id' in b ? (owner ? owner.id : null) : c.liver_id, c.id);
+      this.run('UPDATE clips SET title=?, rate=?, liver_id=?, published=?, in_feed=? WHERE id=?', String(b.title || c.title).slice(0, 80),
+        'rate' in b ? (parseInt(b.rate) > 0 ? Math.min(1000, parseInt(b.rate)) : null) : c.rate,
+        'liver_id' in b ? (owner ? owner.id : null) : c.liver_id, 'published' in b ? (b.published ? 1 : 0) : c.published, 'in_feed' in b ? (b.in_feed ? 1 : 0) : c.in_feed, c.id);
+      if (typeof b.thumb === 'string' && b.thumb.startsWith('data:image/') && b.thumb.length < 2e5) this.run('UPDATE clips SET thumb=? WHERE id=?', b.thumb, c.id);
+      this.emitAll('lives:changed');
       return { ok: 1 };
     }
     if (p === '/channels' && m === 'GET') return { channels: this.channelList(true) };
@@ -1069,7 +1128,7 @@ export class Hub extends DurableObject {
       case 'call:end': { const c = this.calls.get(d.callId); if (c && (c.liverId === uid || c.callerId === uid)) this.endCall(c.id, 'Panggilan selesai'); return; }
       case 'rec:start': {
         const c = this.one("SELECT c.*, m.key FROM clips c JOIN media m ON m.id=c.media_id AND m.status='ready' WHERE c.id=?", +d.clipId);
-        if (!c) return ack({ error: 'Video tidak ditemukan' });
+        if (!c || (!c.published && sock.role !== 'admin')) return ack({ error: 'Video tidak ditemukan' });
         this.stopRec(uid);
         const t = randHex(16); let billKey = null; let usingFree = false;
         const owner = c.liver_id ? this.getUser(c.liver_id) : null;
