@@ -120,6 +120,8 @@ const DEFAULT_SETTINGS = {
   tier_diamond: '500',    // saldo token minimal untuk tier Diamond
   tier_gold: '100',
   tier_silver: '20',
+  // komisi Headadmin per jenis transaksi (kosong = pakai komisi umum)
+  commission_live: '', commission_call: '', commission_gift: '', commission_rec: '', commission_cam: '',
 };
 const now = () => Date.now();
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); // WIB
@@ -201,6 +203,9 @@ CREATE TABLE IF NOT EXISTS statuses(id INTEGER PRIMARY KEY AUTOINCREMENT, user_i
   image TEXT DEFAULT '', created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS status_likes(status_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(status_id,user_id));
 CREATE TABLE IF NOT EXISTS rebroadcasts(host_id INTEGER PRIMARY KEY, clip_ids TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS revenue(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payer_id INTEGER, liver_id INTEGER, gross INTEGER NOT NULL,
+  liver_share INTEGER NOT NULL DEFAULT 0, admin_cut INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_rev_time ON revenue(created_at);
 CREATE TABLE IF NOT EXISTS rec_usage(user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day));`;
 
 // ---------------------------------------------------------------- Durable Object
@@ -215,6 +220,15 @@ export class Hub extends DurableObject {
     for (const col of ['rate INTEGER', 'published INTEGER NOT NULL DEFAULT 1', 'in_feed INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN ' + col); } catch {} }
     for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0', 'cam_rate INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
     for (const col of ['bg INTEGER NOT NULL DEFAULT 0', "video TEXT NOT NULL DEFAULT ''", 'font INTEGER NOT NULL DEFAULT 0', "privacy TEXT NOT NULL DEFAULT 'public'"]) { try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN ' + col); } catch {} }
+    if (!this.one("SELECT value FROM settings WHERE key='revenue_v1'")) {
+      const c = this.num('commission');
+      for (const l of this.all("SELECT * FROM ledger WHERE amount<0 AND kind IN ('live','call','rec','gift','cam')")) {
+        const gross = -l.amount, toAdmin = l.kind === 'rec' && / JVC$/.test(l.note || '');
+        const share = toAdmin ? 0 : Math.floor(gross * (100 - c) / 100);
+        this.run('INSERT INTO revenue(kind,payer_id,liver_id,gross,liver_share,admin_cut,created_at) VALUES(?,?,?,?,?,?,?)', l.kind, l.user_id, null, gross, share, gross - share, l.created_at);
+      }
+      this.run("INSERT INTO settings(key,value) VALUES('revenue_v1','1')");
+    }
     if (!this.one("SELECT value FROM settings WHERE key='seed_hosts_v1'")) {
       SEED_HOSTS.forEach(([name, bio], i) => {
         if (!this.one("SELECT id FROM users WHERE role='channel' AND name=?", name))
@@ -239,6 +253,10 @@ export class Hub extends DurableObject {
   insert(sql, ...p) { return this.one(sql + ' RETURNING id', ...p).id; }
   setting(k) { const r = this.one('SELECT value FROM settings WHERE key=?', k); return r ? r.value : DEFAULT_SETTINGS[k]; }
   num(k) { return Number(this.setting(k)) || 0; }
+  commOf(kind) { const v = this.setting('commission_' + kind); return v !== '' && v != null && isFinite(+v) ? Math.max(0, Math.min(100, +v)) : this.num('commission'); }
+  revenue(kind, payerId, liverId, gross, share) {
+    this.run('INSERT INTO revenue(kind,payer_id,liver_id,gross,liver_share,admin_cut,created_at) VALUES(?,?,?,?,?,?,?)', kind, payerId, liverId || null, gross, share, gross - share, now());
+  }
   allSettings() { const o = { ...DEFAULT_SETTINGS }; for (const r of this.all('SELECT key,value FROM settings')) o[r.key] = r.value; return o; }
   getUser(id) { return this.one('SELECT * FROM users WHERE id=?', id); }
   ledger(uid, kind, amount, note = '') { this.run('INSERT INTO ledger(user_id,kind,amount,note,created_at) VALUES(?,?,?,?,?)', uid, kind, amount, note, now()); }
@@ -339,8 +357,9 @@ export class Hub extends DurableObject {
       this.run('UPDATE sessions_log SET minutes=minutes+1, free_minutes=free_minutes+1 WHERE id=?', b.logId);
     } else {
       if (payer.tokens < b.rate) return false;
-      const share = Math.floor(b.rate * (100 - this.num('commission')) / 100);
+      const share = b.liverId ? Math.floor(b.rate * (100 - this.commOf(b.kind)) / 100) : 0;
       this.run('UPDATE users SET tokens=tokens-? WHERE id=?', b.rate, payer.id);
+      this.revenue(b.kind, payer.id, b.liverId, b.rate, share);
       this.run('UPDATE sessions_log SET minutes=minutes+1, tokens=tokens+? WHERE id=?', b.rate, b.logId);
       const label = { call: 'Video call', live: 'Nonton live', rec: 'Nonton rekaman', cam: 'Cam-to-cam' }[b.kind];
       const lname = b.liverId ? this.getUser(b.liverId)?.name || '' : 'JVC';
@@ -640,8 +659,9 @@ export class Hub extends DurableObject {
     if (!(room && room.viewers.has(uid)) && !call) return { error: 'Kirim gift saat menonton live atau video call' };
     const qty = Math.max(1, Math.min(99, parseInt(d.qty) || 1)); const cost = g.c * qty;
     if (u.tokens < cost) return { error: `Token kurang. Gift ${g.n} x${qty} butuh ${cost} token.`, needTokens: true };
-    const share = Math.floor(cost * (100 - this.num('commission')) / 100);
+    const share = Math.floor(cost * (100 - this.commOf('gift')) / 100);
     this.run('UPDATE users SET tokens=tokens-?, xp=xp+? WHERE id=?', cost, cost, u.id);
+    this.revenue('gift', u.id, liver.id, cost, share);
     this.run('UPDATE users SET earnings=earnings+?, xp=xp+? WHERE id=?', share, cost, liver.id);
     this.ledger(u.id, 'gift', -cost, `Gift ${g.e} ${g.n} x${qty} untuk ${liver.name}`);
     this.ledger(liver.id, 'earn', share, `Gift ${g.e} ${g.n} x${qty} dari ${u.name}`);
@@ -687,6 +707,40 @@ export class Hub extends DurableObject {
     const rankOf = (g) => (g.user_id === me.id ? 0 : g.following ? 1 : 2);
     list.sort((a, b) => rankOf(a) - rankOf(b) || b.last - a.last);
     return { stories: list.slice(0, 60) };
+  }
+  // ---- Laporan keuntungan Headadmin (komisi token + penjualan token + pencairan liver)
+  profit(q) {
+    const DAY = 86400e3, dayStart = new Date(today() + 'T00:00:00+07:00').getTime();
+    const days = Math.max(7, Math.min(366, parseInt(q.days) || 30));
+    const price = this.num('token_price'), payPrice = this.num('liver_payout_price');
+    const kinds = ['live', 'call', 'gift', 'rec', 'cam'];
+    const range = (since) => {
+      const byKind = Object.fromEntries(kinds.map((k) => [k, { gross: 0, cut: 0, share: 0 }]));
+      let jvc = 0;
+      for (const x of this.all('SELECT kind, (liver_id IS NULL) own, SUM(gross) g, SUM(admin_cut) c, SUM(liver_share) s FROM revenue WHERE created_at>=? GROUP BY kind, own', since)) {
+        const k = byKind[x.kind] || (byKind[x.kind] = { gross: 0, cut: 0, share: 0 });
+        k.gross += x.g; k.cut += x.c; k.share += x.s; if (x.own && x.kind === 'rec') jvc += x.c;
+      }
+      const cut = Object.values(byKind).reduce((a, k) => a + k.cut, 0), gross = Object.values(byKind).reduce((a, k) => a + k.gross, 0);
+      const sales = this.one("SELECT COALESCE(SUM(amount),0) a, COALESCE(SUM(tokens),0) t, COUNT(*) n FROM orders WHERE status='approved' AND COALESCE(processed_at,created_at)>=?", since);
+      const pay = this.one("SELECT COALESCE(SUM(amount),0) a, COALESCE(SUM(tokens),0) t, COUNT(*) n FROM withdrawals WHERE status='paid' AND COALESCE(processed_at,created_at)>=?", since);
+      return { by_kind: byKind, channel_video_cut: jvc, commission_tokens: cut, commission_rp: cut * price, spent_tokens: gross,
+        sales_rp: sales.a, sales_tokens: sales.t, sales_count: sales.n, payouts_rp: pay.a, payouts_tokens: pay.t, payouts_count: pay.n, net_cash_rp: sales.a - pay.a };
+    };
+    const series = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const a = dayStart - i * DAY, b = a + DAY;
+      const rv = this.one('SELECT COALESCE(SUM(admin_cut),0) c, COALESCE(SUM(gross),0) g FROM revenue WHERE created_at>=? AND created_at<?', a, b);
+      const sl = this.one("SELECT COALESCE(SUM(amount),0) a FROM orders WHERE status='approved' AND COALESCE(processed_at,created_at)>=? AND COALESCE(processed_at,created_at)<?", a, b).a;
+      const po = this.one("SELECT COALESCE(SUM(amount),0) a FROM withdrawals WHERE status='paid' AND COALESCE(processed_at,created_at)>=? AND COALESCE(processed_at,created_at)<?", a, b).a;
+      series.push({ day: new Date(a + 7 * 3600e3).toISOString().slice(0, 10), commission: rv.c, spent: rv.g, sales_rp: sl, payouts_rp: po });
+    }
+    const top = this.all(`SELECT u.id,u.name, SUM(r.admin_cut) cut, SUM(r.gross) gross FROM revenue r JOIN users u ON u.id=r.liver_id WHERE r.created_at>=? GROUP BY u.id ORDER BY cut DESC LIMIT 10`, dayStart - 29 * DAY);
+    const liab = this.one("SELECT COALESCE(SUM(CASE WHEN role='visitor' THEN tokens END),0) v, COALESCE(SUM(CASE WHEN role='liver' THEN earnings END),0) l FROM users");
+    const pendW = this.one("SELECT COALESCE(SUM(amount),0) a, COUNT(*) n FROM withdrawals WHERE status='pending'");
+    return { token_price: price, payout_price: payPrice, commission: this.num('commission'), commission_by_kind: Object.fromEntries(kinds.map((k) => [k, this.commOf(k)])),
+      today: range(dayStart), week: range(dayStart - 6 * DAY), month: range(dayStart - 29 * DAY), all: range(0), series, top_livers: top,
+      liabilities: { visitor_tokens: liab.v, visitor_tokens_rp: liab.v * price, liver_unpaid_tokens: liab.l, liver_unpaid_rp: liab.l * payPrice, pending_withdrawals_rp: pendW.a, pending_withdrawals: pendW.n } };
   }
   // ---- Siaran ulang Host Hiburan: putar daftar video secara serentak (semua penonton di detik yang sama). Bukan live.
   rbRow(hostId) { return this.one('SELECT r.*, u.name, u.avatar, u.bio FROM rebroadcasts r JOIN users u ON u.id=r.host_id AND u.role=\'channel\' WHERE r.host_id=?', hostId); }
@@ -931,6 +985,7 @@ export class Hub extends DurableObject {
       }
       return { settings: this.allSettings() };
     }
+    if (p === '/profit' && m === 'GET') return this.profit(q);
     if ((r = /^\/live\/(\d+)\/stop$/.exec(p)) && m === 'POST') {
       const room = this.liveRooms.get(+r[1]); if (!room) fail('Live sudah berakhir');
       this.send(room.liverSocket, 'live:forced', { reason: String(b.reason || 'Live dihentikan oleh Headadmin').slice(0, 200) });

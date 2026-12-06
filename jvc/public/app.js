@@ -279,7 +279,7 @@ const ICO = {
   sparkle: svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'),
 };
 const ROUTE_ICO = { home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
-  admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear' };
+  admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear', 'admin-profit': 'wallet' };
 const NAV = {
   visitor: [['home', '🏠', 'Beranda'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
   liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['status', '📝', 'Feed'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
@@ -291,7 +291,7 @@ function shell(content) {
   return `<div class="topbar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
       <div class="row">${S.me.role === 'visitor' ? `<a href="#/wallet" class="chip token tokchip">🪙 ${fmtNum(S.me.tokens)}</a>` : ''}${S.me.role === 'liver' ? `<a href="#/earnings" class="chip token earnchip">💰 ${fmtNum(S.me.earnings)}</a>` : ''}<a href="#/profile">${avatar(S.me, 'sm')}</a></div></div>
     <div class="shell"><aside class="sidebar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
-      <nav class="nav col" style="gap:4px">${nav.map(link).join('')}${S.me.role === 'admin' ? link(['home', ICO.eye, 'Pantau Liver']) + link(['status', '📝', 'Feed']) + link(['rank', '🏆', 'Peringkat']) + link(['admin-withdrawals', '💸', 'Pencairan']) + link(['admin-sessions', '🕒', 'Riwayat Sesi']) + link(['admin-settings', '⚙️', 'Pengaturan']) : ''}</nav>
+      <nav class="nav col" style="gap:4px">${nav.map(link).join('')}${S.me.role === 'admin' ? link(['admin-profit', '💹', 'Keuntungan']) + link(['home', ICO.eye, 'Pantau Liver']) + link(['status', '📝', 'Feed']) + link(['rank', '🏆', 'Peringkat']) + link(['admin-withdrawals', '💸', 'Pencairan']) + link(['admin-sessions', '🕒', 'Riwayat Sesi']) + link(['admin-settings', '⚙️', 'Pengaturan']) : ''}</nav>
       <div id="installBox"></div>
       <div class="me-card">${avatar(S.me)}<div style="min-width:0;flex:1"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis">${esc(S.me.name)}</div>
         <div class="small muted">${roleName[S.me.role]}${S.me.role === 'visitor' ? ` · <span class="tokchip">🪙 ${fmtNum(S.me.tokens)}</span>` : ''}</div></div></div></aside>
@@ -1587,6 +1587,7 @@ VIEWS.admin = async () => {
   const by = (d, r) => s.signups.find((x) => x.d === d && x.role === r)?.c || 0;
   const max = Math.max(1, ...days.map((d) => by(d, 'liver') + by(d, 'visitor')));
   $('#main').innerHTML = `<h1>Dashboard Headadmin</h1><p class="muted">Ringkasan sistem secara real-time.</p>
+    <a href="#/admin-profit" class="card row between" style="margin-bottom:14px;background:linear-gradient(135deg,#ff2d87,#a855f7);color:#fff;border:0"><div><b style="font-size:17px">💹 Keuntungan Headadmin</b><div class="small" style="opacity:.9">Komisi token, penjualan, pencairan &amp; laba bersih</div></div><span style="font-size:22px">›</span></a>
     <div class="grid g4">${statCard('🎥', 'Total Liver', fmtNum(s.livers), '#/admin-users/liver')}${statCard('👀', 'Total Pengunjung', fmtNum(s.visitors), '#/admin-users/visitor')}
       ${statCard('🟢', 'Liver online', fmtNum(s.online_livers), '#/admin-users/liver/online')}${statCard('🟢', 'Pengunjung online', fmtNum(s.online_visitors), '#/admin-users/visitor/online')}
       ${statCard('🔴', 'Sedang live', s.live_now)}${statCard('📹', 'Video call aktif', s.calls_now)}
@@ -2008,7 +2009,9 @@ VIEWS['admin-settings'] = async () => {
     <div class="card"><h3>🎁 Gratis untuk pengunjung baru</h3>${f('free_minutes', 'Menit gratis per hari', 'number', 'Berlaku untuk nonton live & video call.')}${f('free_days_new', 'Berlaku berapa hari sejak daftar', 'number', '0 = selamanya untuk semua pengunjung.')}</div>
     <div class="card"><h3>💎 Tier pengunjung (berdasarkan saldo token)</h3>${f('tier_diamond', 'Diamond minimal (token)', 'number')}${f('tier_gold', 'Gold minimal (token)', 'number')}${f('tier_silver', 'Silver minimal (token)', 'number', 'Di bawah Silver = Member.')}</div>
     <div class="card"><h3>🎬 Nonton rekaman &amp; cuplikan</h3>${f('rec_free_minutes', 'Menit gratis per hari', 'number', 'Untuk semua pengunjung.')}${f('rec_rate', 'Token per menit setelah gratis habis', 'number')}</div>
-    <div class="card"><h3>🎥 Liver</h3>${f('commission', 'Komisi Headadmin (%)', 'number', 'Dipotong dari token yang dibayar penonton ke liver.')}${f('default_live_rate', 'Tarif live default (token/menit)', 'number')}${f('default_call_rate', 'Tarif video call default (token/menit)', 'number')}${f('max_rate', 'Tarif maksimal yang boleh diset liver', 'number')}${f('liver_payout_price', 'Nilai pencairan liver (Rupiah/token)', 'number')}${f('min_withdraw', 'Minimal pencairan (token)', 'number')}</div>
+    <div class="card"><h3>🎥 Liver</h3>${f('commission', 'Komisi Headadmin umum (%)', 'number', 'Dipotong dari token yang dibayar penonton ke liver.')}
+      <div class="small muted" style="margin:-4px 0 8px">Komisi per jenis (kosongkan = pakai komisi umum):</div>
+      <div class="grid g2">${f('commission_live', 'Nonton live (%)', 'number')}${f('commission_call', 'Video call (%)', 'number')}${f('commission_gift', 'Gift (%)', 'number')}${f('commission_rec', 'Rekaman liver (%)', 'number')}${f('commission_cam', 'Cam-to-cam (%)', 'number')}</div>${f('default_live_rate', 'Tarif live default (token/menit)', 'number')}${f('default_call_rate', 'Tarif video call default (token/menit)', 'number')}${f('max_rate', 'Tarif maksimal yang boleh diset liver', 'number')}${f('liver_payout_price', 'Nilai pencairan liver (Rupiah/token)', 'number')}${f('min_withdraw', 'Minimal pencairan (token)', 'number')}</div>
     <div class="card"><h3>🏦 Rekening Headadmin</h3>${f('bank_name', 'Nama bank')}${f('bank_account', 'Nomor rekening')}${f('bank_holder', 'Atas nama')}${f('admin_wa', 'No WhatsApp Headadmin (untuk konfirmasi)', 'text', 'Format 628xxxx')}
       <div class="field"><label>Gambar QRIS</label><div id="qp">${qris ? `<div class="qris"><img src="${esc(qris)}"></div>` : '<span class="small muted">Belum ada</span>'}</div><input type="file" accept="image/*" id="qf" class="input" style="margin-top:8px"></div></div>
     <div class="card"><h3>🏷️ Umum</h3>${f('app_name', 'Nama aplikasi')}</div>
@@ -2020,6 +2023,53 @@ VIEWS['admin-settings'] = async () => {
     try { await api('/admin/settings', { method: 'PUT', body: b }); S.cfg = await api('/config'); toast('Pengaturan disimpan', 'ok'); } catch (err) { toast(err.message, 'err'); }
   };
   $('#cp').onclick = async () => { try { await api('/me', { method: 'PUT', body: { new_password: $('#np').value } }); toast('Password diganti', 'ok'); $('#np').value = ''; } catch (e) { toast(e.message, 'err'); } };
+};
+
+// ------------------------------------------------------------------ Headadmin: Keuntungan
+const PROFIT_KIND = { live: ['🔴', 'Nonton live'], call: ['📹', 'Video call'], gift: ['🎁', 'Gift'], rec: ['🎬', 'Rekaman & video'], cam: ['📷', 'Cam-to-cam'] };
+VIEWS['admin-profit'] = async (per = 'month') => {
+  const d = await api('/admin/profit?days=30');
+  const R = d[per] || d.month;
+  const per_t = { today: 'Hari ini', week: '7 hari', month: '30 hari', all: 'Semua' };
+  const kpi = (k, v, sub = '') => `<div class="stat"><div class="k">${k}</div><div class="v" style="font-size:24px">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
+  const max = Math.max(1, ...d.series.map((x) => x.commission));
+  const W = 720, H = 200, bw = W / d.series.length;
+  const bars = d.series.map((x, i) => { const h = Math.round((x.commission / max) * (H - 24)); return `<g class="pbar"><rect x="${i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"/><rect x="${i * bw + 1}" y="${H - h}" width="${Math.max(2, bw - 2)}" height="${Math.max(h, x.commission ? 2 : 0)}" rx="3" fill="#d6246e"/>
+    <title>${x.day}: komisi ${fmtNum(x.commission)} token (${rp(x.commission * d.token_price)}) · penjualan ${rp(x.sales_rp)} · pencairan ${rp(x.payouts_rp)}</title></g>`; }).join('');
+  $('#main').innerHTML = `<h1>Keuntungan Headadmin</h1>
+    <div class="row between wrap" style="gap:8px"><div class="tabs" style="margin:0">${Object.entries(per_t).map(([k, t]) => `<button data-per="${k}" class="${per === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <button class="btn sm ghost" id="pcsv">⬇️ Ekspor CSV</button></div>
+    <div class="grid g4" style="margin-top:12px">
+      ${kpi('Komisi dari token', `${fmtNum(R.commission_tokens)} 🪙`, `≈ ${rp(R.commission_rp)} · dari ${fmtNum(R.spent_tokens)} token terpakai`)}
+      ${kpi('Penjualan token', rp(R.sales_rp), `${fmtNum(R.sales_count)} pesanan · ${fmtNum(R.sales_tokens)} token`)}
+      ${kpi('Pencairan ke liver', rp(R.payouts_rp), `${fmtNum(R.payouts_count)} pencairan`)}
+      ${kpi('Kas bersih', rp(R.net_cash_rp), 'penjualan − pencairan')}</div>
+    <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Komisi per hari (30 hari)</h3>
+      <svg viewBox="0 0 ${W} ${H + 18}" style="width:100%;height:auto;display:block" role="img" aria-label="Komisi Headadmin per hari">
+        <line x1="0" y1="${H}" x2="${W}" y2="${H}" stroke="#e9d5e6"/>${bars}
+        <text x="0" y="${H + 14}" font-size="11" fill="#8a6f9e">${d.series[0].day}</text><text x="${W}" y="${H + 14}" font-size="11" fill="#8a6f9e" text-anchor="end">${d.series[d.series.length - 1].day}</text></svg>
+      <div class="small muted">Tertinggi ${fmtNum(max)} token/hari. Arahkan atau ketuk batang untuk detail.</div></div>
+    <div class="grid g2 stack" style="margin-top:14px">
+      <div class="card"><h3 style="margin-top:0">Sumber keuntungan · ${per_t[per]}</h3><div class="tblwrap"><table class="tbl"><tr><th>Sumber</th><th>Komisi</th><th>Dibayar penonton</th><th>Ke liver</th><th>Untuk Anda</th></tr>
+        ${Object.entries(PROFIT_KIND).map(([k, [e, t]]) => { const x = R.by_kind[k] || { gross: 0, cut: 0, share: 0 }; return `<tr><td>${e} ${t}</td><td>${d.commission_by_kind[k]}%</td><td>${fmtNum(x.gross)}</td><td>${fmtNum(x.share)}</td><td><b>${fmtNum(x.cut)}</b> <span class="small muted">${rp(x.cut * d.token_price)}</span></td></tr>`; }).join('')}
+        </table></div><p class="small muted">Video kanal resmi &amp; JVC: 100% untuk Anda (${fmtNum(R.channel_video_cut)} token, sudah termasuk di "Rekaman &amp; video"). Nilai Rp = token × ${rp(d.token_price)}. Atur persentase di <a href="#/admin-settings" style="color:#d6246e;font-weight:700">Pengaturan</a>.</p></div>
+      <div class="card"><h3 style="margin-top:0">Kewajiban berjalan</h3>
+        <div class="row between"><span>Token pengunjung belum dipakai</span><b>${fmtNum(d.liabilities.visitor_tokens)} 🪙</b></div>
+        <div class="row between"><span>Pendapatan liver belum dicairkan</span><b>${rp(d.liabilities.liver_unpaid_rp)}</b></div>
+        <div class="row between"><span>Pengajuan pencairan menunggu</span><b>${rp(d.liabilities.pending_withdrawals_rp)} (${d.liabilities.pending_withdrawals})</b></div>
+        <h3>Liver penyumbang komisi terbesar (30 hari)</h3>
+        ${d.top_livers.length ? d.top_livers.map((l, i) => `<div class="row between"><span>${i + 1}. ${esc(l.name)}</span><b>${fmtNum(l.cut)} 🪙</b></div>`).join('') : '<div class="small muted">Belum ada data.</div>'}</div></div>
+    <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Rincian harian</h3><div class="tblwrap" style="max-height:320px;overflow:auto"><table class="tbl"><tr><th>Tanggal</th><th>Komisi (token)</th><th>Komisi (Rp)</th><th>Penjualan</th><th>Pencairan</th></tr>
+      ${[...d.series].reverse().map((x) => `<tr><td>${x.day}</td><td>${fmtNum(x.commission)}</td><td>${rp(x.commission * d.token_price)}</td><td>${rp(x.sales_rp)}</td><td>${rp(x.payouts_rp)}</td></tr>`).join('')}</table></div></div>`;
+  $$('[data-per]').forEach((b) => (b.onclick = () => VIEWS['admin-profit'](b.dataset.per)));
+  $('#pcsv').onclick = () => {
+    const rows = [['tanggal', 'komisi_token', 'komisi_rp', 'token_terpakai', 'penjualan_rp', 'pencairan_rp'], ...d.series.map((x) => [x.day, x.commission, x.commission * d.token_price, x.spent, x.sales_rp, x.payouts_rp]),
+      [], ['sumber', 'komisi_persen', 'dibayar_token', 'ke_liver_token', 'untuk_headadmin_token', 'untuk_headadmin_rp', 'periode=' + per_t[per]],
+      ...Object.entries(PROFIT_KIND).map(([k, [, t]]) => { const x = R.by_kind[k] || { gross: 0, cut: 0, share: 0 }; return [t, d.commission_by_kind[k], x.gross, x.share, x.cut, x.cut * d.token_price]; })];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = `keuntungan-jvc-${d.series[d.series.length - 1].day}.csv`; a.click();
+    toast('CSV diunduh', 'ok');
+  };
 };
 
 // ------------------------------------------------------------------ Gift animasi
