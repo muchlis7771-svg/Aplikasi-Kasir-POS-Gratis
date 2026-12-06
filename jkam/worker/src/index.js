@@ -273,13 +273,20 @@ async function listRecordings(env, url, filter) {
 }
 
 // ---------- USER (perekam) ----------
-async function upload(req, env, acc) {
+// Kecepatan kirim per potongan sangat berpengaruh ke "antrean" yang dirasakan Owner, jadi
+// jalur ini sengaja diminimalkan: (1) 3 cek awal dijalankan BERSAMAAN (bukan berurutan),
+// (2) tulis metadata (INSERT recordings + UPDATE accounts) digabung jadi SATU batch D1, dan
+// (3) batch itu dikirim lewat ctx.waitUntil setelah file tersimpan di R2 — respons ke HP
+// perekam langsung kembali begitu file aman di R2, tanpa menunggu bookkeeping selesai.
+async function upload(req, env, acc, ctx) {
   need(acc, "user");
-  const owner = await env.DB.prepare("SELECT status FROM accounts WHERE id = ?1").bind(acc.owner_id).first();
+  const [owner, lic, usage] = await Promise.all([
+    env.DB.prepare("SELECT status FROM accounts WHERE id = ?1").bind(acc.owner_id).first(),
+    activeLicense(env, acc.owner_id),
+    ownerUsage(env, acc.owner_id),
+  ]);
   if (!owner || owner.status !== "active") fail(403, "Owner dinonaktifkan");
-  const lic = await activeLicense(env, acc.owner_id);
   if (!lic) fail(402, "Lisensi owner tidak aktif");
-  const usage = await ownerUsage(env, acc.owner_id);
   if (usage.bytes > lic.storage_gb * 1e9) fail(507, "Kuota penyimpanan owner penuh");
 
   const session = String(req.headers.get("X-Session-Id") || "").replace(/[^a-zA-Z0-9\-]/g, "").slice(0, 40);
@@ -299,13 +306,21 @@ async function upload(req, env, acc) {
   const id = `u${acc.id}-${session}-${String(seq).padStart(5, "0")}`;
   const key = `o${acc.owner_id}/u${acc.id}/${dayKey(startedAt)}/${id}.${ext}`;
   await env.AUDIO.put(key, data, { httpMetadata: { contentType: mime } });
-  await env.DB.prepare(
-    `INSERT OR REPLACE INTO recordings (id, owner_id, user_id, session_id, seq, started_at, duration_ms, size, mime, r2_key, enhanced, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
-  ).bind(id, acc.owner_id, acc.id, session, seq, startedAt, durationMs, data.byteLength, mime, key, enhanced, Date.now()).run();
+
   const dev = String(req.headers.get("X-Device") || "").slice(0, 80);
-  await env.DB.prepare("UPDATE accounts SET last_seen = ?1, device_info = CASE WHEN ?2 = '' THEN device_info ELSE ?2 END WHERE id = ?3")
-    .bind(Date.now(), dev, acc.id).run();
+  const writeMeta = env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR REPLACE INTO recordings (id, owner_id, user_id, session_id, seq, started_at, duration_ms, size, mime, r2_key, enhanced, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
+    ).bind(id, acc.owner_id, acc.id, session, seq, startedAt, durationMs, data.byteLength, mime, key, enhanced, Date.now()),
+    env.DB.prepare("UPDATE accounts SET last_seen = ?1, device_info = CASE WHEN ?2 = '' THEN device_info ELSE ?2 END WHERE id = ?3")
+      .bind(Date.now(), dev, acc.id),
+  ]);
+  // File sudah aman di R2 — HP perekam boleh lanjut kirim potongan berikutnya sekarang juga.
+  // Bookkeeping D1 (baris rekaman + last_seen) diselesaikan di latar belakang oleh Workers
+  // runtime (waitUntil menjamin tuntas walau respons sudah terkirim), jatuh ke await biasa
+  // kalau ctx entah kenapa tidak tersedia.
+  if (ctx && ctx.waitUntil) ctx.waitUntil(writeMeta.catch(() => {})); else await writeMeta;
   return json({ ok: true, id });
 }
 
@@ -827,7 +842,7 @@ async function adminPackages(req, env, id) {
 }
 
 // ---------- router ----------
-async function route(req, env, url) {
+async function route(req, env, url, ctx) {
   const p = url.pathname; const M = req.method;
   let m;
   if (p === "/api/health") return json({ ok: true, app: "JKam" });
@@ -856,7 +871,7 @@ async function route(req, env, url) {
   if (p === "/api/auth/password" && M === "POST") return changePassword(req, env, acc);
 
   // user
-  if (p === "/api/upload" && M === "POST") return upload(req, env, acc);
+  if (p === "/api/upload" && M === "POST") return upload(req, env, acc, ctx);
   if (p === "/api/user/heartbeat" && M === "POST") return heartbeat(req, env, acc);
   if (p === "/api/user/command" && M === "GET") return getCommand(env, acc);
   if (p === "/api/user/command/ack" && M === "POST") return ackCommand(req, env, acc);
@@ -993,7 +1008,7 @@ const CLAIM_HTML = String.raw`<!doctype html>
 </body></html>`;
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (url.pathname === "/klaim")
       return new Response(CLAIM_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
@@ -1031,7 +1046,7 @@ export default {
         "Pragma": "no-cache" } });
     try {
       await bootstrap(env);
-      return await route(req, env, url);
+      return await route(req, env, url, ctx);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       return json({ error: "Server error: " + (e && e.message || e) }, 500);
