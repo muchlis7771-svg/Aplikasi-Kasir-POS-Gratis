@@ -420,15 +420,18 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); defe
 window.installApp = async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; updateChrome(); };
 
 // Tombol back Android: tutup jendela/pemutar dulu, lalu kembali ke halaman sebelumnya; di halaman utama harus tekan 2x untuk keluar.
-let backAt = 0;
+let backAt = 0, navDepth = 0, backing = false;
+window.addEventListener('hashchange', () => { if (backing) { backing = false; navDepth = Math.max(0, navDepth - 1); } else navDepth++; });
 window.jvcBack = () => {
   const sv = $('.sview'); if (sv) { sv.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); $('.sview [data-sx]')?.click(); return 'ok'; }
   const mb = [...$$('.modal-bg')].filter((m) => m.id !== 'forceUpd').pop(); if (mb) { mb.remove(); return 'ok'; }
   if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return 'ok'; }
+  if (typeof Call !== 'undefined' && Call.id) { toast('Tekan tombol tutup merah untuk mengakhiri panggilan'); return 'ok'; }
+  if (typeof Live !== 'undefined' && Live.hosting) { confirmBox('Kamu sedang live. Akhiri live?').then((y) => y && Live.stopHost()); return 'ok'; }
   const r = (location.hash.replace(/^#\/?/, '') || '').split('/')[0];
   const def = !S.me ? 'welcome' : S.me.role === 'admin' ? 'admin' : S.me.role === 'liver' ? 'studio' : 'home';
   const top = !r || r === def || (S.me && r === 'home') || (!S.me && r === 'login');
-  if (!top) { if (history.length > 1) history.back(); else location.hash = '#/' + def; return 'ok'; }
+  if (!top) { if (navDepth > 0) { backing = true; history.back(); } else location.hash = '#/' + def; return 'ok'; }
   if (Date.now() - backAt < 2000) return 'exit';
   backAt = Date.now(); toast('Tekan sekali lagi untuk keluar'); return 'ok';
 };
