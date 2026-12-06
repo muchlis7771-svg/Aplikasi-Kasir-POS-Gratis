@@ -13,6 +13,9 @@ const fmtTime = (t) => new Date(t).toLocaleString('id-ID', { day: '2-digit', mon
 const fmtClock = (t) => new Date(t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 const roleName = { admin: 'Headadmin', liver: 'Liver', visitor: 'Pengunjung' };
 const genderName = { L: 'Cowok', P: 'Cewek', '': '-' };
+const TIERS = { diamond: ['💎', 'Diamond', '#7dd3fc'], gold: ['🥇', 'Gold', '#ffc53d'], silver: ['🥈', 'Silver', '#d4d4e8'], member: ['🙂', 'Member', '#a99fd0'] };
+const tierBadge = (t) => (TIERS[t] ? `<span class="tier t-${t}">${TIERS[t][0]} ${TIERS[t][1]}</span>` : '');
+const PROVIDERS = { bank: ['BCA', 'BRI', 'BNI', 'Mandiri', 'BSI', 'CIMB Niaga', 'Permata', 'BTN', 'Danamon', 'SeaBank', 'Jago', 'Lainnya'], ewallet: ['DANA', 'OVO', 'GoPay', 'ShopeePay', 'LinkAja', 'Lainnya'] };
 
 function toast(msg, type = '') {
   const el = document.createElement('div'); el.className = 'toast ' + type; el.textContent = msg;
@@ -325,7 +328,7 @@ function liverCard(l) {
   return `<a class="lcard ${l.live ? 'islive' : ''}" href="#/${l.live ? 'live' : 'user'}/${l.id}"><div class="ph" style="${bg}">${l.avatar ? '' : esc(l.name[0]?.toUpperCase())}</div>
     <div class="tl">${l.live ? '<span class="chip live">● LIVE</span>' : l.online ? (l.busy ? '<span class="chip">📞 Sibuk</span>' : '<span class="chip on">● Online</span>') : '<span></span>'}${l.live ? `<span class="glass">👁 ${l.viewers}</span>` : ''}</div>
     <div class="ov"><div class="nm">${esc(l.name)}</div><div class="small" style="opacity:.85">${l.live ? esc(l.live_title) : esc(l.city || genderName[l.gender] || '')}</div>
-    <div class="row small" style="margin-top:6px;gap:6px"><span class="chip token">🪙 ${l.live ? l.live_rate : l.call_rate}/mnt</span></div></div>
+    <div class="row small" style="margin-top:6px;gap:6px"><span class="chip token">🪙 ${l.live ? l.live_rate : l.call_rate}/mnt</span>${l.views ? `<span class="chip">🔥 ${fmtNum(l.views)}</span>` : ''}</div></div>
     ${S.me?.role === 'visitor' ? `<button class="fav" data-fav="${l.id}" title="Ikuti">${l.following ? '❤️' : '🤍'}</button>` : ''}</a>`;
 }
 VIEWS.home = async () => {
@@ -338,9 +341,11 @@ VIEWS.home = async () => {
       <div class="small" style="opacity:.9">${me.free_left > 0 ? 'Pakai untuk nonton live atau video call dengan liver.' : 'Isi token untuk menonton live eksklusif & video call.'}</div>
       <a href="#/wallet" class="btn sm" style="margin-top:12px;background:#fff;color:#000">Beli token</a>
       <div class="marquee"><span>💡 Tekan 🤍 di kartu liver untuk mengikuti dan dapat notifikasi saat dia live · 🎬 Rekaman bisa ditonton gratis ${S.cfg.rec_free_minutes} menit tiap hari · 💬 Ada pertanyaan? Chat Headadmin langsung dari menu Chat</span></div></div></div>` : ''}
-    <div class="section"><h2>🔴 Sedang Live</h2><span class="muted small">${lives.length} live</span></div>
+    <div class="section"><h2>🔴 Sedang Live</h2><span class="muted small">${lives.length} live · ${fmtNum(lives.reduce((a, l) => a + (l.viewers || 0), 0))} penonton · urut paling ramai</span></div>
     ${lives.length ? `<div class="hero-live">${lives.map(liverCard).join('')}</div>` : '<div class="card empty"><div class="big">📡</div>Belum ada yang live. Cek lagi sebentar ya!</div>'}
-    <div class="section"><h2>✨ Liver</h2><span class="muted small">Video call privat</span></div>
+    ${(() => { const pop = [...livers].filter((l) => l.views > 0).sort((a, b) => b.views - a.views).slice(0, 6); return pop.length ? `<div class="section"><h2>⭐ Paling sering ditonton</h2><span class="muted small">🔥 = total kali ditonton</span></div>
+      <div class="hero-live">${pop.map(liverCard).join('')}</div>` : ''; })()}
+    <div class="section"><h2>✨ Semua Liver</h2><span class="muted small">Video call privat</span></div>
     ${others.length ? `<div class="lgrid">${others.map(liverCard).join('')}</div>` : '<div class="card empty">Belum ada liver terdaftar.</div>'}
     ${clips.length ? `<div class="section"><h2>🎬 Rekaman &amp; Cuplikan</h2><span class="muted small">${me.role === 'visitor' ? `Gratis ${S.cfg.rec_free_minutes} mnt/hari, lalu 🪙 ${S.cfg.rec_rate}/mnt` : ''}</span></div>
       <div class="lgrid">${clips.slice(0, 8).map((c) => `<a class="lcard" href="#/rec/${c.id}">${clipInner(c)}</a>`).join('')}</div>
@@ -490,22 +495,32 @@ VIEWS.profile = async () => {
     <div class="field"><label>Bio</label><textarea name="bio" maxlength="300">${esc(u.bio)}</textarea></div>
     ${u.role === 'liver' ? `<div class="grid g2"><div class="field"><label>Tarif live (token/menit)</label><input class="input" type="number" min="1" max="${S.cfg.max_rate}" name="live_rate" value="${u.live_rate}"></div>
       <div class="field"><label>Tarif video call (token/menit)</label><input class="input" type="number" min="1" max="${S.cfg.max_rate}" name="call_rate" value="${u.call_rate}"></div></div>
-      <div class="field"><label>Rekening / e-wallet untuk pencairan</label><input class="input" name="bank_info" value="${esc(u.bank_info)}" placeholder="BCA 123456 a.n. Nama"></div>` : ''}
+      <div class="card" style="background:var(--bg2);margin-bottom:14px"><h3>🏦 Rekening / e-wallet pencairan</h3><p class="small muted" style="margin-top:-4px">Token pendapatanmu ditukar ke Rupiah dan ditransfer Headadmin ke sini.</p>
+        <div class="field"><div class="seg" id="pom"><button type="button" data-v="bank" class="${u.payout.method !== 'ewallet' ? 'on' : ''}">🏦 Bank</button><button type="button" data-v="ewallet" class="${u.payout.method === 'ewallet' ? 'on' : ''}">📱 E-wallet</button></div></div>
+        <div class="field"><label id="pol">${u.payout.method === 'ewallet' ? 'E-wallet' : 'Bank'}</label><select id="pop"></select></div>
+        <div class="field"><label>Nomor rekening / nomor HP e-wallet</label><input class="input" id="pon" inputmode="numeric" value="${esc(u.payout.number)}" placeholder="contoh: 1234567890 / 0812xxxx"></div>
+        <div class="field" style="margin:0"><label>Nama pemilik (sesuai rekening)</label><input class="input" id="poa" value="${esc(u.payout.name)}" placeholder="Nama lengkap"></div></div>` : ''}
     <div class="field"><label>Password baru (opsional)</label><input class="input" type="password" name="new_password" minlength="6" autocomplete="new-password"></div>
     <button class="btn primary block">Simpan</button></form></div>
     <div class="col"><div class="card"><h3>Akun</h3><p class="small muted">Terdaftar sejak ${new Date(u.created_at).toLocaleDateString('id-ID')}</p>
       ${deferredInstall ? '<button class="btn block" onclick="installApp()" style="margin-bottom:10px">📲 Instal Aplikasi</button>' : ''}
       ${u.role !== 'admin' ? '<button class="btn block" style="margin-bottom:10px" onclick="supportChat()">🛟 Chat Headadmin</button>' : ''}
       <button class="btn red block" id="lo">Keluar</button></div></div></div>`;
+  let poMethod = u.payout?.method === 'ewallet' ? 'ewallet' : 'bank';
+  const fillProv = () => { const sel = $('#pop'); if (!sel) return; sel.innerHTML = PROVIDERS[poMethod].map((x) => `<option ${x === u.payout.provider ? 'selected' : ''}>${x}</option>`).join(''); $('#pol').textContent = poMethod === 'ewallet' ? 'E-wallet' : 'Bank'; };
+  fillProv();
+  $$('#pom button').forEach((b) => (b.onclick = () => { $$('#pom button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); poMethod = b.dataset.v; fillProv(); }));
   $('#avf').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; av = await readImage(f, 400); $('#avp').innerHTML = avatar({ ...u, avatar: av }, 'lg'); };
   $('#pf').onsubmit = async (e) => {
     e.preventDefault(); const b = Object.fromEntries(new FormData(e.target)); b.avatar = av;
+    if (u.role === 'liver') b.payout = { method: poMethod, provider: $('#pop').value, number: $('#pon').value, name: $('#poa').value };
     try { S.me = (await api('/me', { method: 'PUT', body: b })).user; toast('Profil disimpan', 'ok'); render(); } catch (err) { toast(err.message, 'err'); }
   };
   $('#lo').onclick = async () => { await api('/logout', { body: {} }).catch(() => {}); logoutLocal(); render(); };
 };
 
 // ------------------------------------------------------------------ liver views
+let audTimer;
 VIEWS.studio = async () => {
   if (S.me.role !== 'liver') { location.hash = '#/home'; return; }
   const u = S.me;
@@ -523,8 +538,22 @@ VIEWS.studio = async () => {
       <button class="btn primary block" id="go">🔴 Mulai Live</button></div>
     <div class="section"><h2>Video call</h2></div>
     <div class="card"><p class="muted small" style="margin:0">Biarkan aplikasi tetap terbuka saat online. Pengunjung bisa langsung menelepon kamu, dan kamu akan menerima notifikasi panggilan masuk di sini.</p></div>
+    <div class="section"><h2>👥 Penonton aktif</h2><div class="tabs" style="margin:0"><button data-sc="online" class="on">Online sekarang</button><button data-sc="24h">Aktif 24 jam</button></div></div>
+    <div class="card" id="aud"><div class="empty small">Memuat...</div></div>
     <div class="section"><h2>Bantuan</h2></div><button class="btn block" onclick="supportChat()">🛟 Chat Headadmin</button>`;
   $('#go').onclick = () => Live.host($('#lt').value, $('#rec').checked);
+  let scope = 'online';
+  const loadAud = async () => {
+    const box = $('#aud'); if (!box || S.route !== 'studio') return clearInterval(audTimer);
+    const d = await api('/liver/audience?scope=' + scope).catch(() => null); if (!d) return;
+    box.innerHTML = `<div class="grid g4" style="margin-bottom:12px">${['diamond', 'gold', 'silver', 'member'].map((t) => `<div class="stat" style="padding:12px"><div class="k">${TIERS[t][0]} ${TIERS[t][1]}</div><div class="v" style="font-size:22px">${d.counts[t]}</div></div>`).join('')}</div>
+      <p class="small muted" style="margin-top:0">Diurutkan dari tier tertinggi. Tier dihitung dari saldo token pengunjung (saldo &amp; kontak tidak ditampilkan demi privasi).</p>
+      ${d.users.length ? `<div class="list">${d.users.map((x) => `<div class="li">${avatar(x, 'sm')}<div class="meta"><div class="t">${esc(x.name)} ${tierBadge(x.tier)}</div>
+        <div class="s">${x.online ? '<span class="dot on"></span> online' : 'aktif 24 jam'}${x.watching_me ? ' · 👀 sedang menonton live kamu' : x.watching ? ' · sedang menonton live lain' : ''}${x.city ? ' · ' + esc(x.city) : ''}</div></div>
+        <a class="btn sm" href="#/chat/${x.id}">💬 Sapa</a></div>`).join('')}</div>` : '<div class="empty small">Belum ada pengunjung aktif.</div>'}`;
+  };
+  $$('[data-sc]').forEach((b) => (b.onclick = () => { $$('[data-sc]').forEach((x) => x.classList.toggle('on', x === b)); scope = b.dataset.sc; loadAud(); }));
+  clearInterval(audTimer); loadAud(); audTimer = setInterval(loadAud, 15000);
 };
 VIEWS.earnings = async () => {
   const c = S.cfg = await api('/config');
@@ -532,21 +561,31 @@ VIEWS.earnings = async () => {
   $('#main').innerHTML = `<h1>Pendapatan 💰</h1>
     <div class="grid g2 stack"><div class="banner"><div style="position:relative;z-index:1"><div class="small" style="opacity:.9;font-weight:700">Token bisa dicairkan</div><div style="font-size:40px;font-weight:800" id="earnVal">${fmtNum(S.me.earnings)}</div>
       <div class="small" style="opacity:.9">≈ ${rp(S.me.earnings * c.liver_payout_price)} (${rp(c.liver_payout_price)}/token)</div></div></div>
-      <div class="card"><h3>Cairkan lewat Headadmin</h3><div class="field"><label>Jumlah token (min ${c.min_withdraw})</label><input class="input" id="wt" type="number" min="${c.min_withdraw}" value="${S.me.earnings}"></div>
-      <div class="field"><label>Rekening / e-wallet tujuan</label><input class="input" id="wb" value="${esc(S.me.bank_info)}" placeholder="BCA 123456 a.n. Nama"></div><button class="btn primary block" id="wd">Ajukan pencairan</button></div></div>
+      <div class="card"><h3>💱 Tukar token ke Rupiah</h3><p class="small muted" style="margin-top:-4px">1 token = <b>${rp(c.liver_payout_price)}</b> · minimal ${c.min_withdraw} token. Headadmin mentransfer ke rekening/e-wallet kamu.</p>
+      <div class="field"><label>Jumlah token</label><input class="input" id="wt" type="number" min="${c.min_withdraw}" value="${S.me.earnings}"></div>
+      <div class="row between" style="margin-bottom:12px"><span class="muted">Kamu terima</span><b style="font-size:22px" id="wrp">${rp(S.me.earnings * c.liver_payout_price)}</b></div>
+      <div class="card" style="background:var(--bg2);padding:12px;margin-bottom:12px">${S.me.payout.number ? `<div class="small muted">Dikirim ke</div><b>${esc(S.me.bank_info)}</b>` : '<b style="color:var(--amber)">Belum ada rekening / e-wallet.</b>'} <a href="#/profile" class="small grad-text" style="font-weight:800;display:block;margin-top:4px">${S.me.payout.number ? 'Ubah' : 'Tambahkan'} di Profil →</a></div>
+      <button class="btn primary block" id="wd" ${S.me.payout.number ? '' : 'disabled'}>Ajukan pencairan</button></div></div>
     <div class="section"><h2>Riwayat pencairan</h2></div>
     <div class="card tblwrap">${withdrawals.length ? `<table class="tbl"><tr><th>Tanggal</th><th>Token</th><th>Rupiah</th><th>Status</th></tr>${withdrawals.map((w) => `<tr><td>${fmtTime(w.created_at)}</td><td>${fmtNum(w.tokens)}</td><td>${rp(w.amount)}</td><td><span class="status ${w.status}">${{ pending: 'Diproses', paid: 'Dibayar', rejected: 'Ditolak' }[w.status]}</span></td></tr>`).join('')}</table>` : '<div class="empty">Belum ada pencairan.</div>'}</div>
     <div class="section"><h2>Mutasi</h2></div>
     <div class="card list">${ledger.length ? ledger.map((l) => `<div class="li" style="cursor:default"><div class="meta"><div class="t">${esc(l.note || l.kind)}</div><div class="s">${fmtTime(l.created_at)}</div></div><b style="color:${l.amount > 0 ? 'var(--green)' : 'var(--text)'}">${l.amount > 0 ? '+' : ''}${fmtNum(l.amount)}</b></div>`).join('') : '<div class="empty">Belum ada mutasi.</div>'}</div>`;
+  $('#wt').oninput = () => ($('#wrp').textContent = rp((parseInt($('#wt').value) || 0) * c.liver_payout_price));
   $('#wd').onclick = async () => {
-    try { S.me = (await api('/withdrawals', { body: { tokens: +$('#wt').value, bank_info: $('#wb').value } })).user; toast('Pencairan diajukan ke Headadmin', 'ok'); render(); } catch (e) { toast(e.message, 'err'); }
+    try { S.me = (await api('/withdrawals', { body: { tokens: +$('#wt').value } })).user; toast('Pencairan diajukan ke Headadmin', 'ok'); render(); } catch (e) { toast(e.message, 'err'); }
   };
 };
 
 // ------------------------------------------------------------------ WebRTC core
 async function getMedia() {
-  try { return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: { echoCancellation: true, noiseSuppression: true } }); }
-  catch (e) { toast('Izinkan akses kamera & mikrofon untuk melanjutkan', 'err'); throw e; }
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } });
+    st.getVideoTracks().forEach((t) => { try { t.contentHint = 'motion'; } catch {} });
+    st.getAudioTracks().forEach((t) => { try { t.contentHint = 'speech'; } catch {} });
+    return st;
+  } catch (e) { toast('Izinkan akses kamera & mikrofon untuk melanjutkan', 'err'); throw e; }
 }
 const RTC = {
   peers: new Map(), localStream: null, onRemote: null,
@@ -557,12 +596,45 @@ const RTC = {
     if (send && this.localStream) this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
     else if (send !== 'answer') { pc.addTransceiver('video', { direction: 'recvonly' }); pc.addTransceiver('audio', { direction: 'recvonly' }); }
     pc.onicecandidate = (e) => e.candidate && S.socket.emit('rtc:signal', { to: sid, data: { ice: e.candidate } });
-    pc.ontrack = (e) => this.onRemote && this.onRemote(e.streams[0] || new MediaStream([e.track]), sid);
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') toast('Koneksi video gagal. Coba lagi / cek jaringan.', 'err'); };
+    pc.ontrack = (e) => {
+      // buffer kecil supaya suara & gambar mulus tanpa jeda panjang
+      try { if ('jitterBufferTarget' in e.receiver) e.receiver.jitterBufferTarget = e.track.kind === 'audio' ? 80 : 120; } catch {}
+      this.onRemote && this.onRemote(e.streams[0] || new MediaStream([e.track]), sid);
+    };
+    pc.onconnectionstatechange = () => {
+      const st = pc.connectionState;
+      clearTimeout(pc._dc);
+      if (st === 'connected') { pc._retries = 0; this.tune(); }
+      // sambung ulang otomatis (hanya sisi yang membuat offer) bila jaringan putus sebentar
+      if (pc._offerer && (st === 'failed' || st === 'disconnected')) {
+        pc._dc = setTimeout(() => {
+          if (this.peers.get(sid) !== pc || pc.connectionState === 'connected') return;
+          const n = (pc._retries || 0) + 1;
+          if (n > 4) return toast('Koneksi video terputus. Cek jaringan internet.', 'err');
+          this.offer(sid, true).then(() => { const np = this.peers.get(sid); if (np) np._retries = n; }).catch(() => {});
+        }, st === 'failed' ? 300 : 2500);
+      }
+    };
     return pc;
+  },
+  // Atur bitrate pengirim: suara diprioritaskan, video dibagi rata sesuai jumlah penonton (upload liver terbatas)
+  tune() {
+    const senders = [...this.peers.values()].filter((p) => p._offerer || this.localStream).map((p) => p.getSenders()).flat();
+    const n = Math.max(1, [...this.peers.values()].length);
+    const vBit = Math.round(Math.max(250e3, Math.min(1.6e6, 3.2e6 / n)));
+    for (const sd of senders) {
+      if (!sd.track) continue;
+      try {
+        const prm = sd.getParameters(); if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
+        if (sd.track.kind === 'audio') { prm.encodings[0].maxBitrate = 64000; prm.encodings[0].priority = 'high'; prm.encodings[0].networkPriority = 'high'; }
+        else { prm.encodings[0].maxBitrate = vBit; prm.encodings[0].maxFramerate = 30; prm.encodings[0].priority = 'medium'; prm.degradationPreference = 'balanced'; }
+        sd.setParameters(prm).catch(() => {});
+      } catch {}
+    }
   },
   async offer(sid, send = true) {
     const pc = this.create(sid, { send });
+    pc._offerer = true;
     await pc.setLocalDescription(await pc.createOffer());
     S.socket.emit('rtc:signal', { to: sid, data: { sdp: pc.localDescription } });
   },
@@ -582,7 +654,7 @@ const RTC = {
       else (this._early = this._early || []).push({ from, ice: data.ice });
     }
   },
-  close(sid) { const pc = this.peers.get(sid); if (pc) { pc.close(); this.peers.delete(sid); } },
+  close(sid) { const pc = this.peers.get(sid); if (pc) { clearTimeout(pc._dc); pc.close(); this.peers.delete(sid); this.tune(); } },
   closeAll() { for (const sid of [...this.peers.keys()]) this.close(sid); this.localStream?.getTracks().forEach((t) => t.stop()); this.localStream = null; this.onRemote = null; },
 };
 function stageEl(html) {
@@ -635,7 +707,7 @@ const Live = {
       const t0 = Date.now(); this.timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $('#ltime').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; const e = $('.earnchip2'); if (e) e.textContent = fmtNum(S.me.earnings); }, 1000);
     });
   },
-  async viewerJoined({ socketId, user }) { if (!this.hosting) return; this.sys(`${user.name} bergabung 👋`); try { await RTC.offer(socketId, true); } catch (e) { console.error(e); } },
+  async viewerJoined({ socketId, user }) { if (!this.hosting) return; this.sys(`${user.tier && TIERS[user.tier] && user.tier !== 'member' ? TIERS[user.tier][0] + ' ' + TIERS[user.tier][1] + ' · ' : ''}${user.name} bergabung 👋`); try { await RTC.offer(socketId, true); } catch (e) { console.error(e); } },
   viewerLeft({ socketId }) { RTC.close(socketId); },
   async stopHost() {
     S.socket.emit('live:stop'); this.hosting = false;
@@ -677,7 +749,7 @@ const Live = {
   bindChat(st, liverId) {
     $('#lcf', st).onsubmit = (e) => { e.preventDefault(); const b = $('#lci', st).value.trim(); if (!b) return; S.socket.emit('live:chat', { liverId, body: b }); $('#lci', st).value = ''; };
   },
-  chat({ from, body }) { const box = $('#lchat'); if (!box) return; const d = document.createElement('div'); d.innerHTML = `<b>${esc(from.name)}${from.role === 'liver' ? ' 🎥' : ''}</b>${esc(body)}`; box.appendChild(d); box.scrollTop = box.scrollHeight; while (box.children.length > 60) box.firstChild.remove(); },
+  chat({ from, body }) { const box = $('#lchat'); if (!box) return; const d = document.createElement('div'); d.innerHTML = `<b>${from.tier && TIERS[from.tier] && from.tier !== 'member' ? TIERS[from.tier][0] + ' ' : ''}${esc(from.name)}${from.role === 'liver' ? ' 🎥' : ''}</b>${esc(body)}`; box.appendChild(d); box.scrollTop = box.scrollHeight; while (box.children.length > 60) box.firstChild.remove(); },
   sys(t) { this.chat({ from: { name: '✨' }, body: t }); },
   heart() {
     const st = $('.stage'); if (!st) return;
@@ -990,6 +1062,7 @@ VIEWS['admin-settings'] = async () => {
   $('#main').innerHTML = `<h1>Pengaturan</h1><form id="sf"><div class="grid g2 stack">
     <div class="card"><h3>🪙 Token & harga</h3>${f('token_price', 'Harga 1 token (Rupiah)', 'number')}${f('packages', 'Paket token (pisahkan koma)', 'text', 'Contoh: 10,50,100,250,500')}${f('min_custom', 'Minimal beli token', 'number')}${f('welcome_bonus', 'Bonus token saat daftar (pengunjung)', 'number')}</div>
     <div class="card"><h3>🎁 Gratis untuk pengunjung baru</h3>${f('free_minutes', 'Menit gratis per hari', 'number', 'Berlaku untuk nonton live & video call.')}${f('free_days_new', 'Berlaku berapa hari sejak daftar', 'number', '0 = selamanya untuk semua pengunjung.')}</div>
+    <div class="card"><h3>💎 Tier pengunjung (berdasarkan saldo token)</h3>${f('tier_diamond', 'Diamond minimal (token)', 'number')}${f('tier_gold', 'Gold minimal (token)', 'number')}${f('tier_silver', 'Silver minimal (token)', 'number', 'Di bawah Silver = Member.')}</div>
     <div class="card"><h3>🎬 Nonton rekaman &amp; cuplikan</h3>${f('rec_free_minutes', 'Menit gratis per hari', 'number', 'Untuk semua pengunjung.')}${f('rec_rate', 'Token per menit setelah gratis habis', 'number')}</div>
     <div class="card"><h3>🎥 Liver</h3>${f('commission', 'Komisi Headadmin (%)', 'number', 'Dipotong dari token yang dibayar penonton ke liver.')}${f('default_live_rate', 'Tarif live default (token/menit)', 'number')}${f('default_call_rate', 'Tarif video call default (token/menit)', 'number')}${f('max_rate', 'Tarif maksimal yang boleh diset liver', 'number')}${f('liver_payout_price', 'Nilai pencairan liver (Rupiah/token)', 'number')}${f('min_withdraw', 'Minimal pencairan (token)', 'number')}</div>
     <div class="card"><h3>🏦 Rekening Headadmin</h3>${f('bank_name', 'Nama bank')}${f('bank_account', 'Nomor rekening')}${f('bank_holder', 'Atas nama')}${f('admin_wa', 'No WhatsApp Headadmin (untuk konfirmasi)', 'text', 'Format 628xxxx')}

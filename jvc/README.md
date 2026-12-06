@@ -17,6 +17,7 @@ Setiap push ke `main` yang mengubah `jvc/public/**` atau `jvc/mobile/**`:
 3. APK lama yang dibuka akan mengecek `/api/public/apps` dan menampilkan layar **Update tersedia** yang wajib.
 
 ## Catatan produksi
-- Video memakai WebRTC peer-to-peer + STUN. Untuk jaringan seluler yang ketat, tambahkan TURN: secret/var `TURN_URL`, `TURN_USER`, `TURN_PASS` di worker.
+- Video memakai WebRTC + STUN + **TURN Cloudflare** (kredensial sementara dibuat otomatis oleh worker). Workflow deploy mencoba membuat kunci TURN sekali memakai `CLOUDFLARE_API_TOKEN`. Bila token itu tidak punya izin *Calls/Realtime*, buat kunci di Cloudflare Dashboard → Realtime → TURN Server, lalu isi GitHub Secret `CF_TURN_KEY_ID` dan `CF_TURN_KEY_TOKEN`. Cloudflare TURN gratis untuk 1.000 GB/bulan pertama.
+- Kualitas: suara diprioritaskan (64 kbps, prioritas tinggi), video dibagi rata sesuai jumlah penonton, sambung ulang otomatis bila jaringan putus sebentar.
 - Live memakai mesh (liver kirim ke tiap penonton) → nyaman ±10–20 penonton per live.
 - Ganti password Headadmin lewat menu Pengaturan setelah login pertama.

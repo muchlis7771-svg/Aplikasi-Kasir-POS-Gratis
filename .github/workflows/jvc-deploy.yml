@@ -25,9 +25,35 @@ jobs:
           echo "$L" | grep -q "jvc-media" || npx --yes wrangler@4 r2 bucket create jvc-media || true
       - name: Deploy worker
         run: npx --yes wrangler@4 deploy
+      - name: TURN Cloudflare (video tetap tersambung di jaringan seluler) — dibuat sekali, tidak wajib
+        env:
+          CF_TURN_KEY_ID: ${{ secrets.CF_TURN_KEY_ID }}
+          CF_TURN_KEY_TOKEN: ${{ secrets.CF_TURN_KEY_TOKEN }}
+        run: |
+          set +e
+          if [ -n "$CF_TURN_KEY_ID" ] && [ -n "$CF_TURN_KEY_TOKEN" ]; then
+            printf '%s' "$CF_TURN_KEY_ID" | npx --yes wrangler@4 secret put TURN_KEY_ID
+            printf '%s' "$CF_TURN_KEY_TOKEN" | npx --yes wrangler@4 secret put TURN_KEY_TOKEN
+            echo "TURN dari GitHub Secret dipasang"; exit 0
+          fi
+          if npx --yes wrangler@4 secret list 2>/dev/null | grep -q TURN_KEY_ID; then echo "TURN sudah terpasang"; exit 0; fi
+          ACC=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).result[0].id)}catch(e){console.log("")}})')
+          [ -n "$ACC" ] || { echo "::warning::Tidak bisa membaca akun Cloudflare untuk membuat TURN"; exit 0; }
+          RES=$(curl -s -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d '{"name":"jvc-turn"}' "https://api.cloudflare.com/client/v4/accounts/$ACC/calls/turn_keys")
+          KID=$(echo "$RES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).result.uid||"")}catch(e){console.log("")}})')
+          KEY=$(echo "$RES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).result.key||"")}catch(e){console.log("")}})')
+          if [ -n "$KID" ] && [ -n "$KEY" ]; then
+            echo "::add-mask::$KEY"
+            printf '%s' "$KID" | npx --yes wrangler@4 secret put TURN_KEY_ID
+            printf '%s' "$KEY" | npx --yes wrangler@4 secret put TURN_KEY_TOKEN
+            echo "TURN Cloudflare dibuat & dipasang"
+          else
+            echo "::warning::Token Cloudflare belum punya izin 'Calls/Realtime' untuk membuat TURN. Video tetap jalan (STUN), tapi sebagian jaringan seluler bisa gagal. Lihat jvc/README.md."
+            echo "$RES" | head -c 300
+          fi
       - name: Tes server hidup
         run: |
           sleep 6
-          curl -fsS https://jvc.muchlis7771.workers.dev/api/config > /dev/null
+          curl -fsS https://jvc.muchlis7771.workers.dev/api/config | grep -o "\"turn\":[a-z]*"
           curl -fsS https://jvc.muchlis7771.workers.dev/ | grep -q "JVC"
           curl -fsS https://jvc.muchlis7771.workers.dev/api/public/apps
