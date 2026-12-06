@@ -111,6 +111,12 @@ const normEmail = (e) => (e && /.+@.+\..+/.test(e) ? String(e).trim().toLowerCas
 class HttpError extends Error { constructor(msg, status = 400, extra) { super(msg); this.status = status; this.extra = extra; } }
 const fail = (m, s = 400) => { throw new HttpError(m, s); };
 
+const GIFTS = [
+  { id: 'rose', e: '🌹', n: 'Mawar', c: 1 }, { id: 'heart', e: '💖', n: 'Hati', c: 5 }, { id: 'choco', e: '🍫', n: 'Cokelat', c: 10 },
+  { id: 'bear', e: '🧸', n: 'Boneka', c: 20 }, { id: 'ring', e: '💍', n: 'Cincin', c: 50 }, { id: 'car', e: '🏎️', n: 'Mobil Sport', c: 100 },
+  { id: 'rocket', e: '🚀', n: 'Roket', c: 200 }, { id: 'castle', e: '🏰', n: 'Istana', c: 500 },
+];
+const levelOf = (xp) => Math.min(99, Math.floor(Math.sqrt((xp || 0) / 5)) + 1);
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, name TEXT NOT NULL, email TEXT UNIQUE, phone TEXT UNIQUE,
@@ -156,6 +162,7 @@ export class Hub extends DurableObject {
     for (const col of ["source TEXT DEFAULT ''", 'views INTEGER NOT NULL DEFAULT 0', "payout_method TEXT DEFAULT ''", "payout_provider TEXT DEFAULT ''",
       "payout_number TEXT DEFAULT ''", "payout_name TEXT DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} } // sudah ada
     try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN rate INTEGER'); } catch {}
+    for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
     this.sockets = new Map();   // socketId -> {id, uid, role, ws}
     this.presence = new Map();  // userId -> Set(socketId)
     this.liveRooms = new Map(); // liverId -> {liverId, title, startedAt, viewers: Map(uid->sid), liverSocket}
@@ -191,7 +198,7 @@ export class Hub extends DurableObject {
   publicUser(u, extra = {}) {
     if (!u) return null;
     return { id: u.id, role: u.role, name: u.name, gender: u.gender, city: u.city, bio: u.bio, avatar: u.avatar,
-      live_rate: u.live_rate, call_rate: u.call_rate, views: u.views || 0, tier: this.tier(u), channel: u.role === 'channel',
+      live_rate: u.live_rate, call_rate: u.call_rate, views: u.views || 0, tier: this.tier(u), channel: u.role === 'channel', level: levelOf(u.xp), free_watch: u.role === 'channel' && !!u.free_watch,
       online: u.role !== 'channel' && this.presence.has(u.id), live: this.liveRooms.has(u.id), busy: this.busy.has(u.id), ...extra };
   }
   payoutText(u) {
@@ -201,7 +208,7 @@ export class Hub extends DurableObject {
   selfUser(u) {
     return { ...this.publicUser(u), email: u.email, phone: u.phone, tokens: u.tokens, earnings: u.earnings,
       bank_info: this.payoutText(u), payout: { method: u.payout_method || 'bank', provider: u.payout_provider || '', number: u.payout_number || '', name: u.payout_name || '' },
-      created_at: u.created_at, free_left: this.freeLeft(u) };
+      created_at: u.created_at, free_left: this.freeLeft(u), xp: u.xp || 0 };
   }
   async seedAdmin() {
     if (this.one("SELECT id FROM users WHERE role='admin'")) return;
@@ -272,8 +279,9 @@ export class Hub extends DurableObject {
       const label = { call: 'Video call', live: 'Nonton live', rec: 'Nonton rekaman' }[b.kind];
       const lname = b.liverId ? this.getUser(b.liverId)?.name || '' : 'JVC';
       this.ledger(payer.id, b.kind, -b.rate, `${label} ${lname}`);
+      this.run('UPDATE users SET xp=xp+? WHERE id=?', b.rate, payer.id);
       if (b.liverId) {
-        this.run('UPDATE users SET earnings=earnings+? WHERE id=?', share, b.liverId);
+        this.run('UPDATE users SET earnings=earnings+?, xp=xp+? WHERE id=?', share, b.rate, b.liverId);
         this.ledger(b.liverId, 'earn', share, `${label} oleh ${payer.name}`);
         this.pushUser(b.liverId);
       }
@@ -361,10 +369,11 @@ export class Hub extends DurableObject {
     if (p === '/clips') return { clips: this.clipList() };
     if (p === '/channels') return { channels: this.channelList().map(({ hidden, ...c }) => c) };
     if ((r = /^\/channels\/(\d+)$/.exec(p))) {
-      const ch = this.one("SELECT id,name,bio,avatar FROM users WHERE id=? AND role='channel' AND banned=0", +r[1]); if (!ch) fail('Kanal tidak ditemukan', 404);
+      const ch = this.one("SELECT id,name,bio,avatar,free_watch free FROM users WHERE id=? AND role='channel' AND banned=0", +r[1]); if (!ch) fail('Kanal tidak ditemukan', 404);
       return { channel: ch, clips: this.clipList(500, ch.id) };
     }
     if (p === '/statuses' && m === 'GET') return { statuses: this.statusFeed() };
+    if (p === '/rank') return this.rank(q.period);
     if (p === '/statuses' && m === 'POST') {
       const text = String(body.text || '').trim().slice(0, 500);
       const image = typeof body.image === 'string' && body.image.startsWith('data:image/') && body.image.length < 9e5 ? body.image : '';
@@ -443,9 +452,44 @@ export class Hub extends DurableObject {
     fail('Tidak ditemukan', 404);
   }
   channelList(all = false) {
-    return this.all(`SELECT u.id,u.name,u.bio,u.avatar,u.banned hidden,(SELECT COUNT(*) FROM clips c WHERE c.liver_id=u.id) clips,
+    return this.all(`SELECT u.id,u.name,u.bio,u.avatar,u.banned hidden,u.free_watch free,(SELECT COUNT(*) FROM clips c WHERE c.liver_id=u.id) clips,
       (SELECT COALESCE(SUM(views),0) FROM clips c WHERE c.liver_id=u.id) views FROM users u WHERE u.role='channel' ${all ? '' : 'AND u.banned=0'} ORDER BY u.id`)
       .filter((c) => all || c.clips > 0);
+  }
+  rank(period) {
+    const dayStart = new Date(today() + 'T00:00:00+07:00').getTime();
+    const since = period === 'week' ? now() - 7 * 86400e3 : period === 'all' ? 0 : dayStart;
+    const livers = this.all(`SELECT u.*, SUM(l.amount) pts FROM ledger l JOIN users u ON u.id=l.user_id AND u.role='liver' AND u.banned=0
+      WHERE l.kind='earn' AND l.created_at>=? GROUP BY u.id ORDER BY pts DESC LIMIT 20`, since)
+      .map((u) => this.publicUser(u, { points: u.pts }));
+    const fans = this.all(`SELECT u.*, -SUM(l.amount) pts FROM ledger l JOIN users u ON u.id=l.user_id AND u.role='visitor' AND u.banned=0
+      WHERE l.amount<0 AND l.kind IN ('live','call','rec','gift') AND l.created_at>=? GROUP BY u.id ORDER BY pts DESC LIMIT 20`, since)
+      .map((u) => this.publicUser(u));
+    const gifts = this.all(`SELECT u.*, COUNT(*) n FROM ledger l JOIN users u ON u.id=l.user_id AND u.role='liver' AND u.banned=0
+      WHERE l.kind='earn' AND l.note LIKE 'Gift %' AND l.created_at>=? GROUP BY u.id ORDER BY n DESC LIMIT 10`, since)
+      .map((u) => this.publicUser(u, { gifts: u.n }));
+    return { period: period || 'day', livers, fans, gifts };
+  }
+  sendGift(uid, sid, d) {
+    const g = GIFTS.find((x) => x.id === d.gift); const u = this.getUser(uid); const liver = this.getUser(+d.liverId);
+    if (!g || !u || !liver || liver.role !== 'liver') return { error: 'Gift tidak valid' };
+    if (u.role !== 'visitor') return { error: 'Gift hanya bisa dikirim pengunjung' };
+    const room = this.liveRooms.get(liver.id);
+    const call = [...this.calls.values()].find((c) => c.callerId === uid && c.liverId === liver.id && c.state === 'active');
+    if (!(room && room.viewers.has(uid)) && !call) return { error: 'Kirim gift saat menonton live atau video call' };
+    const qty = Math.max(1, Math.min(99, parseInt(d.qty) || 1)); const cost = g.c * qty;
+    if (u.tokens < cost) return { error: `Token kurang. Gift ${g.n} x${qty} butuh ${cost} token.`, needTokens: true };
+    const share = Math.floor(cost * (100 - this.num('commission')) / 100);
+    this.run('UPDATE users SET tokens=tokens-?, xp=xp+? WHERE id=?', cost, cost, u.id);
+    this.run('UPDATE users SET earnings=earnings+?, xp=xp+? WHERE id=?', share, cost, liver.id);
+    this.ledger(u.id, 'gift', -cost, `Gift ${g.e} ${g.n} x${qty} untuk ${liver.name}`);
+    this.ledger(liver.id, 'earn', share, `Gift ${g.e} ${g.n} x${qty} dari ${u.name}`);
+    this.pushUser(u.id); this.pushUser(liver.id);
+    const ev = { liverId: liver.id, gift: g, qty, from: { id: u.id, name: u.name, tier: this.tier(u), level: levelOf(u.xp + cost) } };
+    if (room && room.viewers.has(uid)) this.emitRoom(liver.id, 'gift', ev);
+    else { this.send(call.callerSocket, 'gift', ev); this.send(call.liverSocket, 'gift', ev); }
+    this.emitAdmin('gift');
+    return { ok: 1, tokens: u.tokens - cost };
   }
   statusFeed(limit = 100) {
     return this.all(`SELECT s.id,s.user_id,s.text,s.image,s.created_at,u.name,u.avatar,u.role FROM statuses s JOIN users u ON u.id=s.user_id AND u.banned=0
@@ -464,9 +508,9 @@ export class Hub extends DurableObject {
   clipList(limit = 200, ownerId = null) {
     const filter = ownerId ? 'WHERE c.liver_id=?' : ''; const args = ownerId ? [ownerId] : [];
     const def = Math.max(1, this.num('rec_rate'));
-    return this.all(`SELECT c.id,c.title,c.thumb,c.kind,c.start_s,c.end_s,c.views,c.created_at,c.liver_id,c.rate,u.name liver_name,u.avatar liver_avatar,u.role owner_role
+    return this.all(`SELECT c.id,c.title,c.thumb,c.kind,c.start_s,c.end_s,c.views,c.created_at,c.liver_id,c.rate,u.name liver_name,u.avatar liver_avatar,u.role owner_role,u.free_watch owner_free
       FROM clips c JOIN media m ON m.id=c.media_id AND m.status='ready' LEFT JOIN users u ON u.id=c.liver_id ${filter} ORDER BY c.id DESC LIMIT ?`, ...args, limit)
-      .map((c) => ({ ...c, rate: c.rate || def, duration: Math.round(c.end_s - c.start_s), liver_name: c.liver_name || 'JVC', channel: c.owner_role === 'channel' }));
+      .map((c) => ({ ...c, rate: c.owner_role === 'channel' && c.owner_free ? 0 : c.rate || def, free: !!(c.owner_role === 'channel' && c.owner_free), duration: Math.round(c.end_s - c.start_s), liver_name: c.liver_name || 'JVC', channel: c.owner_role === 'channel' }));
   }
   async mediaUpload(me, p, req, b, url) {
     if (me.role !== 'admin' && me.role !== 'liver') fail('Tidak diizinkan', 403);
@@ -511,7 +555,7 @@ export class Hub extends DurableObject {
       min_custom: +s.min_custom, free_minutes: +s.free_minutes, free_days_new: +s.free_days_new, bank_name: s.bank_name,
       bank_account: s.bank_account, bank_holder: s.bank_holder, qris_image: s.qris_image, admin_wa: s.admin_wa, max_rate: +s.max_rate,
       min_withdraw: +s.min_withdraw, liver_payout_price: +s.liver_payout_price, commission: +s.commission, rec_free_minutes: +s.rec_free_minutes, rec_rate: +s.rec_rate, turn: !!(this.env.TURN_KEY_ID || this.env.TURN_URL),
-      tiers: { diamond: +s.tier_diamond, gold: +s.tier_gold, silver: +s.tier_silver }, ice: await this.iceServers() };
+      tiers: { diamond: +s.tier_diamond, gold: +s.tier_gold, silver: +s.tier_silver }, gifts: GIFTS, ice: await this.iceServers() };
   }
   async register({ name, login, password, role, gender, source } = {}) {
     if (!name || String(name).trim().length < 2) fail('Nama minimal 2 huruf');
@@ -717,14 +761,14 @@ export class Hub extends DurableObject {
     if (p === '/channels' && m === 'GET') return { channels: this.channelList(true) };
     if (p === '/channels' && m === 'POST') {
       const name = String(b.name || '').trim().slice(0, 40); if (name.length < 2) fail('Nama kanal minimal 2 huruf');
-      const id = this.insert("INSERT INTO users(role,name,pass_hash,bio,avatar,created_at) VALUES('channel',?,?,?,?,?)", name, 'x$disabled', String(b.bio || '').slice(0, 300),
-        typeof b.avatar === 'string' && b.avatar.length < 1.5e6 ? b.avatar : '', now());
+      const id = this.insert("INSERT INTO users(role,name,pass_hash,bio,avatar,free_watch,created_at) VALUES('channel',?,?,?,?,?,?)", name, 'x$disabled', String(b.bio || '').slice(0, 300),
+        typeof b.avatar === 'string' && b.avatar.length < 1.5e6 ? b.avatar : '', b.free ? 1 : 0, now());
       return { id };
     }
     if ((r = /^\/channels\/(\d+)$/.exec(p)) && m === 'PUT') {
       const ch = this.one("SELECT * FROM users WHERE id=? AND role='channel'", +r[1]); if (!ch) fail('Kanal tidak ditemukan', 404);
-      this.run('UPDATE users SET name=?, bio=?, avatar=?, banned=? WHERE id=?', String(b.name || ch.name).slice(0, 40), String(b.bio ?? ch.bio).slice(0, 300),
-        typeof b.avatar === 'string' && b.avatar.length < 1.5e6 ? b.avatar : ch.avatar, b.hidden ? 1 : 0, ch.id);
+      this.run('UPDATE users SET name=?, bio=?, avatar=?, banned=?, free_watch=? WHERE id=?', String(b.name || ch.name).slice(0, 40), String(b.bio ?? ch.bio).slice(0, 300),
+        typeof b.avatar === 'string' && b.avatar.length < 1.5e6 ? b.avatar : ch.avatar, b.hidden ? 1 : 0, 'free' in b ? (b.free ? 1 : 0) : ch.free_watch, ch.id);
       return { ok: 1 };
     }
     if (p === '/broadcast' && m === 'POST') {
@@ -859,6 +903,7 @@ export class Hub extends DurableObject {
         const u = me();
         return this.emitRoom(liverId, 'live:chat', { liverId, from: { id: uid, name: u.name, role: u.role, tier: this.tier(u) }, body, at: now() });
       }
+      case 'gift:send': return ack(this.sendGift(uid, sid, d));
       case 'live:heart': {
         const liverId = +d.liverId; const room = this.liveRooms.get(liverId);
         if (!room || (!room.viewers.has(uid) && uid !== liverId)) return;
@@ -898,10 +943,11 @@ export class Hub extends DurableObject {
         if (!c) return ack({ error: 'Video tidak ditemukan' });
         this.stopRec(uid);
         const t = randHex(16); let billKey = null; let usingFree = false;
-        if (sock.role === 'visitor') {
+        const owner = c.liver_id ? this.getUser(c.liver_id) : null;
+        const freeHost = !!(owner && owner.role === 'channel' && owner.free_watch);
+        if (sock.role === 'visitor' && !freeHost) {
           usingFree = this.recFreeLeft(me()) > 0;
           billKey = `rec:${uid}`;
-          const owner = c.liver_id ? this.getUser(c.liver_id) : null;
           const ok = this.startBilling(billKey, { kind: 'rec', payerId: uid, liverId: owner && owner.role === 'liver' ? owner.id : 0, rate: c.rate || Math.max(1, this.num('rec_rate')),
             onStop: (reason) => { this.tickets.delete(t); this.send(sid, 'rec:stop', { reason, needTokens: true }); } });
           if (!ok) return ack({ error: `Menit gratis video hari ini habis. Lanjut nonton butuh ${c.rate || this.num('rec_rate')} token/menit.`, needTokens: true });
@@ -910,7 +956,7 @@ export class Hub extends DurableObject {
         this.run('UPDATE clips SET views=views+1 WHERE id=?', c.id);
         const u = me();
         return ack({ ok: 1, url: `/media/${encodeURIComponent(c.key)}?ticket=${t}`, start_s: c.start_s, end_s: c.end_s, title: c.title, kind: c.kind,
-          liver: c.liver_id ? this.publicUser(this.getUser(c.liver_id)) : { name: 'JVC' }, free_left: sock.role === 'visitor' ? this.recFreeLeft(u) : null, using_free: usingFree, rate: c.rate || Math.max(1, this.num('rec_rate')) });
+          liver: c.liver_id ? this.publicUser(this.getUser(c.liver_id)) : { name: 'JVC' }, free_left: sock.role === 'visitor' ? this.recFreeLeft(u) : null, using_free: usingFree, free_host: freeHost, rate: freeHost ? 0 : c.rate || Math.max(1, this.num('rec_rate')) });
       }
       case 'rec:stop': return this.stopRec(uid);
       case 'rtc:signal': {
