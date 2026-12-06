@@ -33,3 +33,4 @@ ADMIN_PASS_HASH = "pbkdf2$100000$4b7d70f87e261999f4ddba4b10bec4b6$1CRzyqLGc/JUZQ
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "jvc-media"
+# TURN: kunci dibuat otomatis oleh workflow jvc-deploy (izin Cloudflare Realtime/Calls pada token deploy)
