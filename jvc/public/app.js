@@ -820,6 +820,56 @@ async function dramaLibrary(sid, done) {
   });
 }
 // Headadmin: semua klip hasil potong satu video -> episode berurutan (eps 1, 2, 3, ...)
+// Centang banyak potongan lalu ubah sekaligus
+function bulkClips(media, liverOpts, hostIds, rec_rate) {
+  $('#bulkbar')?.remove();
+  const bar = document.createElement('div'); bar.id = 'bulkbar'; bar.className = 'bulkbar hidden';
+  bar.innerHTML = `<div class="bb-in"><b id="bbn">0 dipilih</b><button class="btn sm ghost" data-bb="all">Pilih semua</button><button class="btn sm ghost" data-bb="none">Batal pilih</button>
+    <span class="bb-sep"></span><button class="btn sm primary" data-bb="publish">✅ Tayangkan</button><button class="btn sm" data-bb="hide">🙈 Sembunyikan</button>
+    <button class="btn sm" data-bb="feed_on">📰 Bagikan ke Feed</button><button class="btn sm" data-bb="feed_off">Keluarkan dari Feed</button>
+    <button class="btn sm" data-bb="edit">✏️ Ubah tampil di / tarif</button><button class="btn sm" data-bb="drama">🎞️ Jadikan drama</button><button class="btn sm danger" data-bb="delete">🗑️ Hapus</button></div>`;
+  document.body.appendChild(bar);
+  const sel = () => $$('[data-ck]:checked').map((x) => +x.dataset.ck);
+  const sync = () => {
+    const n = sel().length; $('#bbn').textContent = `${n} dipilih`; bar.classList.toggle('hidden', !n); document.body.classList.toggle('hasbulk', !!n);
+    $$('[data-ckall]').forEach((a) => { const all = $$(`[data-ck][data-m="${a.dataset.ckall}"]`); const on = all.filter((x) => x.checked).length; a.checked = !!all.length && on === all.length; a.indeterminate = on > 0 && on < all.length; });
+  };
+  $$('[data-ck]').forEach((x) => (x.onchange = sync));
+  $$('[data-ckall]').forEach((a) => (a.onchange = () => { $$(`[data-ck][data-m="${a.dataset.ckall}"]`).forEach((x) => (x.checked = a.checked)); sync(); }));
+  const run = async (body, msg) => { try { const r = await api('/admin/clips/bulk', { body: { ids: sel(), ...body } }); toast(`${msg} (${r.count} potongan)`, 'ok'); bar.remove(); document.body.classList.remove('hasbulk'); render(true); } catch (e) { toast(e.message, 'err'); } };
+  $$('[data-bb]', bar).forEach((b) => (b.onclick = async () => {
+    const a = b.dataset.bb, ids = sel();
+    if (a === 'all') { $$('[data-ck]').forEach((x) => (x.checked = true)); return sync(); }
+    if (a === 'none') { $$('[data-ck]').forEach((x) => (x.checked = false)); return sync(); }
+    if (!ids.length) return;
+    if (a === 'publish') return run({ action: 'publish' }, 'Ditayangkan');
+    if (a === 'hide') return run({ action: 'hide' }, 'Disembunyikan');
+    if (a === 'feed_on') return run({ action: 'feed_on' }, 'Dibagikan ke Feed');
+    if (a === 'feed_off') return run({ action: 'feed_off' }, 'Dikeluarkan dari Feed');
+    if (a === 'delete') { if (await confirmBox(`Hapus ${ids.length} potongan terpilih?`)) run({ action: 'delete' }, 'Dihapus'); return; }
+    if (a === 'drama') {
+      const all = media.flatMap((m) => m.clips.map((c) => ({ ...c, _m: m.id })));
+      const picked = ids.map((id) => all.find((c) => c.id === id)).filter(Boolean);
+      const first = media.find((m) => m.id === picked[0]?._m);
+      return clipsToDrama({ title: first?.title || 'Drama baru', clips: picked });
+    }
+    if (a === 'edit') modal(`<h2>Ubah ${ids.length} potongan</h2>
+      <label class="check"><input type="checkbox" id="bo"> Ubah <b>tampil di</b></label>${liverOpts.picker('bl', [''])}
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="brc"> Ubah <b>tarif token/menit</b></label>
+      <div class="field"><input class="input" type="number" min="1" id="br" placeholder="kosong = default ${rec_rate}"></div>
+      <button class="btn primary block" id="bs">Simpan untuk ${ids.length} potongan</button>`, (el, close) => {
+      bindPicker(el, 'bl', hostIds);
+      $('#bs', el).onclick = () => {
+        const body = { action: 'edit' };
+        if ($('#bo', el).checked) body.liver_id = pickedOwners(el, 'bl')[0];
+        if ($('#brc', el).checked) body.rate = +$('#br', el).value || null;
+        if (!('liver_id' in body) && !('rate' in body)) return toast('Centang yang mau diubah dulu', 'err');
+        close(); run(body, 'Disimpan');
+      };
+    });
+  }));
+  sync();
+}
 function clipsToDrama(m) {
   const clips = [...m.clips].sort((a, b) => a.start_s - b.start_s || a.id - b.id);
   const seen = new Set(), uniq = clips.filter((c) => { const k = c.start_s + '-' + c.end_s; if (seen.has(k)) return false; seen.add(k); return true; });
@@ -2424,7 +2474,7 @@ VIEWS['admin-media'] = async (openId) => {
     ${media.length ? media.map((m) => `<div class="card" style="margin-bottom:12px"><div class="row between wrap"><div><b>${esc(m.title || 'Tanpa judul')}</b>
       <div class="small muted">${m.kind === 'live' ? '⏺ Rekaman live' : '⬆️ Upload'} · ${esc(m.owner_name || '')} · ${fmtDur(m.duration)} · ${(m.size / 1048576).toFixed(1)} MB · ${fmtTime(m.created_at)}</div></div>
       <div class="row" style="gap:6px"><button class="btn sm primary" data-cut="${m.id}">✂️ Potong</button>${m.clips.length ? `<button class="btn sm" data-mkdrama="${m.id}">🎞️ Jadikan drama</button>` : ''}<button class="btn sm ghost" data-delm="${m.id}">Hapus</button></div></div>
-      ${m.clips.length ? `<div class="tblwrap" style="margin-top:10px"><table class="tbl"><tr><th>Potongan</th><th>Rentang</th><th>Tampil di</th><th>🪙/mnt</th><th>Ditonton</th><th>Status</th><th></th></tr>${m.clips.map((c) => `<tr class="${c.published ? '' : 'draft'}"><td>${esc(c.title)}</td><td>${fmtDur(c.start_s)} – ${fmtDur(c.end_s)}</td><td>${esc(c.liver_name || 'JVC')}</td><td>${c.rate || `<span class="muted">${rec_rate}</span>`}</td><td>${c.views}</td><td><div class="row" style="gap:4px;flex-wrap:wrap">${c.published ? '<span class="chip pub">Tayang</span>' : '<span class="chip draftc">Draf</span>'}${c.published && c.in_feed ? '<span class="chip feedc">Di Feed</span>' : ''}</div></td>
+      ${m.clips.length ? `<div class="tblwrap" style="margin-top:10px"><table class="tbl"><tr><th class="ckcol"><input type="checkbox" class="ck" data-ckall="${m.id}" title="Pilih semua"></th><th>Potongan</th><th>Rentang</th><th>Tampil di</th><th>🪙/mnt</th><th>Ditonton</th><th>Status</th><th></th></tr>${m.clips.map((c) => `<tr class="${c.published ? '' : 'draft'}"><td class="ckcol"><input type="checkbox" class="ck" data-ck="${c.id}" data-m="${m.id}"></td><td>${esc(c.title)}</td><td>${fmtDur(c.start_s)} – ${fmtDur(c.end_s)}</td><td>${esc(c.liver_name || 'JVC')}</td><td>${c.rate || `<span class="muted">${rec_rate}</span>`}</td><td>${c.views}</td><td><div class="row" style="gap:4px;flex-wrap:wrap">${c.published ? '<span class="chip pub">Tayang</span>' : '<span class="chip draftc">Draf</span>'}${c.published && c.in_feed ? '<span class="chip feedc">Di Feed</span>' : ''}</div></td>
       <td class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm ${c.published ? 'ghost' : 'primary'}" data-pub="${c.id}" data-v="${c.published ? 0 : 1}">${c.published ? 'Sembunyikan' : 'Publikasikan'}</button>
       ${c.published ? `<button class="btn sm ghost" data-feed="${c.id}" data-v="${c.in_feed ? 0 : 1}">${c.in_feed ? 'Keluarkan dari Feed' : 'Bagikan ke Feed'}</button>` : ''}<button class="btn sm ghost" data-edc="${c.id}">Ubah</button><button class="btn sm ghost" data-delc="${c.id}">Hapus</button></td></tr>`).join('')}</table></div>` : '<div class="small muted" style="margin-top:8px">Belum ada cuplikan.</div>'}</div>`).join('')
       : '<div class="card empty"><div class="big">🎬</div>Belum ada video.</div>'}`;
@@ -2465,6 +2515,7 @@ VIEWS['admin-media'] = async (openId) => {
     }
   })();
   $$('[data-mkdrama]').forEach((b) => (b.onclick = () => clipsToDrama(media.find((m) => m.id === +b.dataset.mkdrama))));
+  bulkClips(media, liverOpts, hostIds, rec_rate);
   $$('[data-delm]').forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Hapus video ini beserta semua cuplikannya?'))) return;
     try { await api('/admin/media/' + b.dataset.delm, { method: 'DELETE' }); }

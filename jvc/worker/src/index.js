@@ -1391,6 +1391,20 @@ export class Hub extends DurableObject {
       return { ids };
     }
     if ((r = /^\/clips\/(\d+)$/.exec(p)) && m === 'DELETE') { this.run('DELETE FROM clips WHERE id=?', +r[1]); return { ok: 1 }; }
+    if (p === '/clips/bulk' && m === 'POST') { // ubah banyak potongan sekaligus
+      const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0).slice(0, 2000); if (!ids.length) fail('Pilih potongan dulu');
+      const ph = ids.map(() => '?').join(',');
+      const act = String(b.action || '');
+      if (act === 'publish' || act === 'hide') this.run(`UPDATE clips SET published=? WHERE id IN (${ph})`, act === 'publish' ? 1 : 0, ...ids);
+      else if (act === 'feed_on' || act === 'feed_off') this.run(`UPDATE clips SET in_feed=?${act === 'feed_on' ? ', published=1' : ''} WHERE id IN (${ph})`, act === 'feed_on' ? 1 : 0, ...ids);
+      else if (act === 'delete') this.run(`DELETE FROM clips WHERE id IN (${ph})`, ...ids);
+      else if (act === 'edit') {
+        if ('liver_id' in b) { const owner = b.liver_id ? this.one("SELECT id FROM users WHERE id=? AND role IN ('liver','channel')", +b.liver_id) : null; this.run(`UPDATE clips SET liver_id=? WHERE id IN (${ph})`, owner ? owner.id : null, ...ids); }
+        if ('rate' in b) this.run(`UPDATE clips SET rate=? WHERE id IN (${ph})`, parseInt(b.rate) > 0 ? Math.min(1000, parseInt(b.rate)) : null, ...ids);
+      } else fail('Aksi tidak dikenal');
+      this.emitAll('lives:changed');
+      return { ok: 1, count: ids.length };
+    }
     if ((r = /^\/clips\/(\d+)$/.exec(p)) && m === 'PUT') {
       const c = this.one('SELECT * FROM clips WHERE id=?', +r[1]); if (!c) fail('Video tidak ditemukan', 404);
       const owner = b.liver_id ? this.one("SELECT id FROM users WHERE id=? AND role IN ('liver','channel')", +b.liver_id) : null;

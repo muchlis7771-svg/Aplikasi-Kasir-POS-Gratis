@@ -749,3 +749,10 @@ body.theater .dwrap{max-width:1400px}
 .ptr i{font-style:normal;font-size:22px;font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .ptr.ready{box-shadow:0 6px 22px rgba(230,50,120,.45)}.ptr.spin i{animation:ptrspin .7s linear infinite;display:inline-block}
 @keyframes ptrspin{to{transform:rotate(360deg)}}
+
+.ckcol{width:34px;text-align:center}.ck{width:18px;height:18px;accent-color:#e83e8c;cursor:pointer}
+.bulkbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + var(--safe-b, 0px));z-index:900;width:min(980px,calc(100% - 16px));background:rgba(255,255,255,.96);backdrop-filter:blur(14px);border:1px solid #f3d3e6;border-radius:18px;box-shadow:0 12px 34px rgba(160,40,110,.22);padding:10px 12px}
+.bulkbar.hidden{display:none}.bb-in{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.bb-in b{margin-right:4px}.bb-sep{flex:1}
+.btn.danger{background:#fde8ee;color:#d6246e;border-color:#f6c4d6}
+body.hasbulk .main{padding-bottom:190px}
+@media (min-width:861px){.bulkbar{bottom:18px}}
