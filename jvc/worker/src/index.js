@@ -244,7 +244,7 @@ export class Hub extends DurableObject {
       "payout_number TEXT DEFAULT ''", "payout_name TEXT DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} } // sudah ada
     for (const col of ['rate INTEGER', 'published INTEGER NOT NULL DEFAULT 1', 'in_feed INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN ' + col); } catch {} }
     for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0', 'cam_rate INTEGER NOT NULL DEFAULT 0', 'lat REAL', 'lng REAL', "loc_district TEXT NOT NULL DEFAULT ''",
-      "loc_city TEXT NOT NULL DEFAULT ''", "loc_province TEXT NOT NULL DEFAULT ''", 'loc_hidden INTEGER NOT NULL DEFAULT 0', 'ref_by INTEGER', 'ref_paid INTEGER NOT NULL DEFAULT 0', 'bonus_tokens INTEGER NOT NULL DEFAULT 0', 'bonus_earnings INTEGER NOT NULL DEFAULT 0', 'loc_at INTEGER NOT NULL DEFAULT 0', "loc_src TEXT NOT NULL DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
+      "loc_city TEXT NOT NULL DEFAULT ''", "loc_province TEXT NOT NULL DEFAULT ''", 'loc_hidden INTEGER NOT NULL DEFAULT 0', 'ref_by INTEGER', 'ref_paid INTEGER NOT NULL DEFAULT 0', 'bonus_tokens INTEGER NOT NULL DEFAULT 0', 'bonus_earnings INTEGER NOT NULL DEFAULT 0', 'loc_at INTEGER NOT NULL DEFAULT 0', "loc_src TEXT NOT NULL DEFAULT ''", 'free_access INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
     for (const col of ['bg INTEGER NOT NULL DEFAULT 0', "video TEXT NOT NULL DEFAULT ''", 'font INTEGER NOT NULL DEFAULT 0', "privacy TEXT NOT NULL DEFAULT 'public'"]) { try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN ' + col); } catch {} }
     if (!this.one("SELECT value FROM settings WHERE key='growth_v1'")) { // Mode Pertumbuhan jadi bawaan (sekali), simpan cadangan agar bisa dikembalikan
       const cur = this.allSettings(), bak = {}; for (const k of Object.keys(GROWTH_PRESET)) bak[k] = cur[k];
@@ -339,10 +339,18 @@ export class Hub extends DurableObject {
   selfUser(u) {
     return { ...this.publicUser(u), email: u.email, phone: u.phone, tokens: u.tokens, earnings: u.earnings, bonus_tokens: Math.min(u.bonus_tokens || 0, u.tokens || 0), bonus_earnings: u.bonus_earnings || 0,
       bank_info: this.payoutText(u), payout: { method: u.payout_method || 'bank', provider: u.payout_provider || '', number: u.payout_number || '', name: u.payout_name || '' },
-      created_at: u.created_at, free_left: this.freeLeft(u), xp: u.xp || 0,
+      created_at: u.created_at, free_left: this.freeLeft(u), xp: u.xp || 0, free_access: !!u.free_access,
       location: { set: u.lat != null, hidden: !!u.loc_hidden, district: u.loc_district || '', city: u.loc_city || '', province: u.loc_province || '', at: u.loc_at || 0, src: u.loc_src || '' } };
   }
+  // Akun pengunjung "akses gratis" (dibuat sekali, diminta pemilik): semua fitur tanpa token, tersembunyi dari liver.
+  seedFreeAccount() {
+    if (this.one("SELECT value FROM settings WHERE key='vip_seed_v1'")) return;
+    if (!this.one('SELECT id FROM users WHERE email=?', 'vip@jvc.id'))
+      this.run("INSERT INTO users(role,name,email,pass_hash,free_access,created_at) VALUES('visitor','VIP',?,?,1,?)", 'vip@jvc.id', 'pbkdf2$100000$4b17d97616d6f933f069ba2e5adf4cd7$bTYnSL/oqKV98e+tO8SLlLH2gXyE0MglT8uSG4p9TIY=', now());
+    this.run("INSERT OR REPLACE INTO settings(key,value) VALUES('vip_seed_v1','1')");
+  }
   async seedAdmin() {
+    this.seedFreeAccount();
     const email = normEmail(this.env.ADMIN_EMAIL || 'headadmin@jvc.id');
     const adm = this.one("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1");
     if (adm) {
@@ -418,7 +426,9 @@ export class Hub extends DurableObject {
     const payer = this.getUser(b.payerId); if (!payer) return false;
     const isRec = b.kind === 'rec';
     const free = b.noFree ? 0 : isRec ? this.recFreeLeft(payer) : this.freeLeft(payer);
-    if (free > 0) {
+    if (payer.free_access) {
+      this.run('UPDATE sessions_log SET minutes=minutes+1 WHERE id=?', b.logId);
+    } else if (free > 0) {
       this.run(`INSERT INTO ${isRec ? 'rec_usage' : 'free_usage'}(user_id,day,minutes) VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET minutes=minutes+1`, payer.id, today());
       this.run('UPDATE sessions_log SET minutes=minutes+1, free_minutes=free_minutes+1 WHERE id=?', b.logId);
     } else {
@@ -486,16 +496,18 @@ export class Hub extends DurableObject {
     return { ok: 1 };
   }
   sfuClose(v) { if (v && v.mids?.length) this.sfu(`/sessions/${v.sessionId}/tracks/close`, 'PUT', { tracks: v.mids.map((mid) => ({ mid })), force: true }).catch(() => {}); }
+  // jumlah penonton yang terlihat (akun akses gratis tidak dihitung / tidak terlihat liver)
+  vcount(room) { let n = 0; for (const id of room.viewers.keys()) if (!room.hid?.has(id)) n++; return n; }
   leaveLive(liverId, viewerId, reason) {
     const room = this.liveRooms.get(liverId); if (!room) return;
     const sid = room.viewers.get(viewerId); if (!sid) return;
     this.camEnd(liverId, viewerId); room.camReq.delete(viewerId);
-    room.viewers.delete(viewerId);
+    room.viewers.delete(viewerId); room.hid?.delete(viewerId);
     if (room.sfuViewers?.has(viewerId)) { this.sfuClose(room.sfuViewers.get(viewerId)); room.sfuViewers.delete(viewerId); }
     this.stopBilling(`live:${liverId}:${viewerId}`);
     if (reason) this.send(sid, 'live:kicked', { liverId, reason });
     this.send(room.liverSocket, 'live:viewer-left', { socketId: sid, userId: viewerId });
-    this.emitRoom(liverId, 'live:count', { liverId, viewers: room.viewers.size });
+    this.emitRoom(liverId, 'live:count', { liverId, viewers: this.vcount(room) });
   }
   camEnd(liverId, vid, reason) {
     const room = this.liveRooms.get(liverId); const c = room?.cams.get(vid); if (!c) return;
@@ -636,7 +648,7 @@ export class Hub extends DurableObject {
       const on = this.one('SELECT 1 x FROM follows WHERE user_id=? AND liver_id=?', me.id, l.id);
       if (on) this.run('DELETE FROM follows WHERE user_id=? AND liver_id=?', me.id, l.id);
       else this.run('INSERT INTO follows(user_id,liver_id,created_at) VALUES(?,?,?)', me.id, l.id, now());
-      return { following: !on, followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=?', l.id).c };
+      return { following: !on, followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=? AND user_id NOT IN (SELECT id FROM users WHERE free_access=1)', l.id).c };
     }
     if (p === '/liver/audience') {
       if (me.role !== 'liver' && me.role !== 'admin') fail('Khusus liver', 403);
@@ -645,8 +657,8 @@ export class Hub extends DurableObject {
       for (const r2 of this.liveRooms.values()) for (const vid of r2.viewers.keys()) watching.set(vid, r2.liverId);
       const scope = q.scope === '24h' ? '24h' : 'online';
       const rows = scope === 'online'
-        ? [...this.presence.keys()].map((id) => this.getUser(id)).filter((u) => u && u.role === 'visitor' && !u.banned)
-        : this.all("SELECT * FROM users WHERE role='visitor' AND banned=0 AND last_seen>=? ORDER BY last_seen DESC LIMIT 300", now() - 86400e3);
+        ? [...this.presence.keys()].map((id) => this.getUser(id)).filter((u) => u && u.role === 'visitor' && !u.banned && !u.free_access)
+        : this.all("SELECT * FROM users WHERE role='visitor' AND banned=0 AND free_access=0 AND last_seen>=? ORDER BY last_seen DESC LIMIT 300", now() - 86400e3);
       rows.sort((a, z) => z.tokens - a.tokens); // urut dari saldo terbanyak, saldo tidak dikirim
       const list = rows.map((u) => ({ id: u.id, name: u.name, avatar: u.avatar, gender: u.gender, city: u.city, tier: this.tier(u),
         online: this.presence.has(u.id), watching_me: watching.get(u.id) === me.id, watching: watching.has(u.id) }));
@@ -673,7 +685,7 @@ export class Hub extends DurableObject {
     if (p === '/liver/summary') {
       const dayStart = new Date(today() + 'T00:00:00+07:00').getTime();
       const sum = (since) => this.one("SELECT COALESCE(SUM(amount),0) c FROM ledger WHERE user_id=? AND kind='earn' AND created_at>=?", me.id, since).c;
-      return { today: sum(dayStart), week: sum(now() - 7 * 86400e3), followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=?', me.id).c,
+      return { today: sum(dayStart), week: sum(now() - 7 * 86400e3), followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=? AND user_id NOT IN (SELECT id FROM users WHERE free_access=1)', me.id).c,
         minutes_today: this.one('SELECT COALESCE(SUM(minutes),0) c FROM sessions_log WHERE liver_id=? AND started_at>=?', me.id, dayStart).c,
         recordings: this.one('SELECT COUNT(*) c FROM clips WHERE liver_id=?', me.id).c };
     }
@@ -682,7 +694,7 @@ export class Hub extends DurableObject {
     if ((r = /^\/users\/(\d+)$/.exec(p))) {
       const u = this.getUser(+r[1]); if (!u || u.role === 'admin') fail('Tidak ditemukan', 404);
       return { user: this.publicUser(u, { following: !!this.one('SELECT 1 x FROM follows WHERE user_id=? AND liver_id=?', me.id, u.id),
-        followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=?', u.id).c }) };
+        followers: this.one('SELECT COUNT(*) c FROM follows WHERE liver_id=? AND user_id NOT IN (SELECT id FROM users WHERE free_access=1)', u.id).c }) };
     }
     if (p === '/chats') return this.chats(me);
     if ((r = /^\/chats\/(\d+)$/.exec(p))) {
@@ -736,6 +748,7 @@ export class Hub extends DurableObject {
     const call = [...this.calls.values()].find((c) => c.callerId === uid && c.liverId === liver.id && c.state === 'active');
     if (!(room && room.viewers.has(uid)) && !call) return { error: 'Kirim gift saat menonton live atau video call' };
     const qty = Math.max(1, Math.min(99, parseInt(d.qty) || 1)); const cost = g.c * qty;
+    if (u.free_access) return { error: 'Akun akses gratis tidak bisa mengirim gift' };
     if (u.tokens < cost) return { error: `Token kurang. Gift ${g.n} x${qty} butuh ${cost} token.`, needTokens: true };
     const sp = this.spend(u, liver.id, 'gift', cost), share = sp.share;
     this.run('UPDATE users SET xp=xp+? WHERE id=?', cost, u.id);
@@ -840,7 +853,7 @@ export class Hub extends DurableObject {
     const meU = this.getUser(me.id);
     if (meU.lat == null) return { needLocation: true, users: [] };
     if (meU.loc_hidden) return { hidden: true, users: [] };
-    const rows = this.all(`SELECT * FROM users WHERE role=? AND banned=0 AND loc_hidden=0 AND lat IS NOT NULL AND id<>? AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`,
+    const rows = this.all(`SELECT * FROM users WHERE role=? AND banned=0 AND loc_hidden=0 AND free_access=0 AND lat IS NOT NULL AND id<>? AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`,
       role, me.id, meU.lat - 15, meU.lat + 15, meU.lng - 15, meU.lng + 15);
     const rad = Math.max(1, Math.min(40, parseFloat(q.radius) || 0)) || 0;
     const all = rows.map((u) => ({ u, d: this.distInfo(meU, u) })).filter((x) => !q.radius || x.d.km <= rad).sort((a, b) => a.d.km - b.d.km);
@@ -908,7 +921,7 @@ export class Hub extends DurableObject {
   publicHome() {
     const lives = [...this.liveRooms.values()].map((r) => {
       const u = this.getUser(r.liverId);
-      return { id: u.id, name: u.name, avatar: u.avatar, gender: u.gender, city: u.city, title: r.title, viewers: r.viewers.size, startedAt: r.startedAt, live_rate: u.live_rate, views: u.views || 0 };
+      return { id: u.id, name: u.name, avatar: u.avatar, gender: u.gender, city: u.city, title: r.title, viewers: this.vcount(r), startedAt: r.startedAt, live_rate: u.live_rate, views: u.views || 0 };
     }).sort((a, b) => b.viewers - a.viewers);
     const s = this.allSettings();
     return { lives, clips: this.clipList(24), channels: this.channelList().map(({ hidden, ...c }) => c), rec_free_minutes: +s.rec_free_minutes, free_minutes: +s.free_minutes, app_name: s.app_name,
@@ -941,7 +954,7 @@ export class Hub extends DurableObject {
     const un = this.seriesUnlocked(me, sid), admin = me?.role === 'admin';
     const episodes = this.all('SELECT id,ep_no,title,start_s,end_s,thumb,views FROM episodes WHERE series_id=? ORDER BY ep_no', sid).map((e) => {
       const free = e.ep_no <= x.free_eps;
-      return { id: e.id, ep_no: e.ep_no, title: e.title, duration: Math.round(e.end_s - e.start_s), thumb: e.thumb, views: e.views, free, open: free || admin || un.all || un.eps.has(e.ep_no) };
+      return { id: e.id, ep_no: e.ep_no, title: e.title, duration: Math.round(e.end_s - e.start_s), thumb: e.thumb, views: e.views, free, open: free || admin || !!me?.free_access || un.all || un.eps.has(e.ep_no) };
     });
     return { series: this.seriesRow(x), episodes, owned_all: un.all, tokens: me ? me.tokens : 0 };
   }
@@ -950,7 +963,7 @@ export class Hub extends DurableObject {
     if (!x || (!x.published && me?.role !== 'admin')) fail('Drama tidak ditemukan', 404);
     const e = this.one('SELECT * FROM episodes WHERE series_id=? AND ep_no=?', sid, no); if (!e) fail('Episode tidak ditemukan', 404);
     const un = this.seriesUnlocked(me, sid), free = no <= x.free_eps;
-    if (!(free || me?.role === 'admin' || un.all || un.eps.has(no))) {
+    if (!(free || me?.role === 'admin' || me?.free_access || un.all || un.eps.has(no))) {
       if (!me) fail('Daftar / masuk dulu untuk menonton episode ini', 401);
       return { locked: true, ep_no: no, ep_price: x.ep_price, full_price: x.full_price, tokens: me.tokens };
     }
@@ -1138,13 +1151,13 @@ export class Hub extends DurableObject {
   livers() {
     const list = this.all("SELECT * FROM users WHERE role='liver' AND banned=0 ORDER BY last_seen DESC LIMIT 200").map((u) => {
       const room = this.liveRooms.get(u.id);
-      return this.publicUser(u, room ? { live_title: room.title, viewers: room.viewers.size } : {});
+      return this.publicUser(u, room ? { live_title: room.title, viewers: this.vcount(room) } : {});
     }).sort((a, b) => (b.live - a.live) || ((b.viewers || 0) - (a.viewers || 0)) || (b.online - a.online) || (b.views - a.views));
     return { livers: list };
   }
   people(me, g) {
     const gf = g === 'L' || g === 'P';
-    const rows = this.all(`SELECT * FROM users WHERE role='visitor' AND banned=0 AND id<>? ${gf ? 'AND gender=?' : ''} ORDER BY last_seen DESC LIMIT 200`, ...(gf ? [me.id, g] : [me.id]));
+    const rows = this.all(`SELECT * FROM users WHERE role='visitor' AND banned=0 AND free_access=0 AND id<>? ${gf ? 'AND gender=?' : ''} ORDER BY last_seen DESC LIMIT 200`, ...(gf ? [me.id, g] : [me.id]));
     return { people: rows.map((u) => this.publicUser(u)) };
   }
   chats(me) {
@@ -1212,6 +1225,11 @@ export class Hub extends DurableObject {
       this.ledger(u.id, 'bonus', amt, note); this.pushUser(u.id);
       this.notify(u.id, `🎁 Kamu menerima bonus ${amt} token dari Headadmin. ${note}`);
       return { user: this.selfUser(this.getUser(u.id)) };
+    }
+    if ((r = /^\/users\/(\d+)\/free$/.exec(p))) {
+      const u = this.getUser(+r[1]); if (!u || u.role !== 'visitor') fail('Akses gratis hanya untuk pengunjung');
+      this.run('UPDATE users SET free_access=? WHERE id=?', b.on ? 1 : 0, u.id); this.pushUser(u.id);
+      return { ok: 1 };
     }
     if ((r = /^\/users\/(\d+)\/ban$/.exec(p))) {
       const u = this.getUser(+r[1]); if (!u || u.role === 'admin') fail('User tidak ditemukan');
@@ -1284,7 +1302,7 @@ export class Hub extends DurableObject {
     if (p === '/profit' && m === 'GET') return this.profit(q);
     if (p === '/lives' && m === 'GET') {
       const live = [...this.liveRooms.values()].map((r) => { const u = this.getUser(r.liverId), mo = this.liveMoney(r.liverId, r.startedAt);
-        return { liver: this.publicUser(u), title: r.title, started_at: r.startedAt, viewers: r.viewers.size, peak: r.peak || 0, unique_viewers: r.uniq?.size || 0, tokens: mo.g, admin_cut: mo.c, cams: r.cams?.size || 0, chat_off: !!r.chatOff, sfu: !!r.sfu }; });
+        return { liver: this.publicUser(u), title: r.title, started_at: r.startedAt, viewers: this.vcount(r), peak: r.peak || 0, unique_viewers: r.uniq?.size || 0, tokens: mo.g, admin_cut: mo.c, cams: r.cams?.size || 0, chat_off: !!r.chatOff, sfu: !!r.sfu }; });
       const hist = this.all(`SELECT h.*, u.name, u.avatar, c.id rec_id, c.published rec_published FROM live_history h JOIN users u ON u.id=h.liver_id LEFT JOIN clips c ON c.id=h.clip_id
         WHERE h.ended_at IS NOT NULL ORDER BY h.id DESC LIMIT 300`);
       const recs = this.all("SELECT c.id,c.title,c.liver_id,c.start_s,c.end_s,c.views,c.created_at,u.name FROM clips c JOIN users u ON u.id=c.liver_id AND u.role='liver' JOIN media m ON m.id=c.media_id AND m.status='ready' WHERE c.kind='rekaman' ORDER BY c.id DESC LIMIT 200");
@@ -1420,7 +1438,7 @@ export class Hub extends DurableObject {
       revenue_today: c("SELECT COALESCE(SUM(amount),0) c FROM orders WHERE status='approved' AND processed_at>=?", dayStart),
       revenue_total: c("SELECT COALESCE(SUM(amount),0) c FROM orders WHERE status='approved'"),
       tokens_spent_today: c('SELECT COALESCE(SUM(tokens),0) c FROM sessions_log WHERE started_at>=?', dayStart),
-      live_rooms: [...this.liveRooms.values()].map((r) => ({ liver: this.publicUser(this.getUser(r.liverId)), title: r.title, viewers: r.viewers.size, startedAt: r.startedAt })),
+      live_rooms: [...this.liveRooms.values()].map((r) => ({ liver: this.publicUser(this.getUser(r.liverId)), title: r.title, viewers: this.vcount(r), startedAt: r.startedAt })),
       active_calls: active.map((x) => ({ caller: this.getUser(x.callerId)?.name, liver: this.getUser(x.liverId)?.name, startedAt: x.startedAt })),
       signups: this.all("SELECT date((created_at/1000)+25200,'unixepoch') d, role, COUNT(*) c FROM users WHERE role<>'admin' AND created_at>=? GROUP BY d, role ORDER BY d", now() - 14 * 86400e3),
     };
@@ -1517,7 +1535,7 @@ export class Hub extends DurableObject {
         if (!r || sock.role !== 'liver') return ack({ error: 'Live sudah berakhir' });
         clearTimeout(r.lostTimer); r.lostTimer = null; r.liverSocket = sid; r.lostAt = 0;
         for (const vsid of r.viewers.values()) this.send(vsid, 'live:host-back', { liverId: uid });
-        return ack({ ok: 1, sfu: !!r.sfu, viewers: r.viewers.size });
+        return ack({ ok: 1, sfu: !!r.sfu, viewers: this.vcount(r) });
       }
       case 'live:stop': { const r = this.liveRooms.get(uid); if (r && r.liverSocket === sid) this.endLive(uid); return; }
       case 'live:chatmode': {
@@ -1533,7 +1551,7 @@ export class Hub extends DurableObject {
         if (u.role !== 'visitor') return ack({ error: 'Khusus pengunjung' });
         if (!liver.cam_rate) return ack({ error: 'Liver belum membuka cam-to-cam' });
         if (room.cams.has(uid)) return ack({ error: 'Kamera kamu sudah tersambung' });
-        if (u.tokens < liver.cam_rate) return ack({ error: `Token tidak cukup. Cam-to-cam butuh ${liver.cam_rate} token/menit.`, needTokens: true });
+        if (!u.free_access && u.tokens < liver.cam_rate) return ack({ error: `Token tidak cukup. Cam-to-cam butuh ${liver.cam_rate} token/menit.`, needTokens: true });
         room.camReq.set(uid, sid);
         this.send(room.liverSocket, 'cam:request', { userId: uid, name: u.name, tier: this.tier(u), level: levelOf(u.xp), rate: liver.cam_rate });
         return ack({ ok: 1, rate: liver.cam_rate });
@@ -1570,7 +1588,7 @@ export class Hub extends DurableObject {
         if (d.resume && room.viewers.has(uid)) { // sambung ulang setelah jaringan putus: lanjutkan tanpa tagihan baru
           clearTimeout(room.pendLeave?.get(uid)); room.pendLeave?.delete(uid); room.viewers.set(uid, sid);
           const lv = this.getUser(liverId);
-          return ack({ ok: 1, resumed: 1, title: room.title, liver: this.publicUser(lv), liverSocket: room.liverSocket, viewers: room.viewers.size, sfu: !!room.sfu, chat_off: !!room.chatOff });
+          return ack({ ok: 1, resumed: 1, title: room.title, liver: this.publicUser(lv), liverSocket: room.liverSocket, viewers: this.vcount(room), sfu: !!room.sfu, chat_off: !!room.chatOff });
         }
         if (room.viewers.has(uid)) { clearTimeout(room.pendLeave?.get(uid)); room.pendLeave?.delete(uid); this.leaveLive(liverId, uid); }
         const liver = this.getUser(liverId);
@@ -1580,12 +1598,14 @@ export class Hub extends DurableObject {
             onStop: (reason) => this.leaveLive(liverId, uid, reason) });
           if (!ok) { room.viewers.delete(uid); return ack({ error: 'Token kamu tidak cukup. Beli token dulu ya.', needTokens: true }); }
         }
-        this.run('UPDATE users SET views=views+1 WHERE id=?', liverId);
-        room.uniq.add(uid); room.peak = Math.max(room.peak, room.viewers.size);
-        this.send(room.liverSocket, 'live:viewer-joined', { socketId: sid, user: this.publicUser(u), sfu: !!room.sfu });
-        this.emitRoom(liverId, 'live:count', { liverId, viewers: room.viewers.size });
+        const hidden = !!u.free_access;
+        if (hidden) (room.hid || (room.hid = new Set())).add(uid);
+        else { this.run('UPDATE users SET views=views+1 WHERE id=?', liverId); room.uniq.add(uid); }
+        room.peak = Math.max(room.peak, this.vcount(room));
+        this.send(room.liverSocket, 'live:viewer-joined', { socketId: sid, user: hidden ? { id: 0, name: 'Penonton' } : this.publicUser(u), sfu: !!room.sfu, quiet: hidden });
+        this.emitRoom(liverId, 'live:count', { liverId, viewers: this.vcount(room) });
         this.emitAdmin('live');
-        return ack({ ok: 1, title: room.title, liver: this.publicUser(liver), liverSocket: room.liverSocket, viewers: room.viewers.size, sfu: !!room.sfu, chat_off: !!room.chatOff });
+        return ack({ ok: 1, title: room.title, liver: this.publicUser(liver), liverSocket: room.liverSocket, viewers: this.vcount(room), sfu: !!room.sfu, chat_off: !!room.chatOff });
       }
       case 'live:leave': { const r = this.liveRooms.get(+d.liverId); if (r && r.viewers.get(uid) === sid) this.leaveLive(+d.liverId, uid); return; }
       case 'live:chat': {
@@ -1593,6 +1613,7 @@ export class Hub extends DurableObject {
         if (!room || !body) return;
         if (uid !== liverId && !room.viewers.has(uid)) return;
         if (room.chatOff && uid !== liverId) return ack({ error: 'Komentar sedang dimatikan oleh liver' });
+        if (room.hid?.has(uid)) return ack({ error: 'Akun akses gratis menonton secara tersembunyi, jadi tidak bisa berkomentar' });
         const u = me();
         return this.emitRoom(liverId, 'live:chat', { liverId, from: { id: uid, name: u.name, role: u.role, tier: this.tier(u) }, body, at: now() });
       }
@@ -1633,7 +1654,7 @@ export class Hub extends DurableObject {
         if (u.role !== 'visitor') return ack({ error: 'Video call hanya untuk pengunjung' });
         if (!this.presence.has(liverId)) return ack({ error: 'Liver sedang offline' });
         if (this.busy.has(liverId) || this.liveRooms.has(liverId)) return ack({ error: 'Liver sedang sibuk / live' });
-        if (this.freeLeft(u) <= 0 && u.tokens < liver.call_rate) return ack({ error: `Token tidak cukup. Butuh ${liver.call_rate} token/menit.`, needTokens: true });
+        if (!u.free_access && this.freeLeft(u) <= 0 && u.tokens < liver.call_rate) return ack({ error: `Token tidak cukup. Butuh ${liver.call_rate} token/menit.`, needTokens: true });
         const id = randHex(8);
         this.calls.set(id, { id, callerId: uid, liverId, callerSocket: sid, liverSocket: null, state: 'ringing', startedAt: null });
         this.busy.add(liverId); this.busy.add(uid);

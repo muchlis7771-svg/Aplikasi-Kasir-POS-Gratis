@@ -963,7 +963,7 @@ VIEWS.home = async () => {
   const near = me.role === 'visitor' ? await nearbyBlock('visitor') : '';
   const dramas = (await api('/series').catch(() => ({ series: [] }))).series;
   $('#main').innerHTML = `${strip}
-    ${me.role === 'visitor' ? `<div class="hello">${avatar(me, 'sm')}<div class="hx"><b>Hai, ${esc(me.name)}</b><span>${me.free_left > 0 ? `${me.free_left} menit gratis hari ini` : `${fmtNum(me.tokens)} token`}</span></div><a href="#/wallet" class="btn sm primary">${ICO.coin}Isi</a></div>` : ''}
+    ${me.role === 'visitor' ? `<div class="hello">${avatar(me, 'sm')}<div class="hx"><b>Hai, ${esc(me.name)}</b><span>${me.free_access ? '♾️ Akses gratis tanpa token' : me.free_left > 0 ? `${me.free_left} menit gratis hari ini` : `${fmtNum(me.tokens)} token`}</span></div><a href="#/wallet" class="btn sm primary">${ICO.coin}Isi</a></div>` : ''}
     <div class="quick"><a href="#/status">${ICO.play}<span>Feed</span></a><a href="#/rank">${ICO.trophy}<span>Peringkat</span></a><a href="#/recs">${ICO.film}<span>Video</span></a><a href="#/dramas">${ICO.tv}<span>Drama</span></a>${me.role === 'visitor' ? `<a href="#/people">${ICO.users}<span>Teman</span></a>` : `<a href="#/chats">${ICO.chat}<span>Chat</span></a>`}</div>
     ${lives.length ? H('live', 'Sedang Live', `<span class="pill-live">${lives.length}</span>`) + `<div class="hero-live">${lives.map(liverCard).join('')}</div>` : ''}
     ${near}
@@ -2301,12 +2301,13 @@ VIEWS['admin-users'] = async (role = '', online = '') => {
       <td><span class="chip">${roleName[u.role]}</span></td>
       <td>${u.role === 'liver' ? `💰 ${fmtNum(u.earnings)}<div class="small muted">pendapatan</div>` : `🪙 ${fmtNum(u.tokens)}`}</td>
       <td>${u.banned ? '<span class="status rejected">Diblokir</span>' : u.live ? '<span class="chip live">LIVE</span>' : u.online ? '<span class="chip on">● Online</span>' : `<span class="small muted">${u.last_seen ? fmtTime(u.last_seen) : '-'}</span>`}</td>
-      <td><div class="row" style="gap:6px"><button class="btn sm primary" data-bonus="${u.id}">🎁 Bonus</button><a class="btn sm" href="#/chat/${u.id}">💬</a><button class="btn sm ghost" data-ban="${u.id}" data-b="${u.banned ? 0 : 1}">${u.banned ? 'Buka' : 'Blokir'}</button></div></td></tr>`).join('')}</table>` : '<div class="empty">Tidak ada data.</div>'}</div>`;
+      <td><div class="row" style="gap:6px"><button class="btn sm primary" data-bonus="${u.id}">🎁 Bonus</button><a class="btn sm" href="#/chat/${u.id}">💬</a>${u.role === 'visitor' ? `<button class="btn sm ${u.free_access ? 'primary' : 'ghost'}" data-free="${u.id}" data-v="${u.free_access ? 0 : 1}" title="Akses semua fitur tanpa token">${u.free_access ? '✅ Akses gratis' : '♾️ Beri akses gratis'}</button>` : ''}<button class="btn sm ghost" data-ban="${u.id}" data-b="${u.banned ? 0 : 1}">${u.banned ? 'Buka' : 'Blokir'}</button></div></td></tr>`).join('')}</table>` : '<div class="empty">Tidak ada data.</div>'}</div>`;
   $$('.tabs [data-r]').forEach((b) => (b.onclick = () => (location.hash = `#/admin-users/${b.dataset.r}${online ? '/online' : ''}`)));
   $('.tabs [data-o]').onclick = () => (location.hash = `#/admin-users/${role}${online ? '' : '/online'}`);
   const search = () => { S._uq = $('#uq').value; render(true); };
   $('#us').onclick = search; $('#uq').onkeydown = (e) => e.key === 'Enter' && search();
   $$('[data-bonus]').forEach((b) => (b.onclick = () => bonusModal(users.find((u) => u.id === +b.dataset.bonus))));
+  $$('[data-free]').forEach((b) => (b.onclick = async () => { const on = b.dataset.v === '1'; if (!(await confirmBox(on ? 'Beri akses gratis? Akun ini bisa memakai semua fitur tanpa token, dan liver tidak mendapat pendapatan dari akun ini.' : 'Cabut akses gratis akun ini?'))) return; await api(`/admin/users/${b.dataset.free}/free`, { body: { on } }); render(true); }));
   $$('[data-ban]').forEach((b) => (b.onclick = async () => { if (!(await confirmBox(b.dataset.b === '1' ? 'Blokir pengguna ini?' : 'Buka blokir?'))) return; await api(`/admin/users/${b.dataset.ban}/ban`, { body: { banned: b.dataset.b === '1' } }); render(true); }));
 };
 function bonusModal(u) {
