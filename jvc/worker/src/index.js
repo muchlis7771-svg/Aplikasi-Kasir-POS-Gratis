@@ -936,7 +936,7 @@ export class Hub extends DurableObject {
   }
   // ===== Drama / movie berseri
   seriesRow(x) {
-    const eps = this.one('SELECT COUNT(*) c FROM episodes WHERE series_id=?', x.id).c;
+    const eps = this.one("SELECT COUNT(*) c FROM episodes e JOIN media m ON m.id=e.media_id AND m.status='ready' WHERE e.series_id=?", x.id).c;
     return { id: x.id, title: x.title, synopsis: x.synopsis, genre: x.genre, poster: x.poster, total_eps: x.total_eps || eps, eps, free_eps: x.free_eps,
       ep_price: x.ep_price, full_price: x.full_price, published: !!x.published, views: x.views, created_at: x.created_at };
   }
@@ -952,9 +952,11 @@ export class Hub extends DurableObject {
     const x = this.one('SELECT * FROM series WHERE id=?', sid);
     if (!x || (!x.published && me?.role !== 'admin')) fail('Drama tidak ditemukan', 404);
     const un = this.seriesUnlocked(me, sid), admin = me?.role === 'admin';
-    const episodes = this.all('SELECT id,ep_no,title,start_s,end_s,thumb,views FROM episodes WHERE series_id=? ORDER BY ep_no', sid).map((e) => {
+    // episode yang videonya sudah dihapus / belum selesai diupload disembunyikan dari penonton (Headadmin tetap melihatnya dengan tanda)
+    const episodes = this.all("SELECT e.id,e.ep_no,e.title,e.start_s,e.end_s,e.thumb,e.views,(m.status='ready') ready FROM episodes e LEFT JOIN media m ON m.id=e.media_id WHERE e.series_id=? ORDER BY e.ep_no", sid)
+      .filter((e) => admin || e.ready).map((e) => {
       const free = e.ep_no <= x.free_eps;
-      return { id: e.id, ep_no: e.ep_no, title: e.title, duration: Math.round(e.end_s - e.start_s), thumb: e.thumb, views: e.views, free, open: free || admin || !!me?.free_access || un.all || un.eps.has(e.ep_no) };
+      return { id: e.id, ep_no: e.ep_no, title: e.title, duration: Math.round(e.end_s - e.start_s), thumb: e.thumb, views: e.views, free, ready: !!e.ready, open: free || admin || !!me?.free_access || un.all || un.eps.has(e.ep_no) };
     });
     return { series: this.seriesRow(x), episodes, owned_all: un.all, tokens: me ? me.tokens : 0 };
   }
@@ -967,12 +969,13 @@ export class Hub extends DurableObject {
       if (!me) fail('Daftar / masuk dulu untuk menonton episode ini', 401);
       return { locked: true, ep_no: no, ep_price: x.ep_price, full_price: x.full_price, tokens: me.tokens };
     }
-    const md = this.one("SELECT * FROM media WHERE id=? AND status='ready'", e.media_id); if (!md) fail('Video episode belum siap', 404);
+    const nextReady = () => this.one("SELECT e.ep_no FROM episodes e JOIN media m ON m.id=e.media_id AND m.status='ready' WHERE e.series_id=? AND e.ep_no>? ORDER BY e.ep_no LIMIT 1", sid, no)?.ep_no || null;
+    const md = this.one("SELECT * FROM media WHERE id=? AND status='ready'", e.media_id);
+    if (!md) return { missing: true, ep_no: no, next: nextReady() };
     const t = randHex(16); this.tickets.set(t, { uid: me ? me.id : 0, key: md.key, billKey: null, exp: now() + 6 * 3600e3 });
     this.run('UPDATE episodes SET views=views+1 WHERE id=?', e.id);
     if (no === 1) this.run('UPDATE series SET views=views+1 WHERE id=?', sid);
-    const next = this.one('SELECT ep_no FROM episodes WHERE series_id=? AND ep_no>? ORDER BY ep_no LIMIT 1', sid, no);
-    return { url: `/media/${encodeURIComponent(md.key)}?ticket=${t}`, ep_no: no, title: e.title, start_s: e.start_s, end_s: e.end_s, next: next ? next.ep_no : null, free };
+    return { url: `/media/${encodeURIComponent(md.key)}?ticket=${t}`, ep_no: no, title: e.title, start_s: e.start_s, end_s: e.end_s, next: nextReady(), free };
   }
   seriesUnlock(me, sid, b) {
     if (me.role === 'admin') return { ok: 1 };
@@ -1352,7 +1355,10 @@ export class Hub extends DurableObject {
     }
     if ((r = /^\/media\/(\d+)$/.exec(p)) && m === 'DELETE') {
       const md = this.one('SELECT * FROM media WHERE id=?', +r[1]); if (!md) fail('Video tidak ditemukan', 404);
+      const used = this.all('SELECT DISTINCT s.title FROM episodes e JOIN series s ON s.id=e.series_id WHERE e.media_id=?', md.id).map((x) => x.title);
+      if (used.length && q.force !== '1') fail(`Video ini dipakai sebagai episode di drama: ${used.join(', ')}`, 409, { in_drama: used });
       await this.env.MEDIA.delete(md.key).catch(() => {});
+      this.run('DELETE FROM episodes WHERE media_id=?', md.id);
       this.run('DELETE FROM clips WHERE media_id=?', md.id); this.run('DELETE FROM media WHERE id=?', md.id);
       return { ok: 1 };
     }

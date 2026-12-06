@@ -143,7 +143,7 @@ async function boot() {
     if (S.me && S.me.role === 'admin' && isNativeApp) { logoutLocal(true); toast('Headadmin silakan login lewat browser (web JVC).', 'err'); }
     if (S.me) connectSocket();
   }
-  FX.init();
+  FX.init(); PTR.init();
   await render();
   if (S.me) setTimeout(() => Perm.onboard(), 600);
 }
@@ -419,6 +419,42 @@ let deferredInstall = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; updateChrome(); });
 window.installApp = async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; updateChrome(); };
 
+// Tombol back Android: tutup jendela/pemutar dulu, lalu kembali ke halaman sebelumnya; di halaman utama harus tekan 2x untuk keluar.
+let backAt = 0;
+window.jvcBack = () => {
+  const sv = $('.sview'); if (sv) { sv.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); $('.sview [data-sx]')?.click(); return 'ok'; }
+  const mb = [...$$('.modal-bg')].filter((m) => m.id !== 'forceUpd').pop(); if (mb) { mb.remove(); return 'ok'; }
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return 'ok'; }
+  const r = (location.hash.replace(/^#\/?/, '') || '').split('/')[0];
+  const def = !S.me ? 'welcome' : S.me.role === 'admin' ? 'admin' : S.me.role === 'liver' ? 'studio' : 'home';
+  const top = !r || r === def || (S.me && r === 'home') || (!S.me && r === 'login');
+  if (!top) { if (history.length > 1) history.back(); else location.hash = '#/' + def; return 'ok'; }
+  if (Date.now() - backAt < 2000) return 'exit';
+  backAt = Date.now(); toast('Tekan sekali lagi untuk keluar'); return 'ok';
+};
+// Usap dari atas ke bawah untuk memuat ulang (dashboard user & liver, feed, drama, dll.)
+const PTR = {
+  routes: ['home', 'studio', 'status', 'dramas', 'nearby', 'people', 'rank', 'earnings', 'wallet', 'chats', 'profile', 'recs', 'admin', 'admin-users', 'admin-orders', 'admin-media', 'admin-drama', 'admin-lives', 'admin-profit'],
+  init() {
+    let y0 = null, dy = 0, el = null;
+    const ok = () => S.me && this.routes.includes(S.route) && window.scrollY <= 0 && !$('.modal-bg') && !$('.sview') && !Live.hosting;
+    document.addEventListener('touchstart', (e) => { y0 = ok() && e.touches.length === 1 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (y0 == null) return; dy = e.touches[0].clientY - y0; if (dy <= 0 || window.scrollY > 0) { if (el) el.style.opacity = 0; return; }
+      if (!el) { el = document.createElement('div'); el.className = 'ptr'; el.innerHTML = '<i>↻</i>'; document.body.appendChild(el); }
+      const d = Math.min(110, dy * 0.5); el.style.opacity = Math.min(1, d / 60); el.style.transform = `translate(-50%, ${d}px) rotate(${d * 4}deg)`; el.classList.toggle('ready', d >= 60);
+    }, { passive: true });
+    document.addEventListener('touchend', async () => {
+      if (y0 == null || !el) { y0 = null; return; }
+      const go = Math.min(110, dy * 0.5) >= 60; y0 = null;
+      if (!go) { el.remove(); el = null; return; }
+      el.classList.add('spin'); el.style.transform = 'translate(-50%, 60px)'; FX.buzz?.(10);
+      try { const d = await api('/me'); S.me = d.user; updateChrome(); } catch {}
+      try { await render(true); } catch {}
+      el.remove(); el = null;
+    });
+  },
+};
 const VIEWS = {};
 async function render(soft) {
   const [r, ...args] = (location.hash.replace(/^#\/?/, '') || '').split('/');
@@ -664,7 +700,15 @@ VIEWS.drama = async (id, epNo) => {
   let r;
   try { r = await api(DRAMA_API(`/${x.id}/ep/${cur}`)); }
   catch (e) {
-    box.innerHTML = `<div class="dlock"><div class="big">🔒</div><b>${esc(e.message)}</b><div class="row" style="gap:8px;justify-content:center;margin-top:12px"><a class="btn primary" href="#/register/visitor">Daftar gratis</a><a class="btn ghost" href="#/login">Masuk</a></div></div>`; return;
+    box.innerHTML = S.me ? `<div class="dlock"><div class="big">⚠️</div><b>${esc(e.message)}</b><div class="row" style="gap:8px;justify-content:center;margin-top:12px"><button class="btn primary" id="dretry">Coba lagi</button></div></div>`
+      : `<div class="dlock"><div class="big">🔒</div><b>${esc(e.message)}</b><div class="row" style="gap:8px;justify-content:center;margin-top:12px"><a class="btn primary" href="#/register/visitor">Daftar gratis</a><a class="btn ghost" href="#/login">Masuk</a></div></div>`;
+    const rt = $('#dretry'); if (rt) rt.onclick = () => render(true);
+    return;
+  }
+  if (r.missing) {
+    box.innerHTML = `<div class="epbadge">Eps ${cur}</div><div class="dlock"><div class="big">🎞️</div><b>Episode ${cur} belum tersedia</b><div class="small" style="opacity:.85;margin:6px 0 12px">Videonya sedang disiapkan Headadmin.</div>
+      ${r.next ? `<a class="btn primary" href="#/drama/${x.id}/${r.next}">Lanjut ke Eps ${r.next} ›</a>` : ''}</div>`;
+    return;
   }
   if (r.locked) {
     box.innerHTML = `<div class="epbadge">Eps ${cur} / ${x.total_eps || eps.length}</div><div class="dlock"><div class="big">🔒</div><b>Episode ${cur} terkunci</b><div class="small" style="opacity:.85;margin:6px 0 12px">Saldo kamu 🪙 ${fmtNum(r.tokens)} token</div>
@@ -2418,7 +2462,12 @@ VIEWS['admin-media'] = async (openId) => {
     }
   })();
   $$('[data-mkdrama]').forEach((b) => (b.onclick = () => clipsToDrama(media.find((m) => m.id === +b.dataset.mkdrama))));
-  $$('[data-delm]').forEach((b) => (b.onclick = async () => { if (await confirmBox('Hapus video ini beserta semua cuplikannya?')) { await api('/admin/media/' + b.dataset.delm, { method: 'DELETE' }); render(true); } }));
+  $$('[data-delm]').forEach((b) => (b.onclick = async () => {
+    if (!(await confirmBox('Hapus video ini beserta semua cuplikannya?'))) return;
+    try { await api('/admin/media/' + b.dataset.delm, { method: 'DELETE' }); }
+    catch (e) { if (!/drama/.test(e.message) || !(await confirmBox(e.message + '. Episode itu juga akan dihapus dari drama. Lanjutkan?'))) return toast(e.message, 'err'); await api('/admin/media/' + b.dataset.delm + '?force=1', { method: 'DELETE' }); }
+    render(true);
+  }));
   $$('[data-pub]').forEach((b) => (b.onclick = async () => { try { await api('/admin/clips/' + b.dataset.pub, { method: 'PUT', body: { published: +b.dataset.v } }); toast(+b.dataset.v ? 'Video tayang untuk semua user' : 'Video disembunyikan (draf)', 'ok'); render(true); } catch (e) { toast(e.message, 'err'); } }));
   $$('[data-feed]').forEach((b) => (b.onclick = async () => { try { await api('/admin/clips/' + b.dataset.feed, { method: 'PUT', body: { in_feed: +b.dataset.v } }); toast(+b.dataset.v ? 'Muncul di Feed semua user' : 'Dikeluarkan dari Feed', 'ok'); render(true); } catch (e) { toast(e.message, 'err'); } }));
   $$('[data-delc]').forEach((b) => (b.onclick = async () => { if (await confirmBox('Hapus cuplikan ini?')) { await api('/admin/clips/' + b.dataset.delc, { method: 'DELETE' }); render(true); } }));
