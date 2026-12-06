@@ -109,12 +109,12 @@ async function checkAppUpdate() {
       <div class="aiprog hidden" id="updBar" style="margin:6px 0 10px"><i></i></div>
       <button class="btn primary block" id="updGo">⬇️ Update sekarang</button>
       <p class="small muted" id="updMsg" style="margin-top:12px">Unduh & pasang langsung dari aplikasi.</p>
-      <a class="small" id="updAlt" href="${esc(info.downloads.android)}" style="display:none;color:#d6246e;font-weight:700">Unduh lewat browser</a></div>`;
+      <a class="small" id="updAlt" href="${esc(info.downloads.android)}" target="_blank" style="display:none;color:#d6246e;font-weight:700">Unduh lewat browser</a></div>`;
     document.body.appendChild(bg);
     const up = window.Capacitor?.Plugins?.AppUpdater;
     const msg = (t) => ($('#updMsg').innerHTML = t);
     const go = $('#updGo');
-    if (!up) { go.onclick = () => window.open(info.downloads.android, '_system'); msg('Setelah unduhan selesai, buka file JVC.apk lalu tekan <b>Update / Pasang</b>.'); return true; }
+    if (!up) { go.onclick = () => window.open(info.downloads.android + '?src=update', '_system'); msg('Halaman unduhan akan terbuka. Tekan <b>Unduh APK</b>, lalu buka file JVC.apk dan tekan <b>Update / Pasang</b>.'); return true; }
     let busy = false;
     go.onclick = async () => {
       if (busy) return; busy = true; go.disabled = true;
@@ -126,7 +126,7 @@ async function checkAppUpdate() {
         }
         const bar = $('#updBar'); bar.classList.remove('hidden');
         const h = await up.addListener('progress', (p) => { if (p.percent >= 0) { bar.firstChild.style.width = p.percent + '%'; go.textContent = `Mengunduh ${p.percent}%`; } else go.textContent = `Mengunduh ${(p.bytes / 1048576).toFixed(1)} MB`; });
-        await up.download({ url: info.downloads.android + '?src=update' });
+        await up.download({ url: (info.downloads.apk || info.downloads.android) + '?src=update' });
         h?.remove?.();
         go.textContent = '📲 Pasang update'; msg('Unduhan selesai. Tekan <b>Pasang / Update</b> di layar Android.');
         await up.install();

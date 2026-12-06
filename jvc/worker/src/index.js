@@ -20,6 +20,26 @@ async function latestApkInfo(env) {
   latestApk = { ...info, code: info.code || 0, at: Date.now() };
   return latestApk;
 }
+function unduhPage(ver, src) {
+  const v = ver ? 'v' + String(ver).replace(/[^0-9.]/g, '') : '';
+  const href = '/download/jvc.apk?src=' + src;
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unduh JVC ${v}</title><style>
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:linear-gradient(160deg,#fff0f6,#f3f0ff);color:#1f1d2b;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.c{background:#fff;max-width:420px;width:calc(100% - 32px);border-radius:24px;padding:28px 22px;box-shadow:0 12px 40px rgba(214,36,110,.15);text-align:center}
+.logo{width:72px;height:72px;border-radius:20px;margin:0 auto 12px;background:linear-gradient(135deg,#ff4d8d,#8b5cf6);color:#fff;font:800 28px/72px system-ui}
+h1{margin:0 0 4px;font-size:22px}.m{color:#6b6880;font-size:14px;margin:0 0 20px}
+a.b{display:block;background:linear-gradient(135deg,#ff4d8d,#d6246e);color:#fff;text-decoration:none;font-weight:800;font-size:18px;padding:16px;border-radius:16px}
+ol{text-align:left;color:#4a4760;font-size:14px;line-height:1.6;padding-left:20px;margin:20px 0 0}
+.s{font-size:12px;color:#9a97ad;margin-top:16px}
+</style></head><body><div class="c"><div class="logo">JVC</div><h1>Unduh JVC ${v}</h1>
+<p class="m">Aplikasi live, video call &amp; chat</p>
+<a class="b" id="dl" href="${href}" download="JVC.apk">⬇️ Unduh APK</a>
+<ol><li>Tekan <b>Unduh APK</b>, lalu pilih <b>Unduh</b> bila Chrome bertanya.</li>
+<li>Setelah selesai, buka <b>JVC.apk</b> dari notifikasi atau folder <b>Download</b>.</li>
+<li>Bila diminta, izinkan <b>Instal dari sumber ini</b>, lalu tekan <b>Update / Instal</b>.</li></ol>
+<p class="s">Data akun Anda tetap aman, tidak perlu daftar ulang.</p></div></body></html>`;
+}
 const UPDATE_FREE = ['/api/config', '/api/public/apps', '/api/public/hit', '/api/public/home'];
 export default {
   async fetch(req, env, ctx) {
@@ -36,10 +56,15 @@ export default {
         'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': String(obj.size),
         'Content-Disposition': 'attachment; filename="JVC.apk"', 'Cache-Control': 'no-cache' } });
     }
+    if (url.pathname === '/unduh' || url.pathname === '/unduh/') {
+      const info = await latestApkInfo(env);
+      const src = (url.searchParams.get('src') || 'unduh').replace(/[^a-z0-9_-]/gi, '').slice(0, 30) || 'unduh';
+      return new Response(unduhPage(info.version, src), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+    }
     if (url.pathname === '/api/public/apps') {
       latestApk.at = 0; const info = await latestApkInfo(env);
       return json({ app: 'JVC', version: info.version || null, code: info.code || 0, built_at: info.built_at || null,
-        downloads: { android: url.origin + '/download/jvc.apk' }, web: url.origin + '/' });
+        downloads: { android: url.origin + '/unduh', apk: url.origin + '/download/jvc.apk' }, web: url.origin + '/' });
     }
     if (url.pathname.startsWith('/media/')) return serveMedia(req, env, url);
     if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {

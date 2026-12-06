@@ -62,4 +62,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: JVC-APK, path: out/jvc.apk }
       - name: Tes unduhan APK
-        run: sleep 3 && curl -fsS https://jvc.muchlis7771.workers.dev/api/public/apps || echo "::warning::Worker JVC belum ter-deploy"
+        run: |
+          sleep 3 && curl -fsS https://jvc.muchlis7771.workers.dev/api/public/apps || echo "::warning::Worker JVC belum ter-deploy"
+          echo; curl -sS -o /dev/null -r 0-1023 -w "APK: %{http_code} %{content_type} %{size_download} byte\n" "https://jvc.muchlis7771.workers.dev/download/jvc.apk?src=ci" || true
+          curl -sS "https://jvc.muchlis7771.workers.dev/unduh?src=ci" | grep -o "<h1>[^<]*" || echo "::warning::Halaman /unduh belum aktif"
