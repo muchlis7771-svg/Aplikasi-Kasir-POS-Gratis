@@ -6,11 +6,21 @@ import { DurableObject } from 'cloudflare:workers';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-JVC-App',
   'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
 };
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'Content-Type': 'application/json', ...CORS } });
 
+// Versi APK terbaru (dari R2 apk/version.json), di-cache 60 detik. APK lama ditolak sampai di-update.
+let latestApk = { code: 0, at: 0 };
+async function latestApkInfo(env) {
+  if (Date.now() - latestApk.at < 60e3) return latestApk;
+  const v = await env.APK.get('apk/version.json');
+  const info = v ? await v.json().catch(() => ({})) : {};
+  latestApk = { ...info, code: info.code || 0, at: Date.now() };
+  return latestApk;
+}
+const UPDATE_FREE = ['/api/config', '/api/public/apps', '/api/public/hit', '/api/public/home'];
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -27,13 +37,17 @@ export default {
         'Content-Disposition': 'attachment; filename="JVC.apk"', 'Cache-Control': 'no-cache' } });
     }
     if (url.pathname === '/api/public/apps') {
-      const v = await env.APK.get('apk/version.json');
-      const info = v ? await v.json().catch(() => ({})) : {};
+      latestApk.at = 0; const info = await latestApkInfo(env);
       return json({ app: 'JVC', version: info.version || null, code: info.code || 0, built_at: info.built_at || null,
         downloads: { android: url.origin + '/download/jvc.apk' }, web: url.origin + '/' });
     }
     if (url.pathname.startsWith('/media/')) return serveMedia(req, env, url);
     if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {
+      const appVer = +(req.headers.get('x-jvc-app') || url.searchParams.get('v') || 0);
+      if (appVer > 0 && !UPDATE_FREE.includes(url.pathname)) {
+        const lat = await latestApkInfo(env);
+        if (lat.code > appVer) return json({ error: 'Versi JVC kamu sudah lama. Silakan update aplikasi dulu.', update: true }, 426);
+      }
       const stub = env.HUB.get(env.HUB.idFromName('global'));
       return stub.fetch(req);
     }

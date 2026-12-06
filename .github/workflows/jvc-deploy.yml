@@ -37,23 +37,30 @@ jobs:
             echo "TURN dari GitHub Secret dipasang"; exit 0
           fi
           if npx --yes wrangler@4 secret list 2>/dev/null | grep -q TURN_KEY_ID; then echo "TURN sudah terpasang"; exit 0; fi
-          ACC=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).result[0].id)}catch(e){console.log("")}})')
+          API=https://api.cloudflare.com/client/v4
+          J='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(eval(process.argv[1])??"")}catch(e){console.log("")}})'
+          ACC=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" $API/accounts | node -e "$J" 'j.result[0].id')
           [ -n "$ACC" ] || { echo "::warning::Tidak bisa membaca akun Cloudflare untuk membuat TURN"; exit 0; }
-          RES=$(curl -s -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d '{"name":"jvc-turn"}' "https://api.cloudflare.com/client/v4/accounts/$ACC/calls/turn_keys")
-          KID=$(echo "$RES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).result.uid||"")}catch(e){console.log("")}})')
-          KEY=$(echo "$RES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).result.key||"")}catch(e){console.log("")}})')
+          # hapus kunci lama bernama jvc-turn (rotasi), lalu buat yang baru
+          for OLD in $(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/accounts/$ACC/calls/turn_keys" | node -e "$J" '(j.result||[]).filter(k=>k.name==="jvc-turn").map(k=>k.uid).join(" ")'); do
+            curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/accounts/$ACC/calls/turn_keys/$OLD" && echo "Kunci TURN lama dihapus"
+          done
+          RES=$(curl -s -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d '{"name":"jvc-turn"}' "$API/accounts/$ACC/calls/turn_keys")
+          KEY=$(echo "$RES" | node -e "$J" 'j.result&&(j.result.key||j.result.secret)||""')
+          [ -n "$KEY" ] && echo "::add-mask::$KEY"
+          KID=$(echo "$RES" | node -e "$J" 'j.result&&j.result.uid||""')
           if [ -n "$KID" ] && [ -n "$KEY" ]; then
-            echo "::add-mask::$KEY"
             printf '%s' "$KID" | npx --yes wrangler@4 secret put TURN_KEY_ID
             printf '%s' "$KEY" | npx --yes wrangler@4 secret put TURN_KEY_TOKEN
             echo "TURN Cloudflare dibuat & dipasang"
           else
-            echo "::warning::Token Cloudflare belum punya izin 'Calls/Realtime' untuk membuat TURN. Video tetap jalan (STUN), tapi sebagian jaringan seluler bisa gagal. Lihat jvc/README.md."
-            echo "$RES" | head -c 300
+            echo "::warning::Gagal membuat TURN (izin Calls/Realtime?). Video tetap jalan (STUN). Lihat jvc/README.md."
+            echo "$RES" | node -e "$J" 'JSON.stringify(j.errors||[])'
           fi
       - name: Tes server hidup
         run: |
           sleep 6
           curl -fsS https://jvc.muchlis7771.workers.dev/api/config | grep -o "\"turn\":[a-z]*"
+          echo "Jumlah server TURN di ICE: $(curl -fsS https://jvc.muchlis7771.workers.dev/api/config | grep -o "turns\?:[a-z.]*" | wc -l)"
           curl -fsS https://jvc.muchlis7771.workers.dev/ | grep -q "JVC"
           curl -fsS https://jvc.muchlis7771.workers.dev/api/public/apps

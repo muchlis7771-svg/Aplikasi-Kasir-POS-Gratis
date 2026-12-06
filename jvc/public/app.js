@@ -25,11 +25,12 @@ function toast(msg, type = '') {
 async function api(path, opts = {}) {
   const res = await fetch(API() + '/api' + path, {
     method: opts.method || (opts.body ? 'POST' : 'GET'),
-    headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}), ...(isNativeApp && window.JVC_APP_VERSION ? { 'X-JVC-App': String(window.JVC_APP_VERSION) } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && S.token) { logoutLocal(); throw new Error(data.error || 'Sesi habis'); }
+  if (res.status === 426) { checkAppUpdate(); throw new Error(data.error || 'Silakan update aplikasi'); }
   if (!res.ok) throw new Error(data.error || 'Gagal terhubung ke server');
   return data;
 }
@@ -83,7 +84,11 @@ async function boot() {
   try { S.cfg = await api('/config'); } catch (e) { if (isNativeApp) return renderServerSetup(e.message); }
   if (isNativeApp) {
     if (await checkAppUpdate()) return; // wajib update dulu sebelum bisa dipakai
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkAppUpdate(); });
+    // cek lagi setiap aplikasi dibuka dari latar belakang, saat online kembali, dan tiap 5 menit
+    const recheck = () => { if (document.visibilityState !== 'hidden') checkAppUpdate(); };
+    document.addEventListener('visibilitychange', recheck); document.addEventListener('resume', recheck);
+    window.addEventListener('focus', recheck); window.addEventListener('online', recheck); window.addEventListener('pageshow', recheck);
+    setInterval(recheck, 5 * 60e3);
   }
   if (S.token) {
     try { S.me = (await api('/me')).user; } catch { logoutLocal(true); }
@@ -131,7 +136,7 @@ function setSession(d) {
 // ------------------------------------------------------------------ socket (WebSocket + auto-reconnect)
 class WSock {
   constructor(token) { this.token = token; this.h = {}; this.acks = new Map(); this.n = 0; this.q = []; this.dead = false; this.retry = 0; this.open(); }
-  url() { const base = API() || location.origin; return base.replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(this.token); }
+  url() { const base = API() || location.origin; return base.replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(this.token) + (isNativeApp && window.JVC_APP_VERSION ? '&v=' + window.JVC_APP_VERSION : ''); }
   open() {
     const ws = this.ws = new WebSocket(this.url());
     ws.onopen = () => { this.retry = 0; const q = this.q; this.q = []; q.forEach((m) => ws.send(m)); this.fire('connect'); };
