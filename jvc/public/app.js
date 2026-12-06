@@ -106,9 +106,37 @@ async function checkAppUpdate() {
     const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.style.zIndex = 999; bg.id = 'forceUpd';
     bg.innerHTML = `<div class="modal" style="text-align:center"><div style="font-size:48px">🚀</div><h2>Update tersedia</h2>
       <p class="muted">Versi baru JVC <b>v${esc(info.version)}</b> sudah tersedia. Perbarui aplikasi untuk melanjutkan.</p>
-      <a class="btn primary block" href="${esc(info.downloads.android)}">⬇️ Update sekarang</a>
-      <p class="small muted" style="margin-top:12px">Setelah unduhan selesai, buka file JVC.apk lalu tekan <b>Update / Pasang</b>.</p></div>`;
+      <div class="aiprog hidden" id="updBar" style="margin:6px 0 10px"><i></i></div>
+      <button class="btn primary block" id="updGo">⬇️ Update sekarang</button>
+      <p class="small muted" id="updMsg" style="margin-top:12px">Unduh & pasang langsung dari aplikasi.</p>
+      <a class="small" id="updAlt" href="${esc(info.downloads.android)}" style="display:none;color:#d6246e;font-weight:700">Unduh lewat browser</a></div>`;
     document.body.appendChild(bg);
+    const up = window.Capacitor?.Plugins?.AppUpdater;
+    const msg = (t) => ($('#updMsg').innerHTML = t);
+    const go = $('#updGo');
+    if (!up) { go.onclick = () => window.open(info.downloads.android, '_system'); msg('Setelah unduhan selesai, buka file JVC.apk lalu tekan <b>Update / Pasang</b>.'); return true; }
+    let busy = false;
+    go.onclick = async () => {
+      if (busy) return; busy = true; go.disabled = true;
+      try {
+        const { allowed } = await up.canInstall();
+        if (!allowed) {
+          msg('Izinkan JVC memasang update: aktifkan <b>Izinkan dari sumber ini</b>, lalu kembali ke JVC.');
+          await up.openInstallSettings(); busy = false; go.disabled = false; go.textContent = '⬇️ Lanjut update'; return;
+        }
+        const bar = $('#updBar'); bar.classList.remove('hidden');
+        const h = await up.addListener('progress', (p) => { if (p.percent >= 0) { bar.firstChild.style.width = p.percent + '%'; go.textContent = `Mengunduh ${p.percent}%`; } else go.textContent = `Mengunduh ${(p.bytes / 1048576).toFixed(1)} MB`; });
+        await up.download({ url: info.downloads.android + '?src=update' });
+        h?.remove?.();
+        go.textContent = '📲 Pasang update'; msg('Unduhan selesai. Tekan <b>Pasang / Update</b> di layar Android.');
+        await up.install();
+        go.onclick = () => up.install();
+      } catch (e) {
+        msg('Gagal: ' + esc(e.message || e) + '. Coba lagi atau unduh lewat browser.'); $('#updAlt').style.display = 'inline';
+        go.textContent = '⬇️ Coba lagi';
+      }
+      busy = false; go.disabled = false;
+    };
     return true;
   } catch { return false; }
 }
