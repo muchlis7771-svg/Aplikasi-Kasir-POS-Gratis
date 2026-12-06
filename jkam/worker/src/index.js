@@ -274,10 +274,11 @@ async function listRecordings(env, url, filter) {
 
 // ---------- USER (perekam) ----------
 // Kecepatan kirim per potongan sangat berpengaruh ke "antrean" yang dirasakan Owner, jadi
-// jalur ini sengaja diminimalkan: (1) 3 cek awal dijalankan BERSAMAAN (bukan berurutan),
-// (2) tulis metadata (INSERT recordings + UPDATE accounts) digabung jadi SATU batch D1, dan
-// (3) batch itu dikirim lewat ctx.waitUntil setelah file tersimpan di R2 — respons ke HP
-// perekam langsung kembali begitu file aman di R2, tanpa menunggu bookkeeping selesai.
+// jalur ini dipangkas jadi: (1) 3 cek awal dijalankan BERSAMAAN (bukan berurutan), dan
+// (2) tulis metadata (INSERT recordings + UPDATE accounts) digabung jadi SATU batch D1
+// (1 round trip, bukan 2) — tapi tetap DITUNGGU (await) sebelum membalas "ok" ke HP, supaya
+// kalau penulisan metadata gagal, HP tahu dan mencoba kirim ulang alih-alih menghapus file
+// yang videonya ternyata tidak pernah tercatat.
 async function upload(req, env, acc, ctx) {
   need(acc, "user");
   const [owner, lic, usage] = await Promise.all([
@@ -308,7 +309,13 @@ async function upload(req, env, acc, ctx) {
   await env.AUDIO.put(key, data, { httpMetadata: { contentType: mime } });
 
   const dev = String(req.headers.get("X-Device") || "").slice(0, 80);
-  const writeMeta = env.DB.batch([
+  // PENTING: metadata ini WAJIB ditunggu (await), bukan "tembak lalu lupa". HP perekam hanya
+  // menghapus file lokal & menganggap sukses kalau respons di sini 200-an — kalau INSERT
+  // recordings gagal tapi kita sudah terlanjur bilang "ok" ke HP, videonya hilang (terhapus
+  // dari HP) padahal tidak pernah tercatat untuk Owner. Satu batch (bukan 2 query terpisah)
+  // sudah cukup untuk pemangkasan latensi; kegagalan di sini harus balik error supaya HP
+  // perekam menyimpan ulang filenya dan mencoba kirim lagi otomatis.
+  await env.DB.batch([
     env.DB.prepare(
       `INSERT OR REPLACE INTO recordings (id, owner_id, user_id, session_id, seq, started_at, duration_ms, size, mime, r2_key, enhanced, created_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
@@ -316,11 +323,6 @@ async function upload(req, env, acc, ctx) {
     env.DB.prepare("UPDATE accounts SET last_seen = ?1, device_info = CASE WHEN ?2 = '' THEN device_info ELSE ?2 END WHERE id = ?3")
       .bind(Date.now(), dev, acc.id),
   ]);
-  // File sudah aman di R2 — HP perekam boleh lanjut kirim potongan berikutnya sekarang juga.
-  // Bookkeeping D1 (baris rekaman + last_seen) diselesaikan di latar belakang oleh Workers
-  // runtime (waitUntil menjamin tuntas walau respons sudah terkirim), jatuh ke await biasa
-  // kalau ctx entah kenapa tidak tersedia.
-  if (ctx && ctx.waitUntil) ctx.waitUntil(writeMeta.catch(() => {})); else await writeMeta;
   return json({ ok: true, id });
 }
 
