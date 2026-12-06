@@ -348,7 +348,7 @@ export class Hub extends DurableObject {
     if (this.turnCache && this.turnCache.exp > now()) return this.turnCache.list;
     try {
       const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${this.env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
-        method: 'POST', headers: { Authorization: `Bearer ${this.env.TURN_KEY_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 86400 }) });
+        method: 'POST', headers: { Authorization: `Bearer ${this.env.TURN_KEY_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 172800 }) });
       if (!r.ok) throw new Error('TURN ' + r.status);
       const d = await r.json();
       const list = [...base, ...(Array.isArray(d.iceServers) ? d.iceServers : [d.iceServers])];
@@ -760,13 +760,14 @@ export class Hub extends DurableObject {
   // ---- Lokasi: hanya disimpan kasar (dibulatkan ~1 km). Pengguna lain hanya melihat jarak (dibulatkan) dan,
   // bila jauh, nama kecamatan/kota/provinsi. Koordinat tidak pernah dikirim ke pengguna lain.
   async reverseGeo(lat, lng) {
-    const k = `${lat.toFixed(2)},${lng.toFixed(2)}`;
-    const c = this.one('SELECT * FROM geo_cache WHERE k=?', k); if (c) return c;
+    const k = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+    const c = this.one('SELECT * FROM geo_cache WHERE k=?', k); if (c && c.city) return c;
     try {
       const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=id&lat=${lat}&lon=${lng}`,
         { headers: { 'User-Agent': 'JVC-App/1.0 (+https://jvc.muchlis7771.workers.dev)' }, signal: AbortSignal.timeout(6000) });
       if (!r.ok) return null;
       const a = (await r.json()).address || {};
+      if (!a.state && !a.city && !a.county) return null;
       const clean = (x) => String(x || '').replace(/^(Kecamatan|Kota|Kabupaten|Provinsi)\s+/i, '').slice(0, 60);
       const out = { district: clean(a.city_district || a.suburb || a.municipality || a.village || a.town), city: String(a.city || a.county || a.regency || a.town || '').slice(0, 60), province: clean(a.state || a.region) };
       this.run('INSERT OR REPLACE INTO geo_cache(k,district,city,province,at) VALUES(?,?,?,?,?)', k, out.district, out.city, out.province, now());
@@ -782,8 +783,11 @@ export class Hub extends DurableObject {
       if (!(isFinite(lat) && isFinite(lng) && (lat || lng))) return { user: this.selfUser(this.getUser(me.id)), located: false };
       if (b.only_if_empty && me.lat != null) return { user: this.selfUser(this.getUser(me.id)), located: true };
     }
-    lat = Math.round(lat * 100) / 100; lng = Math.round(lng * 100) / 100;
-    const geo = (await this.reverseGeo(lat, lng)) || {};
+    lat = Math.round(lat * 200) / 200; lng = Math.round(lng * 200) / 200;
+    const hint = (k) => String(b[k] || '').replace(/^(Kecamatan|Kota|Kabupaten|Provinsi)\s+/i, '').replace(/[<>]/g, '').trim().slice(0, 60);
+    let geo = (await this.reverseGeo(lat, lng)) || {};
+    if (src === 'gps' && !geo.city && (hint('city') || hint('province'))) geo = { district: hint('district'), city: String(b.city || '').replace(/[<>]/g, '').trim().slice(0, 60), province: hint('province') };
+    else if (src === 'gps' && !geo.district && hint('district')) geo = { ...geo, district: hint('district') };
     const g = (k) => decodeURIComponent(req.headers.get('x-geo-' + k) || '');
     const city = geo.city || (src === 'ip' ? g('city') : '') || me.loc_city || '', province = geo.province || (src === 'ip' ? g('region') : '') || me.loc_province || '';
     this.run('UPDATE users SET lat=?, lng=?, loc_district=?, loc_city=?, loc_province=?, loc_at=?, loc_src=? WHERE id=?', lat, lng, geo.district || '', city, province, now(), src, me.id);
@@ -1309,8 +1313,14 @@ export class Hub extends DurableObject {
     this.sockets.delete(sid);
     const uid = sock.uid; const set = this.presence.get(uid); set?.delete(sid);
     const room = this.liveRooms.get(uid);
-    if (room && room.liverSocket === sid) this.endLive(uid);
-    for (const [lid, r] of this.liveRooms) if (r.viewers.get(uid) === sid) this.leaveLive(lid, uid);
+    if (room && room.liverSocket === sid) { // jaringan liver putus sebentar: tunggu 60 dtk sebelum live diakhiri
+      clearTimeout(room.lostTimer); room.lostAt = now();
+      room.lostTimer = setTimeout(() => { const r = this.liveRooms.get(uid); if (r === room && r.liverSocket === sid) this.endLive(uid, 'putus'); }, 60e3);
+    }
+    for (const [lid, r] of this.liveRooms) if (r.viewers.get(uid) === sid) { // penonton putus sebentar: tunggu 30 dtk (tagihan tidak dobel saat sambung lagi)
+      r.pendLeave = r.pendLeave || new Map(); clearTimeout(r.pendLeave.get(uid));
+      r.pendLeave.set(uid, setTimeout(() => { r.pendLeave.delete(uid); if (this.liveRooms.get(lid) === r && r.viewers.get(uid) === sid) this.leaveLive(lid, uid); }, 30e3));
+    }
     for (const [h, v] of this.rbViewers) if (v.get(uid) === sid) this.rbLeave(h, uid);
     for (const c of [...this.calls.values()]) if (c.callerSocket === sid || c.liverSocket === sid) this.endCall(c.id, 'Koneksi terputus');
     if (set && set.size === 0) {
@@ -1345,6 +1355,13 @@ export class Hub extends DurableObject {
         for (const f of this.all('SELECT user_id FROM follows WHERE liver_id=?', uid)) this.emitUser(f.user_id, 'live:started', { liver: this.publicUser(lu), title: this.liveRooms.get(uid).title });
         this.emitAll('lives:changed'); this.emitAdmin('live');
         return ack({ ok: 1 });
+      }
+      case 'live:resume': {
+        const r = this.liveRooms.get(uid);
+        if (!r || sock.role !== 'liver') return ack({ error: 'Live sudah berakhir' });
+        clearTimeout(r.lostTimer); r.lostTimer = null; r.liverSocket = sid; r.lostAt = 0;
+        for (const vsid of r.viewers.values()) this.send(vsid, 'live:host-back', { liverId: uid });
+        return ack({ ok: 1, sfu: !!r.sfu, viewers: r.viewers.size });
       }
       case 'live:stop': { const r = this.liveRooms.get(uid); if (r && r.liverSocket === sid) this.endLive(uid); return; }
       case 'live:chatmode': {
@@ -1394,7 +1411,12 @@ export class Hub extends DurableObject {
         const liverId = +d.liverId; const room = this.liveRooms.get(liverId); const u = me();
         if (!room) return ack({ error: 'Live sudah berakhir' });
         if (u.id === liverId) return ack({ error: 'Ini live kamu sendiri' });
-        if (room.viewers.has(uid)) this.leaveLive(liverId, uid);
+        if (d.resume && room.viewers.has(uid)) { // sambung ulang setelah jaringan putus: lanjutkan tanpa tagihan baru
+          clearTimeout(room.pendLeave?.get(uid)); room.pendLeave?.delete(uid); room.viewers.set(uid, sid);
+          const lv = this.getUser(liverId);
+          return ack({ ok: 1, resumed: 1, title: room.title, liver: this.publicUser(lv), liverSocket: room.liverSocket, viewers: room.viewers.size, sfu: !!room.sfu, chat_off: !!room.chatOff });
+        }
+        if (room.viewers.has(uid)) { clearTimeout(room.pendLeave?.get(uid)); room.pendLeave?.delete(uid); this.leaveLive(liverId, uid); }
         const liver = this.getUser(liverId);
         room.viewers.set(uid, sid);
         if (u.role !== 'admin') {

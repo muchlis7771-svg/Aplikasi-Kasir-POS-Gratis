@@ -211,6 +211,7 @@ function connectSocket() {
   sock.on('call:ended', (d) => Call.ended(d));
   sock.on('live:viewer-joined', (d) => Live.viewerJoined(d));
   sock.on('live:resfu', () => Live.resfu());
+  let firstConn = true; sock.on('connect', () => { if (firstConn) { firstConn = false; return; } Live.reconnected().catch(() => {}); });
   sock.on('live:viewer-left', (d) => Live.viewerLeft(d));
   sock.on('live:count', (d) => { const el = $('#viewers'); if (el) el.textContent = d.viewers; });
   sock.on('live:chat', (d) => Live.chat(d));
@@ -422,19 +423,40 @@ VIEWS.register = (pre) => {
 // ---- Lokasi & izin: minta izin lokasi, kamera, mikrofon saat pertama buka (dengan penjelasan).
 // Lokasi dikirim ke server lalu dibulatkan (~1 km); pengguna lain hanya melihat jarak kira-kira / nama daerah.
 const Geo = {
+  // GPS presisi tinggi: ambil beberapa pembacaan selama maks ~12 dtk dan pakai yang paling akurat; bila gagal, coba mode biasa
   get(timeout = 12000) {
     return new Promise((ok) => {
       if (!navigator.geolocation) return ok(null);
-      navigator.geolocation.getCurrentPosition((p) => ok(p.coords), () => ok(null), { enableHighAccuracy: false, timeout, maximumAge: 10 * 60e3 });
+      let best = null, done = false, id;
+      const fin = () => { if (done) return; done = true; try { navigator.geolocation.clearWatch(id); } catch {} clearTimeout(t);
+        if (best) return ok(best);
+        navigator.geolocation.getCurrentPosition((p) => ok(p.coords), () => ok(null), { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60e3 }); };
+      const t = setTimeout(fin, timeout);
+      try {
+        id = navigator.geolocation.watchPosition((p) => { if (!best || p.coords.accuracy < best.accuracy) best = p.coords; if (best.accuracy <= 50) fin(); },
+          (e) => { if (e.code === 1) { done = true; clearTimeout(t); ok(null); } else fin(); }, { enableHighAccuracy: true, timeout, maximumAge: 0 });
+      } catch { fin(); }
     });
+  },
+  // nama kecamatan / kota / provinsi dari HP (cadangan bila server tidak dapat nama daerah)
+  async names(c) {
+    try {
+      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${c.latitude}&longitude=${c.longitude}&localityLanguage=id`, { signal: AbortSignal.timeout(6000) });
+      const d = await r.json(); const adm = d.localityInfo?.administrative || [];
+      const lv = (n) => adm.find((a) => a.adminLevel === n)?.name || '';
+      return { district: lv(6) || d.locality || '', city: lv(5) || d.city || '', province: lv(4) || d.principalSubdivision || '' };
+    } catch { return {}; }
   },
   async update(force) {
     if (!S.me || S.me.role === 'admin') return;
     const last = S.me.location?.at || 0;
-    if (!force && Date.now() - last < 3 * 3600e3 && S.me.location?.src === 'gps') return;
+    if (!force && Date.now() - last < 30 * 60e3 && S.me.location?.src === 'gps') return;
+    if (this.busy) return; this.busy = true;
     const c = await this.get();
+    const nm = c ? await this.names(c) : {};
+    this.busy = false;
     try {
-      const r = await api('/me/location', { body: c ? { lat: c.latitude, lng: c.longitude } : { only_if_empty: !force } });
+      const r = await api('/me/location', { body: c ? { lat: c.latitude, lng: c.longitude, ...nm } : { only_if_empty: !force } });
       if (r.user) S.me = { ...S.me, ...r.user };
       return { ok: !!c, located: r.located };
     } catch { return { ok: false }; }
@@ -445,6 +467,7 @@ const Perm = {
   KEY: 'jvc_perm_v1',
   async onboard() {
     if (!S.me || S.me.role === 'admin') return;
+    if (!this.bound) { this.bound = true; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && localStorage.getItem(this.KEY)) Geo.update(); }); }
     if (localStorage.getItem(this.KEY)) { Geo.update(); return; }
     const isL = S.me.role === 'liver';
     modal(`<div style="text-align:center"><div class="permhero">🔐</div><h2>Izinkan akses</h2><p class="muted" style="margin-top:-4px">Supaya JVC berjalan lancar, izinkan akses berikut. Kamu bisa mengubahnya kapan saja.</p></div>
@@ -1174,7 +1197,10 @@ const SFU = {
     await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
     RTC.tune();
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' && Live.hosting && RTC.peers.get('sfu') === pc) setTimeout(() => Live.hosting && SFU.publish(stream).catch(() => {}), 1000);
+      clearTimeout(pc._dc);
+      const st = pc.connectionState;
+      if ((st === 'failed' || st === 'disconnected') && Live.hosting && RTC.peers.get('sfu') === pc)
+        pc._dc = setTimeout(() => { if (Live.hosting && RTC.peers.get('sfu') === pc && pc.connectionState !== 'connected') SFU.publish(stream).catch(() => {}); }, st === 'failed' ? 1000 : 6000);
     };
     return pc;
   },
@@ -1195,16 +1221,50 @@ const SFU = {
     if (a.error) throw new Error(a.error);
     pc.onconnectionstatechange = () => {
       if (!Live.active || Live.liverId !== liverId || RTC.peers.get('sfu') !== pc) return;
-      if (pc.connectionState === 'failed') {
-        if (tries < 3) setTimeout(() => SFU.pull(liverId, tries + 1).catch(() => Live.meshFallback()), 1000);
-        else Live.meshFallback();
-      }
+      clearTimeout(pc._dc);
+      if (pc.connectionState === 'connected') tries = 0;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') pc._dc = setTimeout(() => {
+        if (!Live.active || RTC.peers.get('sfu') !== pc || pc.connectionState === 'connected') return;
+        if (tries < 5) SFU.pull(liverId, tries + 1).catch(() => Live.meshFallback()); else Live.meshFallback();
+      }, pc.connectionState === 'failed' ? 1000 : 5000);
     };
     return pc;
   },
 };
+// layar tetap menyala selama live / menonton (kamera tidak terputus karena HP tidur)
+const Wake = {
+  lock: null,
+  async on() { this.want = true; try { if ('wakeLock' in navigator && !this.lock) { this.lock = await navigator.wakeLock.request('screen'); this.lock.addEventListener('release', () => (this.lock = null)); } } catch {} },
+  off() { this.want = false; try { this.lock?.release(); } catch {} this.lock = null; },
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Wake.want) Wake.on(); });
 const Live = {
   active: false, hosting: false, liverId: null, timer: null,
+  // dipanggil saat koneksi ke server tersambung lagi
+  async reconnected() {
+    if (this.hosting) {
+      const r = await emitAck('live:resume', {});
+      if (r?.error) { // server dimulai ulang: lanjutkan live otomatis dengan judul yang sama
+        const s2 = await emitAck('live:start', { title: this.title, chatOff: this.chatOff });
+        if (s2?.error) { toast('Live terputus: ' + s2.error, 'err'); return this.stopHost(); }
+        this.sys('Koneksi tersambung lagi, live dilanjutkan');
+        if (S.cfg.sfu) SFU.publish(RTC.localStream).then(() => { this.sfu = true; }).catch(() => {});
+        return;
+      }
+      const pc = RTC.peers.get('sfu');
+      if (S.cfg.sfu && (!pc || pc.connectionState !== 'connected')) SFU.publish(RTC.localStream).then(() => { this.sfu = true; }).catch(() => {});
+    } else if (this.active && this.liverId) {
+      const id = this.liverId;
+      for (let i = 0; i < 4; i++) {
+        const r = await emitAck('live:join', { liverId: id, resume: true });
+        if (!this.active || this.liverId !== id) return;
+        if (!r?.error) { const pc = RTC.peers.get('sfu'); if (r.sfu && (!r.resumed || !pc || pc.connectionState !== 'connected')) SFU.pull(id).catch(() => this.meshFallback()); return; }
+        if (r.needTokens) return this.kicked(r.error);
+        await new Promise((ok) => setTimeout(ok, 4000)); // tunggu liver tersambung lagi
+      }
+      this.endedByHost();
+    }
+  },
   async host(title, record) {
     let stream; try { stream = await getMedia(); } catch { return; }
     this.title = title || 'Rekaman live'; this.rec = null;
@@ -1217,7 +1277,8 @@ const Live = {
           const mime = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
           const mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 900000 });
           this.rec = { mr, chunks: [], t0: Date.now(), mime: mr.mimeType || mime };
-          mr.ondataavailable = (e) => e.data.size && this.rec?.chunks.push(e.data);
+          mr.ondataavailable = (e) => { if (!e.data.size || !this.rec) return; this.rec.chunks.push(e.data); this.rec.bytes = (this.rec.bytes || 0) + e.data.size;
+            if (this.rec.bytes > 1.5e9 && mr.state === 'recording') { mr.stop(); this.sys('Rekaman mencapai batas ukuran dan disimpan sampai di sini. Live tetap berjalan.'); } };
           mr.start(5000);
         } catch (e) { console.warn('rekam gagal', e); this.rec = null; }
       }
@@ -1234,7 +1295,8 @@ const Live = {
       this.bindChat(st, S.me.id);
       this.sfu = false;
       if (S.cfg.sfu) SFU.publish(stream).then(() => { this.sfu = true; }).catch((e) => console.warn('SFU gagal, pakai mode langsung', e));
-      const t0 = Date.now(); this.timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $('#ltime').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; const e = $('.earnchip2'); if (e) e.textContent = fmtNum(S.me.earnings); }, 1000);
+      Wake.on();
+      const t0 = Date.now(); this.timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000), tl = $('#ltime'); if (tl) tl.textContent = `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; const e = $('.earnchip2'); if (e) e.textContent = fmtNum(S.me.earnings); }, 1000);
     });
   },
   async viewerJoined({ socketId, user, sfu, quiet }) { if (!this.hosting) return; if (sfu) { if (!quiet) this.sys(`${user.name} bergabung 👋`); return; } if (!quiet) this.sys(`${user.tier && TIERS[user.tier] && user.tier !== 'member' ? TIERS[user.tier][0] + ' ' + TIERS[user.tier][1] + ' · ' : ''}${user.name} bergabung 👋`); try { await RTC.offer(socketId, true); } catch (e) { console.error(e); } },
@@ -1260,7 +1322,7 @@ const Live = {
   },
   confirmLeaveStudio() { confirmBox('Kamu sedang live. Akhiri live dan pindah halaman?').then((y) => { if (y) this.stopHost(); else history.back(); }); },
   async watch(liverId) {
-    RTC.closeAll(); this.liverId = liverId; this.active = true;
+    RTC.closeAll(); this.liverId = liverId; this.active = true; Wake.on();
     const st = stageEl(`<div class="remote"><video autoplay playsinline id="rv"></video></div><div class="center" id="wait"><div><div class="ring"><div class="avatar lg">⏳</div></div><b>Menghubungkan ke live...</b></div></div>
       <div class="top"><a href="#/home" class="btn sm" style="background:rgba(0,0,0,.4)">✕</a><div id="lhost" class="row" style="gap:8px"></div><span style="flex:1"></span><span class="chip live">● LIVE</span><span class="glass">👁 <span id="viewers">0</span></span></div>
       <div class="bottom"><div class="glass" id="billinfo" style="display:inline-block;margin-bottom:8px"></div><div class="livechat" id="lchat"></div>
@@ -1314,7 +1376,7 @@ const Live = {
     if (!this.hosting) { const f = $('#lci', st); if (f) { f.disabled = off; f.placeholder = off ? 'Komentar dimatikan liver' : 'Kirim komentar...'; } $('#lchat', st)?.classList.toggle('hidden', off); }
     this.sys(off ? 'Komentar dimatikan oleh liver' : 'Komentar dinyalakan lagi');
   },
-  cleanup() { Cam.reset(); $('#camtiles')?.remove(); $('#camreq')?.remove(); this.active = false; this.meshAsked = false; clearTimeout(this.sfuGuard); clearInterval(this.timer); RTC.closeAll(); $('.stage')?.remove(); },
+  cleanup() { Wake.off(); Cam.reset(); $('#camtiles')?.remove(); $('#camreq')?.remove(); this.active = false; this.meshAsked = false; clearTimeout(this.sfuGuard); clearInterval(this.timer); RTC.closeAll(); $('.stage')?.remove(); },
 };
 VIEWS.live = async (id) => {
   id = +id;
