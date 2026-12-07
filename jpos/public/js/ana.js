@@ -47,12 +47,13 @@ function outletCredit() {
 const GCOL = { A: 'g', B: '', C: 'o', D: 'r' }, STN = { telat: ['Terlambat order', 'r'], waktunya: ['Waktunya order', 'o'], lama: ['Lama tidak order', 'r'], baru: ['Pelanggan baru', ''], aman: ['Aman', 'g'] };
 let ANA = { tab: 'kunj' };
 VW.ana = () => {
-  const mine = (U.r == 'sales' || U.r == 'kanvas'), tabs = [...(MGR(U.r) ? [['omzet', '📈 Omzet'], ['stok', '📦 Stok']] : []), ['kunj', '🗺️ Kunjungan potensial'], ['order', '🎯 Saran order'], ['tren', 'Tren produk'], ...(MGR(U.r) ? [['kredit', 'Kredit']] : [])];
+  const mine = (U.r == 'sales' || U.r == 'kanvas'), tabs = [...(MGR(U.r) ? [['omzet', '📈 Omzet'], ['stok', '📦 Stok']] : []), ['kunj', '🗺️ Kunjungan potensial'], ['jadwal', '📅 Jadwal kunjungan'], ['order', '🎯 Saran order'], ['tren', 'Tren produk'], ...(MGR(U.r) ? [['kredit', 'Kredit']] : [])];
   if (!tabs.some((t) => t[0] == ANA.tab)) ANA.tab = tabs[0][0];
   let h = `<div class="seg" style="margin-top:0">${tabs.map((t) => `<button class="${ANA.tab == t[0] ? 'a' : ''}" onclick="ANA.tab='${t[0]}';R()">${t[1]}</button>`).join('')}</div>`;
   if (ANA.tab == 'omzet') return h + omzetView();
   if (ANA.tab == 'stok') return h + stokView();
   if (ANA.tab == 'kunj') return h + kunjView();
+  if (ANA.tab == 'jadwal') return h + jadwalView();
   if (ANA.tab == 'order') {
     const P = reorderPlan(mine), tot = P.reduce((a, x) => a + x.val, 0);
     h += kpi([['Outlet perlu dikunjungi', P.filter((x) => x.st != 'aman').length], ['Potensi order', rp(tot)], ['Terlambat order', P.filter((x) => x.st == 'telat').length]])
@@ -81,4 +82,4 @@ function anaOrder(i) {
 }
 function anaSetLim(cid, lim) { const c = cust(cid); if (!confirm('Beri ' + c.n + ' fasilitas kredit dengan limit ' + rp(lim) + '?')) return; emit('cu', { c: { id: cid, term: 'kredit', lim, tempo: c.tempo || S.set.tempo || 30 } }); toast('Limit diterapkan'); R(); }
 
-VW.ana.after = () => { if (ANA.tab == 'kunj' && typeof kjDraw == 'function') kjDraw(); };
+VW.ana.after = () => { if (ANA.tab == 'kunj' && typeof kjDraw == 'function') kjDraw(); if (ANA.tab == 'jadwal' && typeof jwDraw == 'function') jwDraw(); };

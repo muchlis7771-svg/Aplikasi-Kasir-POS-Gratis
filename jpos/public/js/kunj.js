@@ -57,6 +57,9 @@ function kjModel() {
     ordDayU[s.cu + '|' + d] = 1;
   }
   for (const a of S.att || []) if (a.k == 'visit' && a.cid) (visC[a.cid] = visC[a.cid] || []).push(a);
+  // piutang outlet yang sudah lewat jatuh tempo → alasan kunjungan (penagihan)
+  const odC = {};
+  for (const s of S.sales) { if (!s.cu) continue; const o = sOut(s); if (o > 0 && s.due && s.due < now) { const x = (odC[s.cu] = odC[s.cu] || { amt: 0, n: 0, days: 0 }); x.amt += o; x.n++; x.days = Math.max(x.days, Math.floor((now - s.due) / KJD)); } }
   // --- strike rate global & per petugas (kunjungan yang menghasilkan order di hari yang sama), 120 hari terakhir ---
   let gV = 0, gW = 0; const uV = {}, uW = {};
   for (const cid in visC) for (const a of visC[cid]) {
@@ -77,7 +80,8 @@ function kjModel() {
     if (!mine && KJ.sl && (c.sl || '') != KJ.sl) continue;
     if (KJ.ch && (c.ch || '') != KJ.ch) continue;
     const O = Object.values(ordC[c.id] || {}).sort((a, b) => a.t - b.t), V = (visC[c.id] || []).sort((a, b) => a.t - b.t);
-    if (!O.length && !V.length) continue;
+    const od = odC[c.id] || null;
+    if (!O.length && !V.length && !od) continue;
     const lastO = O.length ? O[O.length - 1].t : null, lastV = V.length ? V[V.length - 1].t : null;
     const lastAct = Math.max(lastO || 0, lastV || 0), sinceO = lastO ? (now - lastO) / KJD : null;
     // jarak antar order, dengan sensor: jeda panjang TANPA kunjungan siapa pun = outlet tidak didatangi, bukan permintaan kecil
@@ -122,9 +126,11 @@ function kjModel() {
     const latent = neglected ? Math.round(rate$ * Math.min(noAct - P0, P0 * 3)) : 0;
     const val = items.reduce((s, i) => s + i.val, 0), valOk = items.reduce((s, i) => s + i.valOk, 0);
     const pot = Math.max(val, O.length ? (og && og.z ? og.z : O[O.length - 1].v) * (tim == 'belum' ? 0.4 : 1) : 0);
-    const score = Math.round(prob * pot + latent * 0.5);
+    // penagihan: makin lama lewat tempo makin mendesak (bobot 0,6–1,2 dari nilai tunggakan); order baru disarankan setelah tunggakan dibayar
+    const odW = od ? Math.min(1.2, 0.6 + od.days / 60) : 0, credBlock = !!(od && c.term == 'kredit' && od.days > 7);
+    const score = Math.round(prob * pot * (credBlock ? 0.5 : 1) + latent * 0.5 + (od ? od.amt * odW : 0));
     const cov = O.length ? Math.min(1, (V.filter((v) => now - v.t < 60 * KJD).length + O.filter((e) => now - e.t < 60 * KJD).length) / Math.max(1, 60 / P0)) : null;
-    out.push({ c, items, val, valOk, pot, prob, score, tim, r, dueDate, P0: Math.round(P0), sinceO: sinceO != null ? Math.floor(sinceO) : null, noAct: Math.max(0, Math.floor(noAct)), neglected, latent, uncov, fav, favShare, who, nO: O.length, nV, strike, cov, a, dist: MYPOS && c.lat != null ? haversine(MYPOS.lat, MYPOS.lng, c.lat, c.lng) : null });
+    out.push({ c, items, val, valOk, pot, prob, score, od, credBlock, tim, r, dueDate, P0: Math.round(P0), sinceO: sinceO != null ? Math.floor(sinceO) : null, noAct: Math.max(0, Math.floor(noAct)), neglected, latent, uncov, fav, favShare, who, nO: O.length, nV, strike, cov, a, dist: MYPOS && c.lat != null ? haversine(MYPOS.lat, MYPOS.lng, c.lat, c.lng) : null });
   }
   const acc = back.length ? { mae: Math.round(kjMed(back) * 10) / 10, n: back.length } : null;
   kjLast = { out, gStrike, gGap, acc, src, uV, uW, nVis: gV };
@@ -157,7 +163,8 @@ const kjDate = (t) => { if (!t) return '-'; const d = Math.round((kjDay(t) - kjD
 function kunjView() {
   const M = kjModel(), mgr = MGR(U.r);
   let L = M.out;
-  if (KJ.only == 'pot') L = L.filter((x) => x.tim == 'telat' || x.tim == 'waktunya' || x.neglected || x.items.length);
+  if (KJ.only == 'pot') L = L.filter((x) => x.tim == 'telat' || x.tim == 'waktunya' || x.neglected || x.items.length || x.od);
+  if (KJ.only == 'tagih') L = L.filter((x) => x.od);
   if (KJ.only == 'abai') L = L.filter((x) => x.neglected);
   L = [...L].sort(KJ.sort == 'jarak' ? (a, b) => (a.dist ?? 9e9) - (b.dist ?? 9e9) : KJ.sort == 'waktu' ? (a, b) => (a.dueDate || 0) - (b.dueDate || 0) : (a, b) => b.score - a.score);
   const top = L.filter((x) => x.c.lat != null).slice(0, KJ.n), R0 = kjRoute(top.map((x) => ({ lat: x.c.lat, lng: x.c.lng, x })), MYPOS ? { lat: MYPOS.lat, lng: MYPOS.lng } : null);
@@ -169,10 +176,10 @@ function kunjView() {
   const skL = Object.entries(SK).map(([id, s]) => ({ id, ...s, av: kjAvail(id, M.src), gd: kjAvail(id, 'gudang') })).sort((a, b) => b.val - a.val);
   const kurang = skL.filter((s) => s.av < s.q);
   const vanU = typeof kvUsers == 'function' ? kvUsers() : [], sales = typeof salesNames == 'function' ? salesNames() : [], chs = [...new Set(S.c.filter((c) => !c.x && c.ch).map((c) => c.ch))].sort();
-  let h = kpi([['Outlet berpotensi order', L.length], ['Potensi nilai order', rp(totPot)], ['Outlet terabaikan', ab.length, ab.length ? 'potensi tertahan ' + rp(totLat) : 'semua terkunjungi'], ['Akurasi timing', M.acc ? '±' + M.acc.mae + ' hari' : '—', M.acc ? 'dari ' + M.acc.n + ' outlet' : 'butuh ≥5 order/outlet']]);
+  let h = kpi([['Outlet berpotensi order', L.length], ['Potensi nilai order', rp(totPot)], ['Outlet terabaikan', ab.length, ab.length ? 'potensi tertahan ' + rp(totLat) : 'semua terkunjungi'], ['Piutang lewat tempo', rp(M.out.reduce((s, x) => s + (x.od ? x.od.amt : 0), 0)), M.out.filter((x) => x.od).length + ' outlet perlu ditagih'], ['Akurasi timing', M.acc ? '±' + M.acc.mae + ' hari' : '—', M.acc ? 'dari ' + M.acc.n + ' outlet' : 'butuh ≥5 order/outlet']]);
   h += `<div class="cd"><div class="fm2">${mgr ? `<select onchange="KJ.sl=this.value;R()"><option value="">Semua sales / area</option>${sales.map((n) => `<option ${KJ.sl == n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}${chs.length ? `<select onchange="KJ.ch=this.value;R()"><option value="">Semua channel</option>${chs.map((n) => `<option ${KJ.ch == n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
 ${mgr ? `<select onchange="KJ.src=this.value;R()"><option value="gudang" ${M.src == 'gudang' ? 'selected' : ''}>Bandingkan: stok gudang (bebas)</option><option value="semua" ${M.src == 'semua' ? 'selected' : ''}>Bandingkan: gudang + semua kanvas</option>${vanU.map((u) => `<option value="van:${esc(u)}" ${M.src == 'van:' + u ? 'selected' : ''}>Bandingkan: mobil kanvas ${esc(u)}</option>`).join('')}</select>` : ''}
-<select onchange="KJ.only=this.value;R()"><option value="pot" ${KJ.only == 'pot' ? 'selected' : ''}>Tampilkan: berpotensi order</option><option value="abai" ${KJ.only == 'abai' ? 'selected' : ''}>Tampilkan: outlet terabaikan</option><option value="all" ${KJ.only == 'all' ? 'selected' : ''}>Tampilkan: semua outlet aktif</option></select>
+<select onchange="KJ.only=this.value;R()"><option value="pot" ${KJ.only == 'pot' ? 'selected' : ''}>Tampilkan: berpotensi order</option><option value="abai" ${KJ.only == 'abai' ? 'selected' : ''}>Tampilkan: outlet terabaikan</option><option value="tagih" ${KJ.only == 'tagih' ? 'selected' : ''}>Tampilkan: piutang lewat tempo</option><option value="all" ${KJ.only == 'all' ? 'selected' : ''}>Tampilkan: semua outlet aktif</option></select>
 <select onchange="KJ.sort=this.value;R()"><option value="skor" ${KJ.sort == 'skor' ? 'selected' : ''}>Urut: skor potensi</option><option value="waktu" ${KJ.sort == 'waktu' ? 'selected' : ''}>Urut: jatuh tempo order</option><option value="jarak" ${KJ.sort == 'jarak' ? 'selected' : ''}>Urut: jarak dari saya</option></select>
 <select onchange="KJ.n=+this.value;R()">${[6, 8, 10, 12, 15, 20].map((n) => `<option value="${n}" ${KJ.n == n ? 'selected' : ''}>Rute: ${n} outlet teratas</option>`).join('')}</select></div>
 <small class="mu">Stok dibandingkan dengan <b>${esc(kjSrcName(M.src))}</b>${U.r == 'kanvas' ? ' (mobil Anda)' : U.r == 'sales' ? ' — barang Anda dikirim dari gudang' : ''}. ${U.r == 'sales' || U.r == 'kanvas' ? 'Hanya outlet tanggung jawab Anda.' : ''}</small></div>`;
@@ -180,11 +187,11 @@ ${mgr ? `<select onchange="KJ.src=this.value;R()"><option value="gudang" ${M.src
   h += `<div class="cd"><div class="row" style="margin:0"><h3 style="margin:0">🗺️ Rute kunjungan potensial</h3><span>${(R0.list || []).length ? `<b>${R0.list.length} outlet · ±${R0.km.toFixed(1)} km</b>` : ''}</span></div>
 <div class="map" id="kjmap" style="height:360px;margin-top:8px"></div>
 <div class="wrap" style="margin-top:8px"><button class="gh a" onclick="kjMyPos()">📍 ${MYPOS ? 'Perbarui lokasi saya' : 'Mulai rute dari lokasi saya'}</button>${(R0.list || []).length ? `<a class="gh" target="_blank" rel="noopener" href="${kjNavUrl(R0.list)}">🧭 Navigasi rute (Google Maps)</a>` : ''}</div>
-<small class="mu">Urutan rute: tetangga terdekat lalu diperbaiki 2-opt${MYPOS ? ', mulai dari lokasi Anda' : ''}. Garis = jarak lurus; rute jalan sebenarnya dari tombol Navigasi. Warna: <span class="rd">merah telat</span> · <span class="or">oranye waktunya</span> · abu-abu terabaikan.</small></div>`;
+<small class="mu">Urutan rute: tetangga terdekat lalu diperbaiki 2-opt${MYPOS ? ', mulai dari lokasi Anda' : ''}. Garis = jarak lurus; rute jalan sebenarnya dari tombol Navigasi. Warna: ungu ada piutang lewat tempo · <span class="rd">merah telat order</span> · <span class="or">oranye waktunya</span> · abu-abu terabaikan.</small></div>`;
   // tabel outlet
   const rk = {}; (R0.list || []).forEach((p, i) => (rk[p.x.c.id] = i + 1));
   h += `<div class="cd"><h3>📋 Outlet berpotensi order</h3><div class="ov"><table style="min-width:880px"><tr><th>Rute<th>Outlet<th>Timing order<th class="n">Peluang<th class="n">Potensi<th>SKU saran (qty · stok)<th>Aktivitas<th></tr>${L.slice(0, 80).map((x, i) => `<tr><td>${rk[x.c.id] ? '<b>' + rk[x.c.id] + '</b>' : '-'}<td><b>${esc(x.c.n)}</b><br><small class="mu">${x.c.sl ? 'sales ' + esc(x.c.sl) : 'tanpa sales'}${x.c.ch ? ' · ' + esc(x.c.ch) : ''}${x.dist != null ? ' · ' + distStr(x.dist) : ''}</small>
-<td><span class="chip ${KJT[x.tim][1]}">${KJT[x.tim][0]}</span><br><small class="mu">${x.dueDate ? 'jatuh tempo ' + kjDate(x.dueDate) : 'belum ada pola'}${x.P0 ? ' · tiap ±' + x.P0 + ' hr' : ''}${x.fav != null && x.favShare >= 0.4 ? ' · biasa order ' + HARI7[x.fav] : ''}</small>
+<td><span class="chip ${KJT[x.tim][1]}">${KJT[x.tim][0]}</span>${x.od ? `<br><span class="chip r">Tagih ${rp(x.od.amt)}</span><br><small class="rd">lewat ${x.od.days} hari · ${x.od.n} nota${x.credBlock ? ' · order baru setelah lunas' : ''}</small>` : ''}<br><small class="mu">${x.dueDate ? 'jatuh tempo ' + kjDate(x.dueDate) : 'belum ada pola'}${x.P0 ? ' · tiap ±' + x.P0 + ' hr' : ''}${x.fav != null && x.favShare >= 0.4 ? ' · biasa order ' + HARI7[x.fav] : ''}</small>
 <td class="n"><b>${kjPct(x.prob)}</b><br><small class="mu">strike ${kjPct(x.strike)}</small><td class="n"><b>${rp(x.pot)}</b>${x.latent ? `<br><small class="rd">tertahan ${rp(x.latent)}</small>` : ''}${x.val && x.valOk < x.val ? `<br><small class="or">bisa dipenuhi ${rp(x.valOk)}</small>` : ''}
 <td>${x.items.slice(0, 4).map((it) => `<small>${esc(it.n)} <b>×${it.q}</b> <span class="${it.av >= it.q ? 'gr' : it.av ? 'or' : 'rd'}">(${it.av >= it.q ? 'stok ' + it.av : it.av ? 'kurang ' + (it.q - it.av) : 'kosong'})</span></small>`).join('<br>') || '<small class="mu">tawarkan produk baru</small>'}${x.items.length > 4 ? `<br><small class="mu">+${x.items.length - 4} SKU lain</small>` : ''}
 <td><small class="${x.neglected ? 'rd' : 'mu'}">${x.neglected ? '⚠️ tidak didatangi ' + x.noAct + ' hari' : 'aktivitas ' + x.noAct + ' hari lalu'}</small><br><small class="mu">${x.nO} order · ${x.nV} kunjungan/120 hr${x.uncov ? ' · ' + x.uncov + ' jeda tanpa kunjungan dikoreksi' : ''}</small>
@@ -197,7 +204,7 @@ ${mgr ? `<select onchange="KJ.src=this.value;R()"><option value="gudang" ${M.src
     h += `<div class="cd"><h3>👣 Aktivitas petugas (parameter analisa)</h3><small class="mu">Strike rate = kunjungan yang menghasilkan order di hari yang sama (120 hari). Dipakai sebagai faktor peluang outlet yang dipegang petugas itu. Outlet yang lama tidak didatangi tidak dinilai berpotensi kecil — jedanya dikoreksi dan dihitung sebagai potensi tertahan.</small>
 <div class="ov"><table><tr><th>Petugas<th class="n">Kunjungan<th class="n">Jadi order<th class="n">Strike rate<th class="n">Outlet terabaikan</tr>${us.map((u) => `<tr><td>${esc(u)}<td class="n">${M.uV[u]}<td class="n">${M.uW[u] || 0}<td class="n"><b>${kjPct((M.uW[u] || 0) / M.uV[u])}</b><td class="n">${M.out.filter((x) => x.neglected && x.c.sl == u).length}</tr>`).join('') || '<tr><td colspan="5"><small class="mu">Belum ada check-in kunjungan.</small></tr>'}</table></div>${row('Strike rate seluruh toko', kjPct(M.gStrike))}${row('Jarak order khas outlet', '±' + Math.round(M.gGap) + ' hari')}</div>`;
   }
-  h += `<div class="cd info"><small><b>Cara mesin menghitung:</b> pola order tiap outlet & SKU memakai metode Croston-SBA (khusus permintaan yang tidak terjadi tiap hari); α dipilih otomatis per outlet dari galat riwayatnya. Peluang order = strike rate Bayesian outlet × faktor timing × performa petugas. Jeda order tanpa kunjungan siapa pun dipotong ke jarak normal, jadi outlet yang tidak didatangi owner/sales/kanvas tidak terbaca potensinya kecil. Makin banyak order & check-in tercatat, makin tajam hasilnya (lihat "Akurasi timing").</small></div>`;
+  h += `<div class="cd info"><small><b>Cara mesin menghitung:</b> pola order tiap outlet & SKU memakai metode Croston-SBA (khusus permintaan yang tidak terjadi tiap hari); α dipilih otomatis per outlet dari galat riwayatnya. Peluang order = strike rate Bayesian outlet × faktor timing × performa petugas. Piutang lewat jatuh tempo menaikkan prioritas kunjungan (penagihan, makin lama makin mendesak); outlet kredit yang tunggakannya lewat 7 hari disarankan bayar dulu sebelum order baru. Jeda order tanpa kunjungan siapa pun dipotong ke jarak normal, jadi outlet yang tidak didatangi owner/sales/kanvas tidak terbaca potensinya kecil. Makin banyak order & check-in tercatat, makin tajam hasilnya (lihat "Akurasi timing").</small></div>`;
   return h;
 }
 function kjNavUrl(list) {
@@ -207,6 +214,7 @@ function kjNavUrl(list) {
 async function kjMyPos() { toast('Mencari lokasi…', 1500); const p = await getPos(true); if (p) { p.t = Date.now(); MYPOS = p; } else toast('Lokasi tidak terbaca. Aktifkan GPS & izin lokasi.'); R(); }
 function kjOrder(i) {
   const x = kjLast && kjLast.list && kjLast.list[i]; if (!x) return;
+  if (x.credBlock && !confirm(x.c.n + ' punya piutang lewat tempo ' + rp(x.od.amt) + ' (' + x.od.days + ' hari). Tetap buat order baru?')) return;
   if (cart.length && !confirm('Keranjang kasir saat ini akan diganti. Lanjut?')) return;
   const its = x.items.filter((it) => it.av > 0);
   if (!its.length) return toast('Stok ' + kjSrcName(kjLast.src) + ' untuk SKU saran sedang kosong');
@@ -220,10 +228,10 @@ function kjDraw() {
   const R0 = (kjLast && kjLast.route) || {}, list = R0.list || [];
   kjMap = L.map(el).setView(MYPOS ? [MYPOS.lat, MYPOS.lng] : list.length ? [list[0].lat, list[0].lng] : DEF_POS, 12); tiles(kjMap);
   const lay = [];
-  const col = (x) => (x.neglected ? '#6b7280' : x.tim == 'telat' ? '#dc2626' : x.tim == 'waktunya' ? '#f97316' : '#27407e');
+  const col = (x) => (x.od ? '#7c3aed' : x.neglected ? '#6b7280' : x.tim == 'telat' ? '#dc2626' : x.tim == 'waktunya' ? '#f97316' : '#27407e');
   list.forEach((p, i) => {
     const x = p.x, ic = L.divIcon({ className: '', html: `<div style="width:26px;height:26px;border-radius:50%;background:${col(x)};color:#fff;border:3px solid #fff;box-shadow:0 2px 6px #0006;display:grid;place-items:center;font:700 12px system-ui">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-    lay.push(L.marker([p.lat, p.lng], { icon: ic }).bindPopup(`<b>${i + 1}. ${esc(x.c.n)}</b><br>${KJT[x.tim][0]}${x.dueDate ? ' · ' + kjDate(x.dueDate) : ''}<br>Peluang order <b>${kjPct(x.prob)}</b> · potensi <b>${rp(x.pot)}</b>${x.latent ? '<br>Potensi tertahan ' + rp(x.latent) : ''}${x.items.length ? '<br>' + x.items.slice(0, 4).map((it) => esc(it.n) + ' ×' + it.q).join('<br>') : ''}<br><a target="_blank" rel="noopener" href="${mapsUrl(x.c)}">Navigasi</a>`));
+    lay.push(L.marker([p.lat, p.lng], { icon: ic }).bindPopup(`<b>${i + 1}. ${esc(x.c.n)}</b><br>${KJT[x.tim][0]}${x.dueDate ? ' · ' + kjDate(x.dueDate) : ''}<br>Peluang order <b>${kjPct(x.prob)}</b> · potensi <b>${rp(x.pot)}</b>${x.od ? '<br><b>Tagih ' + rp(x.od.amt) + '</b> (lewat ' + x.od.days + ' hari)' : ''}${x.latent ? '<br>Potensi tertahan ' + rp(x.latent) : ''}${x.items.length ? '<br>' + x.items.slice(0, 4).map((it) => esc(it.n) + ' ×' + it.q).join('<br>') : ''}<br><a target="_blank" rel="noopener" href="${mapsUrl(x.c)}">Navigasi</a>`));
   });
   const line = (MYPOS ? [[MYPOS.lat, MYPOS.lng]] : []).concat(list.map((p) => [p.lat, p.lng]));
   if (line.length > 1) lay.push(L.polyline(line, { color: '#27407e', weight: 3, opacity: 0.75, dashArray: '6 6' }));
