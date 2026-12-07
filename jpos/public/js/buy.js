@@ -113,11 +113,26 @@ ${row('Total pesanan', rp(poTot(p)), 'bo')}${p.rc && p.rc.length ? '<b>Riwayat p
   g('bx').onclick = () => m.close();
 }
 
-// status pembayaran PO: total dibayar saat terima barang + utang & cicilannya
+// status pembayaran PO — fleksibel: bayar di depan (uang muka), bayar saat barang diterima, dan/atau kredit (utang usaha)
 function poPayH(p) {
-  const rc = p.rc || []; if (!rc.length) return '';
-  const aps = S.ap.filter((a) => a.po == p.id || rc.some((r) => r.no == a.id)), utang = aps.reduce((t, a) => t + a.amt, 0), sisa = aps.reduce((t, a) => t + apOut(a), 0), tot = rc.reduce((t, r) => t + r.tot, 0);
-  return `<div class="cd" style="padding:10px"><b>💸 Pembayaran pembelian</b>${row('Total tagihan diterima', rp(tot))}${row('Dibayar (kas/bank)', rp(tot - sisa))}${sisa ? row('<span class="rd">Sisa utang</span>', rp(sisa)) : row('Status', '<span class="gr">Lunas</span>')}${aps.flatMap((a) => (a.ph || []).map((x) => row(`<small>${tstr(x.t)} · ${esc(x.m)} · ${esc(x.u || '')}</small>`, '<small>' + rp(x.amt) + '</small>'))).join('')}${aps.filter((a) => apOut(a) > 0).map((a) => `<button class="gh a" style="margin-top:6px" onclick="apayModal('${esc(a.id)}')">Bayar utang ${esc(a.d)} · ${rp(apOut(a))}</button>`).join('')}<small class="mu">Setiap pembayaran mengurangi kas/bank otomatis dan tercatat di Buku Kas, Jurnal, Neraca & Arus Kas.</small></div>`;
+  const rc = p.rc || [], dps = p.dps || [], dpIn = dps.reduce((t, x) => t + Math.max(0, x.amt), 0), dpBack = dps.reduce((t, x) => t + Math.max(0, -x.amt), 0), dpBal = Math.max(0, p.dpBal || 0);
+  const aps = S.ap.filter((a) => a.po == p.id || rc.some((r) => r.no == a.id)), sisa = aps.reduce((t, a) => t + apOut(a), 0), tot = rc.reduce((t, r) => t + r.tot, 0);
+  const open = p.st == 'dipesan' || p.st == 'sebagian', mw = (m) => (m == 'Tunai' ? 'kas' : 'bank');
+  return `<div class="cd" style="padding:10px"><b>💸 Pembayaran pembelian</b>
+${row('Nilai PO', rp(poTot(p)))}${dpIn ? row('Dibayar di depan (uang muka)', rp(dpIn)) : ''}${dpBack ? row('Uang muka dikembalikan', rp(dpBack)) : ''}${dpBal ? row('<b>Sisa uang muka</b> <small class="mu">dipotong saat barang diterima</small>', rp(dpBal)) : ''}
+${rc.length ? row('Tagihan barang diterima', rp(tot)) + row('Sudah dibayar', rp(tot - sisa)) + (sisa ? row('<span class="rd">Sisa utang</span>', rp(sisa)) : row('Status tagihan', '<span class="gr">Lunas</span>')) : ''}
+${[...dps.map((x) => ({ t: x.t, d: x.amt > 0 ? 'Uang muka · ' + mw(x.m) : 'Uang muka kembali · ' + mw(x.m), a: Math.abs(x.amt), u: x.u })), ...rc.filter((r) => r.paid || r.dpUse).map((r) => ({ t: r.t, d: 'Terima barang' + (r.dpUse ? ' · potong uang muka ' + rp(r.dpUse) : '') + (r.paid ? ' · bayar ' + (r.pay == 'Kredit' ? 'DP' : r.pay) : ''), a: (r.paid || 0) + (r.dpUse || 0), u: r.u })), ...aps.flatMap((a) => (a.ph || []).map((x) => ({ t: x.t, d: 'Bayar utang · ' + mw(x.m), a: x.amt, u: x.u })))].sort((a, b) => a.t - b.t).map((x) => row(`<small>${tstr(x.t)} · ${esc(x.d)} · ${esc(x.u || '')}</small>`, '<small>' + rp(x.a) + '</small>')).join('')}
+<div class="wrap" style="margin-top:6px">${open ? `<button class="gh a" onclick="poDpForm('${esc(p.id)}')">💵 Bayar di depan / uang muka</button>` : ''}${dpBal && !open ? `<button class="gh" onclick="poDpForm('${esc(p.id)}',1)">↩ Uang muka dikembalikan supplier</button>` : ''}${aps.filter((a) => apOut(a) > 0).map((a) => `<button class="gh a" onclick="apayModal('${esc(a.id)}')">Bayar utang ${rp(apOut(a))}</button>`).join('')}</div>
+<small class="mu">Bisa bayar di depan, saat barang diterima, atau kredit (dicicil). Semua otomatis mengurangi kas/bank dan tercatat di Buku Kas, Jurnal, Neraca & Arus Kas.</small></div>`;
+}
+function poDpForm(id, back) {
+  const p = (S.po || []).find((x) => x.id == id); if (!p) return; const dpBal = Math.max(0, p.dpBal || 0), sug = back ? dpBal : Math.max(0, poTot(p) - poRecv(p) - dpBal);
+  const m = modal(`<h3>${back ? 'Pengembalian uang muka' : 'Bayar di depan (uang muka)'} · ${esc(p.no)}</h3><small class="mu">${esc(p.sn || '')} · nilai PO ${rp(poTot(p))}${dpBal ? ' · sisa uang muka ' + rp(dpBal) : ''}</small>
+<input id="dpa" type="number" value="${sug}" placeholder="Jumlah (Rp)"><select id="dpm"><option value="Tunai">${back ? 'Masuk ke' : 'Dari'} kas tunai</option><option value="Transfer">${back ? 'Masuk ke' : 'Dari'} bank / transfer</option></select><small id="dpb" class="mu"></small>
+<small class="mu">${back ? 'Kas/bank bertambah dan saldo uang muka berkurang.' : 'Tercatat sebagai Uang Muka Pembelian (aset). Saat barang diterima, tagihan otomatis dipotong uang muka ini — sisanya bisa dibayar tunai/transfer atau kredit.'}</small><button class="pr" id="ok">${back ? 'Catat pengembalian' : 'Bayar'}</button>`);
+  const upd = () => { const ac = payAcc($('#dpm', m).value), b = bal(ac), v = num($('#dpa', m).value), nb = back ? b + v : b - v; $('#dpb', m).innerHTML = `Saldo ${ac == '1101' ? 'kas tunai' : 'bank'} ${rp(b)} → <b class="${nb < 0 ? 'rd' : ''}">${rp(nb)}</b>${nb < 0 ? ' · saldo tidak cukup' : ''}`; };
+  m.addEventListener('input', upd); m.addEventListener('change', upd); upd();
+  $('#ok', m).onclick = () => { const v = num($('#dpa', m).value), pm = $('#dpm', m).value; if (v <= 0 || (back && v > dpBal)) return toast('Jumlah tidak valid'); emit('po', { po: back ? { id, dpr: v, m: pm } : { id, dp: v, m: pm } }); m.close(); R(); toast(back ? 'Pengembalian uang muka ' + rp(v) + ' dicatat' : 'Uang muka ' + rp(v) + ' dibayar — ' + (pm == 'Tunai' ? 'kas tunai' : 'saldo bank') + ' berkurang otomatis & masuk laporan akuntansi', 4500); poDetail(id); };
 }
 /* ---------- terima barang (bisa sebagian) ---------- */
 let RCB = []; // barang bonus dari supplier (gratis, boleh di luar daftar PO) untuk sesi terima barang berjalan
@@ -151,7 +166,7 @@ ${open.map((l, i) => `<div class="cd" style="padding:10px"><b>${esc(l.n)}</b> <s
   };
   m.addEventListener('input', calcT); calcT();
   $('#rpay', m).onchange = (e) => { $('#rkr', m).style.display = e.target.value == 'Kredit' ? 'grid' : 'none'; rbal(); };
-  const rbal = () => { const k = $('#rpay', m).value == 'Kredit', ac = payAcc(k ? $('#rdm', m).value : $('#rpay', m).value), pay = k ? num($('#rdp', m).value) : calcT(), b = bal(ac), el = $('#rbal', m); if (el) el.innerHTML = pay > 0 ? `Dibayar sekarang <b>${rp(pay)}</b> dari ${ac == '1101' ? 'kas tunai' : 'bank'} (saldo ${rp(b)} → <b class="${b - pay < 0 ? 'rd' : ''}">${rp(b - pay)}</b>). Kas/bank berkurang otomatis & tercatat di laporan akuntansi.${k ? ' Sisanya masuk utang usaha.' : ''}` : k ? 'Seluruhnya masuk utang usaha; kas berkurang saat utang dibayar.' : ''; };
+  const rbal = () => { const k = $('#rpay', m).value == 'Kredit', ac = payAcc(k ? $('#rdm', m).value : $('#rpay', m).value), dpB = Math.max(0, p.dpBal || 0), tt = calcT(), use = Math.min(dpB, tt), pay = k ? Math.min(num($('#rdp', m).value), tt - use) : tt - use, b = bal(ac), el = $('#rbal', m); if (el) el.innerHTML = (use ? `Uang muka <b>${rp(use)}</b> dipotong otomatis. ` : '') + (pay > 0 ? `Dibayar sekarang <b>${rp(pay)}</b> dari ${ac == '1101' ? 'kas tunai' : 'bank'} (saldo ${rp(b)} → <b class="${b - pay < 0 ? 'rd' : ''}">${rp(b - pay)}</b>). Kas/bank berkurang otomatis & tercatat di laporan akuntansi.${k ? ' Sisanya masuk utang usaha.' : ''}` : k ? (tt - use > 0 ? 'Sisa tagihan masuk utang usaha; kas berkurang saat utang dibayar.' : '') : use ? 'Tagihan lunas dari uang muka — kas tidak berkurang lagi.' : ''); };
   m.addEventListener('input', rbal); m.addEventListener('change', rbal); rbal();
   $('#ok', m).onclick = () => {
     const L = open.map((l, i) => ({ p: l.p, q: Math.min(num($('#rq' + i, m).value), l.q - l.rq), c: num($('#rc' + i, m).value) })).filter((x) => x.q > 0);

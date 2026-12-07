@@ -39,7 +39,7 @@ const haversine = (a, b, c, d) => { const r = Math.PI / 180, x = (c - a) * r, y 
 const distStr = (m) => (m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km');
 
 /* ============ akun ============ */
-const AC = { 1101: 'Kas', 1102: 'Bank & QRIS', 1103: 'Piutang Usaha', 1201: 'Persediaan', 2101: 'Utang PPN', 2102: 'Utang Usaha', 2103: 'Utang Pinjaman', 4201: 'Pendapatan Lain-lain', 3101: 'Modal Pemilik', 3102: 'Prive', 4101: 'Penjualan', 4102: 'Diskon Penjualan', 5101: 'Harga Pokok Penjualan', 6101: 'Beban Gaji', 6102: 'Beban Sewa', 6103: 'Beban Listrik & Air', 6104: 'Beban Lain-lain', 6105: 'Selisih Stok', 6106: 'Beban Transport & BBM', 6107: 'Komisi Sales', 6108: 'Beban Pemasaran', 6109: 'Beban Pengiriman & Dropping', 6110: 'Beban Pajak & Perizinan', 6111: 'Beban Perawatan & Perbaikan', 6112: 'Beban Pemusnahan Barang', 1202: 'Persediaan Bad Stock' };
+const AC = { 1101: 'Kas', 1102: 'Bank & QRIS', 1103: 'Piutang Usaha', 1104: 'Uang Muka Pembelian', 1201: 'Persediaan', 2101: 'Utang PPN', 2102: 'Utang Usaha', 2103: 'Utang Pinjaman', 4201: 'Pendapatan Lain-lain', 3101: 'Modal Pemilik', 3102: 'Prive', 4101: 'Penjualan', 4102: 'Diskon Penjualan', 5101: 'Harga Pokok Penjualan', 6101: 'Beban Gaji', 6102: 'Beban Sewa', 6103: 'Beban Listrik & Air', 6104: 'Beban Lain-lain', 6105: 'Selisih Stok', 6106: 'Beban Transport & BBM', 6107: 'Komisi Sales', 6108: 'Beban Pemasaran', 6109: 'Beban Pengiriman & Dropping', 6110: 'Beban Pajak & Perizinan', 6111: 'Beban Perawatan & Perbaikan', 6112: 'Beban Pemusnahan Barang', 1202: 'Persediaan Bad Stock' };
 const EXPA = ['6101', '6102', '6103', '6104', '6106', '6107', '6108', '6109', '6110', '6111', '6112'];
 const ROLE = { owner: 'Pemilik (Owner)', admin: 'Admin Toko', akuntan: 'Akuntan', kasir: 'Kasir', spg: 'SPG / SPB', sales: 'Sales', kanvas: 'Sales Kanvas', dropping: 'Tim Dropping', barista: 'Barista', pelayan: 'Pelayan' };
 const MGR = (r) => r == 'owner' || r == 'admin' || r == 'akuntan';
@@ -307,6 +307,7 @@ const Ap = {
     S.j = []; S.ap = [];
     const invVal = stockValue(), badVal = badValue(), open = [];
     if (invVal > 0) open.push(['1201', invVal, 0]); if (badVal > 0) open.push(['1202', badVal, 0]);
+    { const dpv = (S.po || []).reduce((a, x) => a + Math.max(0, x.dpBal || 0), 0); if (dpv > 0) open.push(['1104', dpv, 0]); }
     if (open.length) { const eq = open.reduce((a, x) => a + x[1], 0); S.j.push({ id: S.j.length + 1, t: e.t, d: 'Saldo awal persediaan (reset buku)', l: [...open, ['3101', 0, eq]], k: e.k, sr: e.no, u: e.u }); }
     notif(e, 'reset', '🔄 Reset buku akuntansi & kas oleh ' + e.u + ' — jurnal, kas/bank, piutang & utang usaha dinolkan ulang. Produk, stok & histori nota tetap ada.');
     S.lastRst = e.t;
@@ -339,6 +340,7 @@ const Ap = {
       const invVal = stockValue(), badVal = badValue(), ar = e.rv >= 2 ? S.sales.reduce((a, x) => a + sOut(x), 0) : 0, ap = e.rv >= 2 ? S.ap.reduce((a, x) => a + apOut(x), 0) : 0, open = []; // rv>=2: piutang & utang ikut saldo awal (kejadian lama tanpa rv tetap diputar ulang seperti dulu agar semua perangkat sama)
       if (ar > 0) open.push(['1103', Math.round(ar), 0]); if (invVal > 0) open.push(['1201', Math.round(invVal), 0]); if (badVal > 0) open.push(['1202', Math.round(badVal), 0]);
       if (ap > 0) open.push(['2102', 0, Math.round(ap)]);
+      if (e.rv >= 2 && !P.has('po')) { const dpv = (S.po || []).reduce((a, x) => a + Math.max(0, x.dpBal || 0), 0); if (dpv > 0) open.push(['1104', Math.round(dpv), 0]); }
       if (open.length) {
         const dr = open.reduce((a, x) => a + x[1], 0), cr = open.reduce((a, x) => a + x[2], 0), eq = dr - cr;
         open.push(eq >= 0 ? ['3101', 0, eq] : ['3101', -eq, 0]);
@@ -484,6 +486,14 @@ const Ap = {
   },
   po(e) {
     const q = e.po || {}; if (!/^[\w-]{1,40}$/.test(String(q.id))) return; S.po = S.po || []; let x = S.po.find((y) => y.id == q.id);
+    // uang muka / bayar di depan ke supplier (sebelum barang datang): Dr Uang Muka Pembelian / Cr Kas-Bank.
+    // Saat barang diterima, uang muka dipotong otomatis dari tagihan. Pengembalian uang muka (PO batal / sisa lebih): Dr Kas-Bank / Cr Uang Muka.
+    if (q.dp || q.dpr) {
+      if (!x) return; const m = q.m || 'Tunai';
+      if (q.dp) { const amt = Math.round(+q.dp) || 0; if (amt <= 0 || x.st == 'batal') return; x.dpBal = (x.dpBal || 0) + amt; (x.dps = x.dps || []).push({ no: e.no, t: e.t, u: e.u, amt, m }); jr(e, 'Uang muka PO ' + x.no + (x.sn ? ' · ' + x.sn : ''), [['1104', amt, 0], [payAcc(m), 0, amt]]); }
+      else { const amt = Math.min(x.dpBal || 0, Math.round(+q.dpr) || 0); if (amt <= 0) return; x.dpBal -= amt; (x.dps = x.dps || []).push({ no: e.no, t: e.t, u: e.u, amt: -amt, m }); jr(e, 'Pengembalian uang muka PO ' + x.no + (x.sn ? ' · ' + x.sn : ''), [[payAcc(m), amt, 0], ['1104', 0, amt]]); }
+      return;
+    }
     const mk = (L) => (L || []).map((l) => ({ p: l.p, n: String(l.n || '').slice(0, 80), q: Math.max(0, Math.round(+l.q) || 0), c: Math.max(0, Math.round(+l.c) || 0), rq: 0 })).filter((l) => l.q > 0);
     if (!x) { S.po.push({ id: q.id, no: q.no || q.id, t: e.t, u: e.u, sup: q.sup || '', sn: String(q.sn || '').slice(0, 80), L: mk(q.L), st: 'dipesan', note: q.note || '', tempo: +q.tempo || 30, eta: q.eta || 0 }); return; }
     if (q.st == 'batal') { if (x.st == 'dipesan') x.st = 'batal'; return; }
@@ -509,11 +519,12 @@ const Ap = {
     got.forEach((g) => { const w = wM ? (g.q * Math.max(0, (g.pr.pr || 0) - g.cEff)) / wM : wQ ? g.q / wQ : 0, share = ship * w, unit = g.cEff + share / g.q, base = Math.max(g.pr.st, 0); g.pr.co = e.avg == 'new' ? Math.round(unit) : Math.round((base * g.pr.co + g.q * unit) / (base + g.q)); g.pr.st += g.q; g.l.rq += g.q; });
     // bonus barang dari supplier: unit gratis (boleh produk lain di luar PO) — HPP rata-rata turun otomatis karena dilusi, tanpa menambah biaya
     let nBonus = 0; for (const b of e.bonus || []) { const p = prod(b.p), q = Math.max(0, Math.round(+b.q) || 0); if (!p || q <= 0) continue; const base = Math.max(p.st, 0); p.co = Math.round((base * p.co) / (base + q)); p.st += q; nBonus++; }
-    const kredit = e.pay == 'Kredit', paid = kredit ? Math.min(Math.max(0, Math.round(+e.dp) || 0), tot) : tot, ar = tot - paid;
-    (po.rc = po.rc || []).push({ no: e.no, t: e.t, u: e.u, tot, inv: e.inv || '', pay: e.pay || 'Tunai', ship, disc, bonus: nBonus });
+    const use = Math.min(Math.max(0, po.dpBal || 0), tot), rest = tot - use; if (use) po.dpBal -= use; // uang muka yang sudah dibayar dipotong dulu
+    const kredit = e.pay == 'Kredit', paid = kredit ? Math.min(Math.max(0, Math.round(+e.dp) || 0), rest) : rest, ar = rest - paid;
+    (po.rc = po.rc || []).push({ no: e.no, t: e.t, u: e.u, tot, inv: e.inv || '', pay: e.pay || 'Tunai', ship, disc, bonus: nBonus, dpUse: use, paid });
     po.st = po.L.every((l) => l.rq >= l.q) ? 'diterima' : 'sebagian';
     if (ar > 0) S.ap.push({ id: e.no, t: e.t, sup: po.sn || '-', d: 'PO ' + po.no + (e.inv ? ' · faktur ' + e.inv : ''), amt: ar, pa: 0, due: e.t + (+e.tempo || po.tempo || 30) * 864e5, po: po.id, inv: e.inv || '' });
-    jr(e, 'Terima barang PO ' + po.no + ' · ' + (po.sn || '') + (disc ? ' (diskon supplier ' + disc.toLocaleString('id-ID') + ')' : ''), [['1201', tot, 0], [payAcc(e.m || 'Tunai'), 0, paid], ['2102', 0, ar]]);
+    jr(e, 'Terima barang PO ' + po.no + ' · ' + (po.sn || '') + (disc ? ' (diskon supplier ' + disc.toLocaleString('id-ID') + ')' : ''), [['1201', tot, 0], ['1104', 0, use], [payAcc(e.m || 'Tunai'), 0, paid], ['2102', 0, ar]]);
     if (disc || nBonus) notif(e, 'beli', '📥 Terima PO ' + po.no + (po.sn ? ' · ' + po.sn : '') + (disc ? ' · diskon supplier ' + rp(disc) : '') + (nBonus ? ' · ' + nBonus + ' bonus barang' : '') + ' oleh ' + e.u);
   },
   dlv(e) {
@@ -665,7 +676,7 @@ function lr(f = 0, t = 1e15) {
 }
 function neraca(t = 1e15) {
   const b = (a) => bal(a, 0, t), L = lr(0, t);
-  const as = ['1101', '1102', '1103', '1201', '1202'].map((a) => [a, AC[a], b(a)]), ta = as.reduce((a, x) => a + x[2], 0);
+  const as = ['1101', '1102', '1103', '1104', '1201', '1202'].map((a) => [a, AC[a], b(a)]), ta = as.reduce((a, x) => a + x[2], 0);
   const li = ['2101', '2102', '2103'].map((a) => [a, AC[a], -b(a)]), tl = li.reduce((a, x) => a + x[2], 0);
   const eq = [['3101', AC['3101'], -b('3101')], ['3102', AC['3102'], -b('3102')], ['', 'Laba (rugi) berjalan', L.laba]], te = eq.reduce((a, x) => a + x[2], 0);
   return { as, ta, li, tl, eq, te, ok: Math.round(ta) == Math.round(tl + te) };
@@ -676,7 +687,7 @@ function ledger(a, f = 0, t = 1e15) {
   for (const e of S.j) if (e.t >= f && e.t <= t) for (const x of e.l) if (x[0] == a) { sd += x[1] - x[2]; rows.push({ e, dr: x[1], cr: x[2], sd }); }
   return { open: bal(a, 0, f - 1), rows, close: sd };
 }
-const CASHK = { sale: 'Penerimaan penjualan', pay: 'Penerimaan piutang', retur: 'Retur penjualan', stk: 'Pembelian stok', apay: 'Pembayaran utang usaha', exp: 'Beban operasional', cap: 'Modal / prive', kas: 'Kas manual (catatan owner)', rcv: 'Pembelian stok (PO)', opn: 'Lain-lain', jm: 'Lain-lain', pu: 'Saldo awal / lain-lain' };
+const CASHK = { sale: 'Penerimaan penjualan', pay: 'Penerimaan piutang', retur: 'Retur penjualan', stk: 'Pembelian stok', apay: 'Pembayaran utang usaha', exp: 'Beban operasional', cap: 'Modal / prive', kas: 'Kas manual (catatan owner)', rcv: 'Pembelian stok (PO)', po: 'Uang muka pembelian (PO)', opn: 'Lain-lain', jm: 'Lain-lain', pu: 'Saldo awal / lain-lain' };
 function cashflow(f = 0, t = 1e15) {
   const g = {}; let open = 0;
   for (const e of S.j) {

@@ -6,7 +6,7 @@ const KOUT = [...EXPA.map((a) => [a, AC[a]]), ['3102', 'Prive (diambil pemilik)'
 function kasCat(e) {
   const k = e.k;
   if (k == 'sale') return 'Penjualan'; if (k == 'pay') return 'Pelunasan piutang'; if (k == 'retur') return 'Retur penjualan';
-  if (k == 'stk' || k == 'rcv') return 'Pembelian stok'; if (k == 'apay') return 'Bayar utang supplier'; if (k == 'opn') return 'Selisih stok'; if (k == 'jm') return 'Jurnal manual';
+  if (k == 'stk' || k == 'rcv') return 'Pembelian stok'; if (k == 'apay') return 'Bayar utang supplier'; if (k == 'po') return 'Uang muka pembelian'; if (k == 'opn') return 'Selisih stok'; if (k == 'jm') return 'Jurnal manual';
   const c = e.l.filter((x) => x[0] != '1101' && x[0] != '1102').sort((a, b) => (b[1] + b[2]) - (a[1] + a[2]))[0];
   return c ? AC[c[0]] || 'Lain-lain' : 'Pindah dana';
 }
