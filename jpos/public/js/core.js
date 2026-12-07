@@ -78,7 +78,7 @@ function featSet(r) {
 // supaya toko retail tidak melihat menu coffee shop dan sebaliknya, apa pun hak akses yang diberikan.
 // Toko lama (dibuat sebelum fitur jenis usaha ada) tidak punya S.set.biz tersimpan — dianggap 'retail' (bawaan),
 // bukan dibiarkan tanpa filter, supaya menu coffee shop/meja tetap tersembunyi di toko retail lama.
-const BIZHIDE = { cafe: new Set('outlet cek terima kirim kiosMap dnet kanvas gps ana'.split(' ')), retail: new Set(['meja']) };
+const BIZHIDE = { cafe: new Set('outlet cek terima kirim kiosMap dnet kanvas gps ana'.split(' ')), retail: new Set(['meja', 'onl']) }; // J-POS retail/trader/distributor: Pesanan Meja (QR) tidak dipakai
 const can = (f, r) => { const bh = S && S.set && BIZHIDE[S.set.biz || 'retail']; if (bh && bh.has(f)) return false; return featSet(r || (U && U.r)).has(f); };
 // peran karyawan "lapangan" (selain admin/akuntan) yang relevan per jenis bisnis — retail/grosir/distributor pakai sales/kanvas/dropping,
 // coffee shop/resto pakai barista/pelayan (sales keliling & kanvas/dropping tidak relevan untuk resto, fiturnya juga disembunyikan oleh BIZHIDE)
