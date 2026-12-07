@@ -106,7 +106,8 @@ function jwPlan(name) {
 function jadwalView() {
   const mgr = MGR(U.r), name = jwWho();
   const P = jwPlan(name);
-  if (!P.L.length) return `<div class="cd mu">${mgr ? (name ? 'Belum ada outlet dengan sales penanggung jawab ' + esc(name) + '.' : 'Belum ada outlet. Tambahkan outlet (dengan titik GPS) di menu Outlet.') : 'Belum ada outlet yang menjadi tanggung jawab akun ' + esc(U.n) + '. Minta owner mengisi "sales penanggung jawab" di data outlet.'}</div>`, now = Date.now(), tw = jwWeekOf(now), td = new Date().getDay();
+  if (!P.L.length) return `<div class="cd mu">${mgr ? '<button class="gh a" onclick="pjOpen(JW.u)">👥 Atur penanggung jawab outlet</button><br>' : ''}${mgr ? (name ? 'Belum ada outlet dengan sales penanggung jawab ' + esc(name) + '.' : 'Belum ada outlet. Tambahkan outlet (dengan titik GPS) di menu Outlet.') : 'Belum ada outlet yang menjadi tanggung jawab akun ' + esc(U.n) + '. Minta owner mengisi "sales penanggung jawab" di data outlet.'}</div>`;
+  const now = Date.now(), tw = jwWeekOf(now), td = new Date().getDay();
   if (JW.wk == null || !P.days[JW.wk + '-' + JW.d]) { JW.wk = tw; JW.d = P.D.includes(td) ? td : P.D[0]; }
   const sel = P.days[JW.wk + '-' + JW.d], isToday = JW.wk == tw && JW.d == td;
   const names = [...new Set([...(typeof salesNames == 'function' ? salesNames() : []), ...(typeof kvUsers == 'function' ? kvUsers() : [])])].sort();
@@ -116,7 +117,7 @@ function jadwalView() {
 <select onchange="JW.jam=+this.value;JW._jam=1;R()">${[6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${JW.jam == n ? 'selected' : ''}>Jam kerja ${n} jam/hari</option>`).join('')}</select>
 <select onchange="JW.svc=+this.value;JW._svc=1;R()">${[10, 15, 20, 30].map((n) => `<option value="${n}" ${JW.svc == n ? 'selected' : ''}>${n} menit per outlet</option>`).join('')}</select>
 <select onchange="JW.kmh=+this.value;JW._kmh=1;R()">${[15, 20, 25, 30, 40].map((n) => `<option value="${n}" ${JW.kmh == n ? 'selected' : ''}>Kecepatan rata-rata ${n} km/jam</option>`).join('')}</select></div>
-<small class="mu">${P.lock ? '🔒 Jadwal ' + esc(name || 'semua outlet') + ' dikunci sejak ' + dstr(P.lock.t) + '. Outlet baru otomatis disisipkan. ' : 'Jadwal dihitung otomatis dari data terbaru. '}${U.r == 'owner' ? `<button class="gh" onclick="jwLock('${esc(name)}')">${P.lock ? '🔓 Hitung ulang & kunci lagi' : '🔒 Kunci jadwal ini'}</button>${P.lock ? ` <button class="gh" onclick="jwUnlock('${esc(name)}')">Buka kunci</button>` : ''}` : ''}</small></div>`;
+<small class="mu">${P.lock ? '🔒 Jadwal ' + esc(name || 'semua outlet') + ' dikunci sejak ' + dstr(P.lock.t) + '. Outlet baru otomatis disisipkan. ' : 'Jadwal dihitung otomatis dari data terbaru. '}<button class="gh a" onclick="pjOpen(JW.u)">👥 Atur penanggung jawab outlet</button> ${U.r == 'owner' ? `<button class="gh" onclick="jwLock('${esc(name)}')">${P.lock ? '🔓 Hitung ulang & kunci lagi' : '🔒 Kunci jadwal ini'}</button>${P.lock ? ` <button class="gh" onclick="jwUnlock('${esc(name)}')">Buka kunci</button>` : ''}` : ''}</small></div>`;
   h += kpi([['Outlet dijadwalkan', P.L.length, P.nogeo.length ? P.nogeo.length + ' tanpa titik GPS' : 'semua punya titik'], ['Kunjungan / 4 minggu', P.visTot, '±' + P.avgDay.toFixed(1) + ' outlet/hari'], ['Jarak rata-rata / hari', '±' + P.avgKm.toFixed(1) + ' km', P.over ? P.over + ' hari terlalu padat' : 'semua muat jam kerja'], ['Kepatuhan 28 hari', P.comp == null ? '—' : Math.round(P.comp * 100) + '%', P.sch ? P.done + ' dari ' + P.sch + ' terjadwal' : 'belum ada jadwal lalu']]);
   // grid 4 minggu
   h += `<div class="cd"><h3>📅 Jadwal siklus 4 minggu · ${esc(name || 'semua outlet')}</h3><small class="mu">Sekarang minggu ke-${tw + 1}. Ketuk sel untuk melihat rute hari itu. ${P.depot ? 'Jarak dihitung pulang-pergi dari lokasi toko/gudang.' : 'Isi lokasi toko di Pengaturan agar jarak dihitung pulang-pergi dari gudang.'}</small><div class="ov"><table style="min-width:560px"><tr><th>Hari${[0, 1, 2, 3].map((w) => `<th class="n">Minggu ${w + 1}${w == tw ? ' •' : ''}`).join('')}</tr>${P.D.map((d) => `<tr><td><b>${JWH[d]}</b>${[0, 1, 2, 3].map((w) => { const x = P.days[w + '-' + d], on = w == JW.wk && d == JW.d, now2 = w == tw && d == td; return `<td class="n" style="cursor:pointer;${on ? 'background:#27407e14;' : ''}${now2 ? 'box-shadow:inset 0 0 0 2px #27407e;' : ''}" onclick="JW.wk=${w};JW.d=${d};R()"><b>${x.list.length}</b> <small class="mu">outlet</small><br><small class="${x.over ? 'rd' : 'mu'}">${x.km.toFixed(1)} km · ${x.jam.toFixed(1)} jam${x.over ? ' ⚠' : ''}</small>`; }).join('')}</tr>`).join('')}</table></div></div>`;
@@ -157,4 +158,42 @@ function jwDraw() {
   if (dp) lay.push(L.circleMarker([dp.lat, dp.lng], { radius: 9, color: '#fff', weight: 3, fillColor: '#111827', fillOpacity: 1 }).bindTooltip('🏠 Toko / gudang', { permanent: true, direction: 'top', className: 'tmt' }));
   const g = L.featureGroup(lay).addTo(jwMap); if (lay.length) jwMap.fitBounds(g.getBounds().pad(0.15), { maxZoom: 15 });
   mapFix(jwMap);
+}
+
+/* ---------- owner/admin: atur penanggung jawab outlet ke salesman dengan centang (tambah & hapus sekaligus) ---------- */
+const PJ = { u: '', q: '', f: 'semua', sel: null };
+const pjNames = () => [...new Set([...(typeof salesNames == 'function' ? salesNames() : []), ...(typeof kvUsers == 'function' ? kvUsers() : [])])].filter(Boolean).sort();
+function pjOpen(name) {
+  if (!MGR(U.r)) return toast('Hanya owner/admin yang bisa mengatur penanggung jawab outlet');
+  const N = pjNames(); if (!N.length) return toast('Belum ada pengguna Sales/Kanvas. Tambahkan dulu di menu Pengguna.');
+  PJ.u = name && N.includes(name) ? name : PJ.u && N.includes(PJ.u) ? PJ.u : N[0]; PJ.q = ''; PJ.f = 'semua';
+  PJ.sel = new Set(S.c.filter((c) => !c.x && !c.tbl && c.sl == PJ.u).map((c) => c.id));
+  const m = modal('<div id="pjb"></div>', 'w'); pjPaint(m);
+}
+function pjPaint(m) {
+  const scEl = $('#pjlist', m), sc = scEl ? scEl.scrollTop : 0;
+  const N = pjNames(), all = S.c.filter((c) => !c.x && !c.tbl).sort((a, b) => a.n.localeCompare(b.n, 'id')), q = PJ.q.toLowerCase();
+  const L = all.filter((c) => (!q || (c.n + ' ' + (c.ad || '') + ' ' + (c.kd || '')).toLowerCase().includes(q)) && (PJ.f == 'semua' || (PJ.f == 'kosong' ? !c.sl : PJ.f == 'ini' ? PJ.sel.has(c.id) : c.sl && c.sl != PJ.u)));
+  const add = all.filter((c) => PJ.sel.has(c.id) && c.sl != PJ.u), rem = all.filter((c) => !PJ.sel.has(c.id) && c.sl == PJ.u), mv = add.filter((c) => c.sl);
+  $('#pjb', m).innerHTML = `<h3>👥 Penanggung jawab outlet</h3><small class="mu">Centang outlet untuk ditugaskan ke salesman, hapus centang untuk melepas tanggung jawabnya. Outlet yang dicentang hanya muncul di analisa & jadwal akun salesman itu.</small>
+<div class="fm2" style="margin-top:8px"><select id="pju">${N.map((n) => `<option ${n == PJ.u ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><select id="pjf">${[['semua', 'Semua outlet'], ['ini', 'Milik salesman ini'], ['kosong', 'Belum ada penanggung jawab'], ['lain', 'Milik salesman lain']].map((x) => `<option value="${x[0]}" ${PJ.f == x[0] ? 'selected' : ''}>${x[1]}</option>`).join('')}</select></div>
+<input id="pjq" placeholder="🔍 Cari nama / alamat / kode outlet" value="${esc(PJ.q)}">
+<div class="wrap" style="margin:6px 0"><button class="gh" id="pja">☑ Centang semua yang tampil (${L.length})</button><button class="gh" id="pjn">☐ Hapus centang yang tampil</button></div>
+<div id="pjlist" style="max-height:46vh;overflow:auto;border:1px solid var(--ln,#e3e8f3);border-radius:12px">${L.map((c) => `<label style="display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--ln,#eef1f6);cursor:pointer"><input type="checkbox" data-pj="${esc(c.id)}" ${PJ.sel.has(c.id) ? 'checked' : ''} style="width:20px;height:20px;flex:0 0 auto"><span style="flex:1"><b>${esc(c.n)}</b>${c.kd ? ' <small class="mu">' + esc(c.kd) + '</small>' : ''}<br><small class="mu">${c.sl ? (c.sl == PJ.u ? 'milik ' + esc(c.sl) : '<span class="or">sekarang milik ' + esc(c.sl) + '</span>') : 'belum ada penanggung jawab'}${c.lat == null ? ' · belum ada titik GPS' : ''}${c.ad ? ' · ' + esc(c.ad) : ''}</small></span></label>`).join('') || '<p class="mu" style="padding:12px">Tidak ada outlet yang cocok.</p>'}</div>
+<div class="row"><span>Salesman <b>${esc(PJ.u)}</b>: ${PJ.sel.size} outlet</span><small>${add.length ? '<span class="gr">+' + add.length + ' ditambah</span>' : ''}${mv.length ? ' <span class="or">(' + mv.length + ' pindah dari sales lain)</span>' : ''}${rem.length ? ' <span class="rd">−' + rem.length + ' dilepas</span>' : ''}</small></div>
+<button class="pr" id="pjok" ${add.length || rem.length ? '' : 'disabled'}>Simpan perubahan</button><button class="gh" id="pjx">Tutup</button>`;
+  { const l = $('#pjlist', m); if (l) l.scrollTop = sc; }
+  $('#pju', m).onchange = (e) => { if ((add.length || rem.length) && !confirm('Perubahan untuk ' + PJ.u + ' belum disimpan. Pindah salesman dan buang perubahan?')) { e.target.value = PJ.u; return; } PJ.u = e.target.value; PJ.sel = new Set(S.c.filter((c) => !c.x && !c.tbl && c.sl == PJ.u).map((c) => c.id)); pjPaint(m); };
+  $('#pjf', m).onchange = (e) => { PJ.f = e.target.value; pjPaint(m); };
+  $('#pjq', m).oninput = (e) => { PJ.q = e.target.value; clearTimeout(pjPaint.t); pjPaint.t = setTimeout(() => { pjPaint(m); const i = $('#pjq', m); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); };
+  $$('[data-pj]', m).forEach((x) => (x.onchange = () => { if (x.checked) PJ.sel.add(x.dataset.pj); else PJ.sel.delete(x.dataset.pj); pjPaint(m); }));
+  $('#pja', m).onclick = () => { L.forEach((c) => PJ.sel.add(c.id)); pjPaint(m); };
+  $('#pjn', m).onclick = () => { L.forEach((c) => PJ.sel.delete(c.id)); pjPaint(m); };
+  $('#pjx', m).onclick = () => m.close();
+  $('#pjok', m).onclick = () => {
+    if (mv.length && !confirm(mv.length + ' outlet saat ini milik salesman lain (' + [...new Set(mv.map((c) => c.sl))].join(', ') + ') dan akan dipindah ke ' + PJ.u + '. Lanjut?')) return;
+    add.forEach((c) => emit('cu', { c: { id: c.id, sl: PJ.u } })); rem.forEach((c) => emit('cu', { c: { id: c.id, sl: '' } }));
+    toast(PJ.u + ': ' + (add.length ? add.length + ' outlet ditambahkan' : '') + (add.length && rem.length ? ', ' : '') + (rem.length ? rem.length + ' outlet dilepas' : ''), 4000);
+    if (typeof JW != 'undefined') JW.wk = null; pjPaint(m); R();
+  };
 }
