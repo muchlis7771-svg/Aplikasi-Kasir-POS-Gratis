@@ -1,7 +1,7 @@
 {
- "versionCode": 237,
+ "versionCode": 238,
  "versionName": "1.0",
  "force": true,
  "url": "https://github.com/muchlis7771-svg/Aplikasi-Kasir-POS-Gratis-.apk/raw/main/jpos/apk-dist/JDATA-Report-latest.apk",
- "notes": "Hitung Order: satuan krtn/ctn/lusin/pecahan, belajar gaya tulisan & singkatan tiap sales, isi per dus dari baris."
+ "notes": "RO per area dihitung ulang tiap upload penjualan; semua outlet punya salesman & hari kunjungan."
 }
