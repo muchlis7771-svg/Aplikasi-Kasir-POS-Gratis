@@ -109,7 +109,8 @@ function kjModel() {
       const pS = f && f.p ? f.p : P0, zS = f ? f.z : h[h.length - 1].q, rate = f && f.rate ? f.rate : zS / pS;
       const lastS = h[h.length - 1].t, sinceS = (now - lastS) / KJD, dueIn = pS - sinceS;
       if (dueIn > Math.max(3, pS * 0.35)) continue; // belum waktunya dibeli lagi
-      const q = Math.max(1, Math.round(rate * Math.min(Math.max(sinceS, pS * 0.8), pS * 2)));
+      // qty = permintaan terkumpul sejak beli terakhir, dibatasi pola pengambilan outlet (maks 1,5× median 6 order terakhir) agar realistis
+      const medQ = kjMed(h.slice(-6).map((x) => x.q)) || 1, q = Math.max(1, Math.min(Math.round(medQ * 1.5), Math.round(rate * Math.min(Math.max(sinceS, pS * 0.8), pS * 2))));
       const av = kjAvail(id, src), hrg = p.pr || 0;
       items.push({ id, n: p.n, kd: p.kd || p.sku || '', q, av, ok: Math.min(q, av), due: Math.round(dueIn), int: Math.round(pS), val: q * hrg, valOk: Math.min(q, av) * hrg, times: h.length });
     }
@@ -245,3 +246,31 @@ function kjDraw() {
   if (lay.length) kjMap.fitBounds(g.getBounds().pad(0.15), { maxZoom: 15 });
   mapFix(kjMap);
 }
+
+/* ---------- saran order per outlet (untuk popup peta di menu Outlet): saran mesin vs riwayat pengambilan vs stok ready ---------- */
+let kjOM = null;
+function kjOutletModel(fresh) {
+  if (!fresh && kjOM && Date.now() - kjOM.t < 60000) return kjOM;
+  const sv = { sl: KJ.sl, ch: KJ.ch }; KJ.sl = ''; KJ.ch = '';
+  let M; try { M = kjModel(); } finally { Object.assign(KJ, sv); }
+  const by = {}; M.out.forEach((x) => (by[x.c.id] = x));
+  return (kjOM = { t: Date.now(), by, src: M.src });
+}
+function kjHist(cid) {
+  const O = S.sales.filter((s) => s.cu == cid).sort((a, b) => b.t - a.t), H = {};
+  for (const s of O) for (const i of s.L) { const q = i.q - (i.rq || 0); if (q <= 0) continue; const h = (H[i.id] = H[i.id] || { n: i.n, qs: [], last: s.t }); if (h.qs.length < 6) h.qs.push(q); }
+  return { last: O[0] ? O[0].t : null, n: O.length, H };
+}
+function kjOutletSugH(c) {
+  const M = kjOutletModel(), x = M.by[c.id], hs = kjHist(c.id), src = M.src, days = (t) => Math.floor((Date.now() - t) / 864e5);
+  const st = (q, av) => `<span style="color:${av >= q ? '#059669' : av ? '#d97706' : '#dc2626'}">${av >= q ? '✓' + av : av ? 'ada ' + av : 'kosong'}</span>`;
+  const avg = (id) => { const h = hs.H[id]; return h ? Math.round(h.qs.reduce((a, b) => a + b, 0) / h.qs.length) : null; };
+  if (!hs.n) return '<div class="sk">🎯 Belum ada riwayat order — tawarkan produk unggulan</div>';
+  const items = x ? x.items : [];
+  let h = `<div class="sk"><b>🎯 Saran order</b> <span class="m">· stok ${src == 'gudang' ? 'gudang' : src == 'semua' ? 'gudang+kanvas' : 'mobil'}</span><div class="m">${hs.n}× order · terakhir ${days(hs.last)} hr${x && x.dueDate ? ' · berikut ' + kjDate(x.dueDate) : ''}</div>`;
+  if (items.length) h += items.slice(0, 4).map((it) => `${esc(it.n)} <b>×${it.q}</b> <span class="m">(biasa ${avg(it.id) ?? '-'})</span> ${st(it.q, it.av)}`).join('<br>') + (items.length > 4 ? `<br><span class="m">+${items.length - 4} SKU lain</span>` : '');
+  else h += '<span class="m">Belum waktunya order. Biasa ambil:</span><br>' + Object.entries(hs.H).sort((a, b) => b[1].qs.length - a[1].qs.length).slice(0, 3).map(([id, v]) => { const a = avg(id); return `${esc(v.n)} ±${a} ${st(a, kjAvail(id, src))}`; }).join('<br>');
+  if (x && x.od) h += `<br><span style="color:#7c3aed">💳 Tagih ${rp(x.od.amt)} (${x.od.days} hr)</span>`;
+  return h + '</div>';
+}
+function kjOrderC(cid) { const M = kjOutletModel(), x = M.by[cid]; if (!x) return; kjLast = kjLast || { src: M.src, list: [] }; kjLast.list = kjLast.list || []; kjLast.src = M.src; kjLast.list.push(x); kjOrder(kjLast.list.length - 1); }
