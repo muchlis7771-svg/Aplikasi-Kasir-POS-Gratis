@@ -1367,9 +1367,10 @@ export class Hub extends DurableObject {
       const md = this.one("SELECT * FROM media WHERE id=? AND status='ready'", +b.media_id); if (!md) fail('Video tidak ditemukan');
       const list = Array.isArray(b.clips) ? b.clips : [b];
       const ids = [];
-      for (const c of list.slice(0, 200)) {
+      if (list.length > 2000) fail(`Terlalu banyak potongan (${list.length}). Maksimal 2000 sekali simpan, perbesar panjang tiap bagian.`);
+      for (const c of list) {
         const st = Math.max(0, +c.start_s || 0), en = +c.end_s;
-        if (!(en > st + 1)) fail('Durasi cuplikan minimal 1 detik');
+        if (!(en >= st + 0.999)) fail('Durasi cuplikan minimal 1 detik');
         const liver = c.liver_id ? this.one("SELECT id FROM users WHERE id=? AND role IN ('liver','channel')", +c.liver_id) : null;
         const rate = parseInt(c.rate) > 0 ? Math.min(1000, parseInt(c.rate)) : null;
         ids.push(this.insert('INSERT INTO clips(media_id,liver_id,title,start_s,end_s,thumb,kind,rate,published,in_feed,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', md.id, liver ? liver.id : null,

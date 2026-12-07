@@ -756,3 +756,5 @@ body.theater .dwrap{max-width:1400px}
 .btn.danger{background:#fde8ee;color:#d6246e;border-color:#f6c4d6}
 body.hasbulk .main{padding-bottom:190px}
 @media (min-width:861px){.bulkbar{bottom:18px}}
+
+.unitsel{flex:0 0 auto;width:auto;min-width:86px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);font:inherit;font-weight:700;padding:0 10px}

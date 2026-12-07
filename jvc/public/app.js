@@ -2467,7 +2467,7 @@ VIEWS['admin-media'] = async (openId) => {
       <div class="grid g2"><div class="field"><label>Judul</label><input class="input" id="vt" placeholder="Judul video"></div>
       </div>
       ${liverOpts.picker('vl', [''])}
-      <div class="grid g2"><div class="field"><label>Potong otomatis tiap ... menit (kosongkan = potong manual)</label><input class="input" type="number" id="va" min="1" placeholder="contoh: 5"></div>
+      <div class="grid g2"><div class="field"><label>Potong otomatis tiap ... (kosongkan = potong manual)</label><div class="row" style="gap:6px"><input class="input" type="number" id="va" min="1" placeholder="contoh: 30"><select id="vau" class="unitsel"><option value="1" selected>detik</option><option value="60">menit</option></select></div></div>
       <div class="field"><label>Tarif token/menit video ini</label><input class="input" type="number" id="vr" min="1" placeholder="default ${rec_rate}"></div></div>
       <button class="btn primary block" id="vu">Upload</button><div class="small muted" id="vp" style="margin-top:8px"></div></div>
     <div class="section"><h2>Daftar video</h2></div>
@@ -2487,7 +2487,7 @@ VIEWS['admin-media'] = async (openId) => {
       const title = $('#vt').value || f.name.replace(/\.[^.]+$/, '');
       const id = await uploadMedia(f, { title, info: metaP }, (p, i) => ui.set(p, i), { ctl: ui.ctl });
       const meta = await metaP; ui.done('Upload selesai ✓');
-      const every = +$('#va').value * 60, owners = pickedOwners(document, 'vl'), rate = +$('#vr').value || null;
+      const every = +$('#va').value * +$('#vau').value, owners = pickedOwners(document, 'vl'), rate = +$('#vr').value || null;
       if (every > 0 && meta.duration > 0) {
         const parts = splitRanges(meta.duration, every);
         const clips = parts.flatMap(([a, b], i, arr) => owners.map((liver_id) => ({ title: arr.length > 1 ? `${title} (bagian ${i + 1})` : title, start_s: a, end_s: b, liver_id, rate, thumb: i === 0 ? meta.thumb : '' })));
@@ -2789,7 +2789,7 @@ async function cutEditor(m, liverOpts) {
       <div class="field"><label>Tarif token/menit (kosong = default ${liverOpts.rate || ''})</label><input class="input" type="number" min="1" id="cr"></div></div>
     ${liverOpts.picker('cl', [''])}
     <div class="grid g2"><button class="btn block" id="cadd">➕ Tambah ke daftar potongan</button>
-      <div class="row" style="gap:6px"><input class="input" type="number" min="1" id="cev" placeholder="tiap ... menit" style="max-width:130px"><button class="btn block" id="csplit">Bagi rata</button></div></div></div>
+      <div class="row" style="gap:6px"><input class="input" type="number" min="1" id="cev" placeholder="tiap ..." style="max-width:100px"><select id="ceu" class="unitsel"><option value="1" selected>detik</option><option value="60">menit</option></select><button class="btn block" id="csplit">Bagi rata</button></div></div></div>
     <div id="cpl" style="margin-top:10px"></div>
     <div class="pubopts"><label class="check"><input type="checkbox" id="cpub" checked> <b>Langsung tayang</b> untuk semua user</label>
       <label class="check"><input type="checkbox" id="cfeed" checked> Bagikan juga ke <b>Feed</b></label>
@@ -2844,7 +2844,7 @@ async function cutEditor(m, liverOpts) {
       const len = b - a; a = b; b = Math.min(dur || a + len, a + len); show();
     };
     $('#csplit', el).onclick = () => {
-      const ev = +$('#cev', el).value * 60; if (!(ev > 0) || !dur) return toast('Isi menit per bagian', 'err');
+      const ev = +$('#cev', el).value * +$('#ceu', el).value; if (!(ev > 0) || !dur) return toast('Isi panjang tiap bagian', 'err');
       pending = splitRanges(dur, ev).map(([s0, e0], i, arr) => ({ title: arr.length > 1 ? `${base()} (bagian ${i + 1})` : base(), start_s: s0, end_s: e0, thumb: m.thumb || '' })); show();
       toast(`Dibagi jadi ${pending.length} bagian`, 'ok');
     };
