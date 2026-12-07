@@ -184,8 +184,10 @@ VW.lap = () => {
 /* ============ KEUANGAN: piutang, utang, kas ============ */
 function apayModal(id) {
   const a = S.ap.find((x) => x.id == id); if (!a) return; const out = apOut(a);
-  const m = modal(`<h3>Bayar utang usaha</h3><small>${esc(a.sup)} · ${esc(a.d)} · sisa ${rp(out)}</small><input id="pa" type="number" value="${out}"><select id="pm"><option>Tunai</option><option>Transfer</option></select><button class="pr" id="ok">Bayar</button>`);
-  $('#ok', m).onclick = () => { const v = num($('#pa', m).value); if (v <= 0 || v > out) return toast('Jumlah tidak valid'); emit('apay', { ap: id, amt: v, m: $('#pm', m).value }); m.close(); R(); toast('Pembayaran utang dicatat'); };
+  const m = modal(`<h3>Bayar utang usaha</h3><small>${esc(a.sup)} · ${esc(a.d)} · sisa <b>${rp(out)}</b></small><input id="pa" type="number" value="${out}"><select id="pm"><option value="Tunai">Dari kas tunai</option><option value="Transfer">Dari bank / transfer</option></select><small id="pbal" class="mu"></small>${(a.ph || []).length ? '<b>Riwayat pembayaran</b>' + a.ph.map((x) => row(`<small>${tstr(x.t)} · ${esc(x.u || '')} · ${esc(x.m)}</small>`, rp(x.amt))).join('') : ''}<button class="pr" id="ok">Bayar</button>`);
+  const upd = () => { const ac = payAcc($('#pm', m).value), b = bal(ac), v = num($('#pa', m).value); $('#pbal', m).innerHTML = `Saldo ${ac == '1101' ? 'kas tunai' : 'bank'} sekarang <b>${rp(b)}</b> → setelah bayar <b class="${b - v < 0 ? 'rd' : ''}">${rp(b - v)}</b>${b - v < 0 ? ' · saldo tidak cukup, periksa kembali' : ''}. Otomatis tercatat di Buku Kas, Jurnal, Neraca & Arus Kas.`; };
+  m.addEventListener('input', upd); m.addEventListener('change', upd); upd();
+  $('#ok', m).onclick = () => { const v = num($('#pa', m).value), pm = $('#pm', m).value; if (v <= 0 || v > out) return toast('Jumlah tidak valid'); emit('apay', { ap: id, amt: v, m: pm }); m.close(); R(); toast('Pembayaran ' + rp(v) + ' dicatat — ' + (pm == 'Tunai' ? 'kas tunai' : 'saldo bank') + ' berkurang otomatis & masuk laporan akuntansi', 4500); };
 }
 VW.keu = () => {
   const now = Date.now(), inv = S.sales.filter((s) => sOut(s) > 0).sort((a, b) => a.due - b.due), apl = S.ap.filter((a) => apOut(a) > 0).sort((a, b) => a.due - b.due);

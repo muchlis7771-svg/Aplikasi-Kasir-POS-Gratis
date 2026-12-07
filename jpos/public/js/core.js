@@ -280,7 +280,8 @@ const Ap = {
     const a = S.ap.find((x) => x.id == e.ap); if (!a) return;
     const amt = Math.min(e.amt, apOut(a)); if (amt <= 0) return;
     a.pa = (a.pa || 0) + amt;
-    jr(e, 'Bayar utang ' + a.sup, [['2102', amt, 0], [payAcc(e.m || 'Tunai'), 0, amt]]);
+    (a.ph = a.ph || []).push({ no: e.no, t: e.t, u: e.u, amt, m: e.m || 'Tunai' }); // riwayat pembayaran utang (tampil di Pembelian & Keuangan)
+    jr(e, 'Bayar utang ' + a.sup + (a.d ? ' · ' + a.d : ''), [['2102', amt, 0], [payAcc(e.m || 'Tunai'), 0, amt]]);
   },
   opn(e) {
     const p = prod(e.p); if (!p || !e.delta) return;

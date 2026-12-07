@@ -105,11 +105,11 @@ async function haPaySave(nk) { try { await haApi('/api/admin/pay', { method: 'PU
 async function haInv(id, op) { if (op == 'lunas' && !confirm('Tandai tagihan ini lunas dan perpanjang paket toko?')) return; try { await haApi('/api/admin/inv/' + id, { method: 'POST', body: JSON.stringify({ op }) }); toast(op == 'lunas' ? 'Lunas — paket toko diperpanjang' : 'Dibatalkan'); HAP = null; R(); haLoad(); } catch (e) { toast(e.message); } }
 
 /* ---------- Head Admin: lisensi sekali beli (kode serial) ---------- */
-let HAS = null;
-async function haLicLoad() { try { HAS = await haApi('/api/admin/serial'); } catch (e) { HAS = { err: e.message, list: [] }; } if (MODE == 'ha' && HA.tab == 'lic') R(); }
+let HASL = null;
+async function haLicLoad() { try { HASL = await haApi('/api/admin/serial'); } catch (e) { HASL = { err: e.message, list: [] }; } if (MODE == 'ha' && HA.tab == 'lic') R(); }
 function haLicView() {
-  if (!HAS) { haLicLoad(); return '<div class="cd mu">Memuat…</div>'; } if (HAS.err) return `<div class="cd rd">${esc(HAS.err)}</div>`;
-  const L = HAS.list || [], aktif = L.filter((x) => x.active);
+  if (!HASL) { haLicLoad(); return '<div class="cd mu">Memuat…</div>'; } if (HASL.err) return `<div class="cd rd">${esc(HASL.err)}</div>`;
+  const L = HASL.list || [], aktif = L.filter((x) => x.active);
   return kpi([['🔑 Kode aktif', aktif.length, L.length + ' total dibuat'], ['Aktivasi terpakai', L.reduce((a, x) => a + x.used, 0), 'dari ' + L.reduce((a, x) => a + x.acts, 0) + ' kuota'], ['Nilai kode aktif', rp(aktif.reduce((a, x) => a + x.price, 0)), 'belum termasuk yang nonaktif']])
     + `<div class="cd"><h3>🔑 Buat kode lisensi sekali bayar</h3><small class="mu">Satu kode berlaku untuk <b>jumlah aktivasi</b> (toko/perangkat) yang Anda tentukan. Harga paket bebas Anda tentukan sendiri per kode — biasanya makin banyak aktivasi, makin tinggi harganya.</small>
 <div class="fm2" style="margin-top:8px">
@@ -121,10 +121,10 @@ function haLicView() {
 <div class="cd"><h3>📋 Kode yang sudah dibuat</h3>${L.length ? L.map((v) => `<div class="row kvrow"><span><b class="sel">${esc(v.sn)}</b> <span class="chip ${v.active ? 'g' : ''}">${v.active ? 'Aktif' : 'Nonaktif'}</span><br><small class="mu">${esc(TIERNM(v.tier))} · ${v.used}/${v.acts} aktivasi · ${rp(v.price)}${v.note ? ' · ' + esc(v.note) : ''} · dibuat ${dstr(v.created)}</small></span><span class="r"><span class="wrap" style="flex-wrap:nowrap;justify-content:flex-end"><button class="gh" onclick="haLicShare('${esc(v.sn)}')">💬 Bagikan</button><button class="gh ${v.active ? 'd' : ''}" onclick="haLicTog('${esc(v.sn)}',${v.active ? 0 : 1})">${v.active ? 'Nonaktifkan' : 'Aktifkan'}</button></span></span></div>`).join('') : '<small class="mu">Belum ada kode dibuat.</small>'}</div>`;
 }
 async function haLicGen() {
-  try { const r = await haApi('/api/admin/serial', { method: 'POST', body: JSON.stringify({ tier: $('#lt').value, acts: $('#la').value, price: $('#lp').value, note: $('#ln').value }) }); toast('Kode dibuat: ' + r.sn); HAS = null; R(); } catch (e) { toast(e.message); }
+  try { const r = await haApi('/api/admin/serial', { method: 'POST', body: JSON.stringify({ tier: $('#lt').value, acts: $('#la').value, price: $('#lp').value, note: $('#ln').value }) }); toast('Kode dibuat: ' + r.sn); HASL = null; R(); } catch (e) { toast(e.message); }
 }
-async function haLicTog(sn, active) { try { await haApi('/api/admin/serial/' + sn, { method: 'PATCH', body: JSON.stringify({ active }) }); HAS = null; R(); } catch (e) { toast(e.message); } }
-function haLicShare(sn) { const v = (HAS.list || []).find((x) => x.sn == sn); if (!v) return; shareText('Lisensi J-POS', `Kode lisensi sekali bayar J-POS\nPaket: ${TIERNM(v.tier)}\nKode: ${v.sn}\nBerlaku untuk ${v.acts} aktivasi\nHarga: ${rp(v.price)}\n\nMasukkan kode ini di aplikasi J-POS lewat menu Akun > Aktivasi Lisensi.`); }
+async function haLicTog(sn, active) { try { await haApi('/api/admin/serial/' + sn, { method: 'PATCH', body: JSON.stringify({ active }) }); HASL = null; R(); } catch (e) { toast(e.message); } }
+function haLicShare(sn) { const v = (HASL.list || []).find((x) => x.sn == sn); if (!v) return; shareText('Lisensi J-POS', `Kode lisensi sekali bayar J-POS\nPaket: ${TIERNM(v.tier)}\nKode: ${v.sn}\nBerlaku untuk ${v.acts} aktivasi\nHarga: ${rp(v.price)}\n\nMasukkan kode ini di aplikasi J-POS lewat menu Akun > Aktivasi Lisensi.`); }
 
 /* ---------- Head Admin: komplain ---------- */
 let HAK = null, HAKF = '';

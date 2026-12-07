@@ -103,7 +103,7 @@ function poDetail(id) {
   const p = (S.po || []).find((x) => x.id == id); if (!p) return; const s = supOf(p.sup), can2 = p.st == 'dipesan' || p.st == 'sebagian';
   const m = modal(`<div class="row" style="margin:0"><h3 style="margin:0">${esc(p.no)}</h3><span class="chip ${POST[p.st][1]}">${POST[p.st][0]}</span></div><small class="mu">${esc(p.sn || '-')} · ${tstr(p.t)} · ${esc(p.u)}${p.eta ? ' · tiba ' + dstr(p.eta) : ''}</small>
 <div class="ov"><table><tr><th>Barang<th class="n">Pesan<th class="n">Terima<th class="n">Harga</tr>${p.L.map((l) => `<tr><td>${esc(l.n)}<td class="n">${l.q}<td class="n ${l.rq >= l.q ? 'gr' : l.rq ? 'or' : ''}">${l.rq}<td class="n">${rp(l.c)}</tr>`).join('')}</table></div>
-${row('Total pesanan', rp(poTot(p)), 'bo')}${p.rc && p.rc.length ? '<b>Riwayat penerimaan</b>' + p.rc.map((r) => `<div class="row"><small>${tstr(r.t)} · ${esc(r.u)}${r.inv ? ' · faktur ' + esc(r.inv) : ''} · ${esc(r.pay)}${r.ship ? ' · ongkir ' + rp(r.ship) : ''}${r.disc ? ' · diskon supplier ' + rp(r.disc) : ''}${r.bonus ? ' · ' + r.bonus + ' bonus barang' : ''}</small><b>${rp(r.tot)}</b></div>`).join('') : ''}${p.note ? `<small>Catatan: ${esc(p.note)}</small>` : ''}
+${row('Total pesanan', rp(poTot(p)), 'bo')}${p.rc && p.rc.length ? '<b>Riwayat penerimaan</b>' + p.rc.map((r) => `<div class="row"><small>${tstr(r.t)} · ${esc(r.u)}${r.inv ? ' · faktur ' + esc(r.inv) : ''} · ${esc(r.pay)}${r.ship ? ' · ongkir ' + rp(r.ship) : ''}${r.disc ? ' · diskon supplier ' + rp(r.disc) : ''}${r.bonus ? ' · ' + r.bonus + ' bonus barang' : ''}</small><b>${rp(r.tot)}</b></div>`).join('') : ''}${poPayH(p)}${p.note ? `<small>Catatan: ${esc(p.note)}</small>` : ''}
 <div class="wrap">${can2 ? '<button class="pr" id="b1" style="flex:1">📥 Terima barang</button>' : ''}<button class="gh a" id="b2">Bagikan PO</button>${s && s.ph ? `<a class="gh" style="text-decoration:none;color:inherit" href="https://wa.me/${esc(waNum(s.ph))}?text=${encodeURIComponent(poText(p))}" target="_blank" rel="noopener">Kirim WA</a>` : ''}${p.st == 'dipesan' ? '<button class="gh" id="b3">Edit</button><button class="gh d" id="b4">Batalkan</button>' : ''}<button class="gh" id="bx">Tutup</button></div>`, 'w');
   const g = (i) => $('#' + i, m);
   if (g('b1')) g('b1').onclick = () => { m.close(); rcvForm(id); };
@@ -113,6 +113,12 @@ ${row('Total pesanan', rp(poTot(p)), 'bo')}${p.rc && p.rc.length ? '<b>Riwayat p
   g('bx').onclick = () => m.close();
 }
 
+// status pembayaran PO: total dibayar saat terima barang + utang & cicilannya
+function poPayH(p) {
+  const rc = p.rc || []; if (!rc.length) return '';
+  const aps = S.ap.filter((a) => a.po == p.id || rc.some((r) => r.no == a.id)), utang = aps.reduce((t, a) => t + a.amt, 0), sisa = aps.reduce((t, a) => t + apOut(a), 0), tot = rc.reduce((t, r) => t + r.tot, 0);
+  return `<div class="cd" style="padding:10px"><b>💸 Pembayaran pembelian</b>${row('Total tagihan diterima', rp(tot))}${row('Dibayar (kas/bank)', rp(tot - sisa))}${sisa ? row('<span class="rd">Sisa utang</span>', rp(sisa)) : row('Status', '<span class="gr">Lunas</span>')}${aps.flatMap((a) => (a.ph || []).map((x) => row(`<small>${tstr(x.t)} · ${esc(x.m)} · ${esc(x.u || '')}</small>`, '<small>' + rp(x.amt) + '</small>'))).join('')}${aps.filter((a) => apOut(a) > 0).map((a) => `<button class="gh a" style="margin-top:6px" onclick="apayModal('${esc(a.id)}')">Bayar utang ${esc(a.d)} · ${rp(apOut(a))}</button>`).join('')}<small class="mu">Setiap pembayaran mengurangi kas/bank otomatis dan tercatat di Buku Kas, Jurnal, Neraca & Arus Kas.</small></div>`;
+}
 /* ---------- terima barang (bisa sebagian) ---------- */
 let RCB = []; // barang bonus dari supplier (gratis, boleh di luar daftar PO) untuk sesi terima barang berjalan
 function rcvForm(id) {
@@ -127,7 +133,7 @@ ${open.map((l, i) => `<div class="cd" style="padding:10px"><b>${esc(l.n)}</b> <s
 <small class="mu">Ongkir/biaya lain otomatis masuk ke HPP produk — dibagi ke semua barang yang diterima, porsi lebih besar ke barang yang margin-nya (selisih harga jual − harga beli) lebih besar, supaya barang bermargin tipis tidak ikut terbebani berat.</small>
 <select id="rpay"><option value="Tunai">Bayar tunai (kas)</option><option value="Transfer">Bayar transfer (bank)</option><option value="Kredit">Kredit — masuk utang usaha</option></select>
 <div id="rkr" style="display:none" class="fm2"><input id="rdp" type="number" placeholder="DP dibayar (opsional)"><select id="rdm"><option>Tunai</option><option>Transfer</option></select><input id="rtp" type="number" placeholder="Tempo (hari)" value="${p.tempo || (s && s.tempo) || 30}" style="grid-column:1/3"></div>
-<div class="row"><span>Total diterima</span><b id="rtot">-</b></div><button class="pr" id="ok">Terima & masukkan ke stok</button>`, 'w');
+<div class="row"><span>Total diterima</span><b id="rtot">-</b></div><small id="rbal" class="mu"></small><button class="pr" id="ok">Terima & masukkan ke stok</button>`, 'w');
   const prodOpts = () => actProds().map((x) => `<option value="${x.id}">${esc(x.n)}</option>`).join('');
   const drawBon = () => { $('#rbonlist', m).innerHTML = RCB.map((b, i) => `<div class="fm2" style="grid-template-columns:1fr 70px 30px;margin:4px 0"><select data-bi="${i}" data-bf="p">${prodOpts()}</select><input type="number" min="1" value="${b.q}" data-bi="${i}" data-bf="q"><button class="gh d" data-bdel="${i}">✕</button></div>`).join(''); $$('#rbonlist select', m).forEach((el, i) => (el.value = RCB[i].p)); };
   $('#rbadd', m).onclick = () => { const f = actProds()[0]; if (!f) return toast('Belum ada produk'); RCB.push({ p: f.id, q: 1 }); drawBon(); };
@@ -144,14 +150,16 @@ ${open.map((l, i) => `<div class="cd" style="padding:10px"><b>${esc(l.n)}</b> <s
     return t;
   };
   m.addEventListener('input', calcT); calcT();
-  $('#rpay', m).onchange = (e) => { $('#rkr', m).style.display = e.target.value == 'Kredit' ? 'grid' : 'none'; };
+  $('#rpay', m).onchange = (e) => { $('#rkr', m).style.display = e.target.value == 'Kredit' ? 'grid' : 'none'; rbal(); };
+  const rbal = () => { const k = $('#rpay', m).value == 'Kredit', ac = payAcc(k ? $('#rdm', m).value : $('#rpay', m).value), pay = k ? num($('#rdp', m).value) : calcT(), b = bal(ac), el = $('#rbal', m); if (el) el.innerHTML = pay > 0 ? `Dibayar sekarang <b>${rp(pay)}</b> dari ${ac == '1101' ? 'kas tunai' : 'bank'} (saldo ${rp(b)} → <b class="${b - pay < 0 ? 'rd' : ''}">${rp(b - pay)}</b>). Kas/bank berkurang otomatis & tercatat di laporan akuntansi.${k ? ' Sisanya masuk utang usaha.' : ''}` : k ? 'Seluruhnya masuk utang usaha; kas berkurang saat utang dibayar.' : ''; };
+  m.addEventListener('input', rbal); m.addEventListener('change', rbal); rbal();
   $('#ok', m).onclick = () => {
     const L = open.map((l, i) => ({ p: l.p, q: Math.min(num($('#rq' + i, m).value), l.q - l.rq), c: num($('#rc' + i, m).value) })).filter((x) => x.q > 0);
-    if (!L.length) return toast('Isi jumlah yang datang'); const k = $('#rpay', m).value == 'Kredit';
+    if (!L.length) return toast('Isi jumlah yang datang'); const k = $('#rpay', m).value == 'Kredit', pv = $('#rpay', m).value;
     const prevCo = {}; L.forEach((x) => (prevCo[x.p] = (prod(x.p) || {}).co || 0)); // HPP sebelum diterima → dipakai mendeteksi diskon supplier (beli lebih murah dari biasanya)
     const avgSel = $('#ravg', m);
     emit('rcv', { po: id, L, ship: num($('#rship', m).value), inv: $('#rinv', m).value.trim(), pay: $('#rpay', m).value, m: k ? $('#rdm', m).value : $('#rpay', m).value, dp: k ? num($('#rdp', m).value) : 0, tempo: k ? num($('#rtp', m).value) || 30 : 0, avg: avgSel ? avgSel.value : 'w', discPct: num($('#rdpct', m).value), discRp: num($('#rdrp', m).value), bonus: RCB.filter((b) => b.p && b.q > 0) });
-    m.close(); toast('Barang diterima — stok & jurnal diperbarui'); R();
+    m.close(); toast(k ? 'Barang diterima — stok naik, utang usaha tercatat' : 'Barang diterima — stok naik, ' + (pv == 'Tunai' ? 'kas tunai' : 'saldo bank') + ' berkurang otomatis & masuk laporan akuntansi', 4500); R();
     const promo = L.map((x) => { const p = prod(x.p); if (!p) return null; const save = prevCo[x.p] - x.c; return save > 0 ? { id: x.p, n: p.n, save, pr: p.pr, co: p.co } : null; }).filter(Boolean);
     if (promo.length) promoPass(promo);
   };
