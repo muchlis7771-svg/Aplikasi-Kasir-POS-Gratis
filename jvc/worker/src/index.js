@@ -243,6 +243,7 @@ export class Hub extends DurableObject {
     for (const col of ["source TEXT DEFAULT ''", 'views INTEGER NOT NULL DEFAULT 0', "payout_method TEXT DEFAULT ''", "payout_provider TEXT DEFAULT ''",
       "payout_number TEXT DEFAULT ''", "payout_name TEXT DEFAULT ''"]) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} } // sudah ada
     for (const col of ['rate INTEGER', 'published INTEGER NOT NULL DEFAULT 1', 'in_feed INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE clips ADD COLUMN ' + col); } catch {} }
+    try { this.sqlApi.exec('ALTER TABLE media ADD COLUMN archived INTEGER NOT NULL DEFAULT 0'); } catch {} // 1 = video asli sudah diclipper, dihapus otomatis saat potongan terakhir hilang
     for (const col of ['xp INTEGER NOT NULL DEFAULT 0', 'free_watch INTEGER NOT NULL DEFAULT 0', 'cam_rate INTEGER NOT NULL DEFAULT 0', 'lat REAL', 'lng REAL', "loc_district TEXT NOT NULL DEFAULT ''",
       "loc_city TEXT NOT NULL DEFAULT ''", "loc_province TEXT NOT NULL DEFAULT ''", 'loc_hidden INTEGER NOT NULL DEFAULT 0', 'ref_by INTEGER', 'ref_paid INTEGER NOT NULL DEFAULT 0', 'bonus_tokens INTEGER NOT NULL DEFAULT 0', 'bonus_earnings INTEGER NOT NULL DEFAULT 0', 'loc_at INTEGER NOT NULL DEFAULT 0', "loc_src TEXT NOT NULL DEFAULT ''", 'free_access INTEGER NOT NULL DEFAULT 0']) { try { this.sqlApi.exec('ALTER TABLE users ADD COLUMN ' + col); } catch {} }
     for (const col of ['bg INTEGER NOT NULL DEFAULT 0', "video TEXT NOT NULL DEFAULT ''", 'font INTEGER NOT NULL DEFAULT 0', "privacy TEXT NOT NULL DEFAULT 'public'"]) { try { this.sqlApi.exec('ALTER TABLE statuses ADD COLUMN ' + col); } catch {} }
@@ -673,7 +674,7 @@ export class Hub extends DurableObject {
     }
     if ((r = /^\/liver\/clips\/(\d+)$/.exec(p))) {
       const c = this.one('SELECT * FROM clips WHERE id=? AND liver_id=?', +r[1], me.id); if (!c || me.role !== 'liver') fail('Video tidak ditemukan', 404);
-      if (m === 'DELETE') { this.run('DELETE FROM clips WHERE id=?', c.id); this.emitAll('lives:changed'); return { ok: 1 }; }
+      if (m === 'DELETE') { this.run('DELETE FROM clips WHERE id=?', c.id); await this.gcMedia(); this.emitAll('lives:changed'); return { ok: 1 }; }
       if (m === 'PUT') {
         const rate = parseInt(body.rate);
         if (!(rate >= 1 && rate <= Math.max(1, this.num('max_rate')))) fail(`Tarif 1 - ${this.num('max_rate')} token/menit`);
@@ -1018,7 +1019,7 @@ export class Hub extends DurableObject {
     }
     if ((r = /^\/series\/(\d+)$/.exec(p))) {
       const x = this.one('SELECT * FROM series WHERE id=?', +r[1]); if (!x) fail('Drama tidak ditemukan', 404);
-      if (m === 'DELETE') { this.run('DELETE FROM episodes WHERE series_id=?', x.id); this.run('DELETE FROM series WHERE id=?', x.id); return { ok: 1 }; }
+      if (m === 'DELETE') { this.run('DELETE FROM episodes WHERE series_id=?', x.id); this.run('DELETE FROM series WHERE id=?', x.id); this.gcMedia(); return { ok: 1 }; }
       const f = fields({ ...x, ...b, published: 'published' in b ? b.published : x.published }); if (!f.title) fail('Judul wajib diisi');
       this.run('UPDATE series SET title=?,synopsis=?,genre=?,total_eps=?,free_eps=?,ep_price=?,full_price=?,published=? WHERE id=?', f.title, f.synopsis, f.genre, f.total_eps, f.free_eps, f.ep_price, f.full_price, f.published, x.id);
       if (typeof b.poster === 'string' && b.poster.startsWith('data:image/') && b.poster.length < 4e5) this.run('UPDATE series SET poster=? WHERE id=?', b.poster, x.id);
@@ -1038,11 +1039,12 @@ export class Hub extends DurableObject {
         ids.push(this.insert('INSERT INTO episodes(series_id,ep_no,title,media_id,start_s,end_s,thumb,created_at) VALUES(?,?,?,?,?,?,?,?)', x.id, ep, title || `Episode ${ep}`, mid, st, en, thumb, now()));
       }
       if (x.total_eps && no > x.total_eps) this.run('UPDATE series SET total_eps=? WHERE id=?', no, x.id);
+      this.gcMedia();
       return { ids };
     }
     if ((r = /^\/series\/(\d+)\/episodes\/(\d+)$/.exec(p))) {
       const e = this.one('SELECT * FROM episodes WHERE id=? AND series_id=?', +r[2], +r[1]); if (!e) fail('Episode tidak ditemukan', 404);
-      if (m === 'DELETE') { this.run('DELETE FROM episodes WHERE id=?', e.id); return { ok: 1 }; }
+      if (m === 'DELETE') { this.run('DELETE FROM episodes WHERE id=?', e.id); this.gcMedia(); return { ok: 1 }; }
       if (b.title != null) this.run('UPDATE episodes SET title=? WHERE id=?', String(b.title).slice(0, 100), e.id);
       if (typeof b.thumb === 'string' && b.thumb.startsWith('data:image/') && b.thumb.length < 2e5) this.run('UPDATE episodes SET thumb=? WHERE id=?', b.thumb, e.id);
       if (parseInt(b.ep_no) > 0 && parseInt(b.ep_no) !== e.ep_no) {
@@ -1207,6 +1209,12 @@ export class Hub extends DurableObject {
     this.emitAdmin('withdraw');
     return { user: this.selfUser(this.getUser(u.id)) };
   }
+  // hapus video asli yang sudah diclipper bila tidak ada lagi potongan/episode yang memakainya
+  gcMedia() {
+    const rows = this.all('SELECT id,key FROM media WHERE archived=1 AND NOT EXISTS(SELECT 1 FROM clips c WHERE c.media_id=media.id) AND NOT EXISTS(SELECT 1 FROM episodes e WHERE e.media_id=media.id)');
+    for (const md of rows) this.run('DELETE FROM media WHERE id=?', md.id);
+    return Promise.all(rows.map((md) => this.env.MEDIA.delete(md.key).catch(() => {})));
+  }
   async adminRoute(p, m, b, q) {
     let r;
     if (p.startsWith('/series')) { const out = this.seriesAdmin(p, m, b); if (out) return out; }
@@ -1344,7 +1352,7 @@ export class Hub extends DurableObject {
       return { ok: 1 };
     }
     if (p === '/media' && m === 'GET') {
-      const media = this.all("SELECT m.id,m.key,m.kind,m.title,m.size,m.duration,m.status,m.created_at,u.name owner_name FROM media m LEFT JOIN users u ON u.id=m.owner_id WHERE m.status='ready' ORDER BY m.id DESC LIMIT 200");
+      const media = this.all("SELECT m.id,m.key,m.kind,m.title,m.size,m.duration,m.status,m.archived,m.created_at,u.name owner_name FROM media m LEFT JOIN users u ON u.id=m.owner_id WHERE m.status='ready' ORDER BY m.id DESC LIMIT 200");
       const clips = this.all('SELECT c.id,c.media_id,c.liver_id,c.title,c.start_s,c.end_s,c.kind,c.views,c.rate,c.published,c.in_feed,(length(c.thumb)>0) has_thumb,c.thumb,c.created_at,u.name liver_name FROM clips c LEFT JOIN users u ON u.id=c.liver_id ORDER BY c.id');
       return { media: media.map((x) => ({ ...x, clips: clips.filter((c) => c.media_id === x.id) })),
         livers: this.all("SELECT id,name FROM users WHERE role='liver' AND banned=0 ORDER BY name"), channels: this.channelList(true), rec_rate: this.num('rec_rate') };
@@ -1353,6 +1361,10 @@ export class Hub extends DurableObject {
       const md = this.one('SELECT * FROM media WHERE id=?', +r[1]); if (!md) fail('Video tidak ditemukan', 404);
       const t = randHex(16); this.tickets.set(t, { uid: 0, key: md.key, billKey: null, exp: now() + 48 * 3600e3 });
       return { url: `/media/${encodeURIComponent(md.key)}?ticket=${t}` };
+    }
+    if ((r = /^\/media\/(\d+)\/archive$/.exec(p)) && m === 'POST') { // video asli selesai diclipper: sembunyikan & hapus saat tak dipakai lagi
+      this.run('UPDATE media SET archived=1 WHERE id=?', +r[1]); await this.gcMedia();
+      return { ok: 1, deleted: !this.one('SELECT id FROM media WHERE id=?', +r[1]) };
     }
     if ((r = /^\/media\/(\d+)$/.exec(p)) && m === 'DELETE') {
       const md = this.one('SELECT * FROM media WHERE id=?', +r[1]); if (!md) fail('Video tidak ditemukan', 404);
@@ -1392,14 +1404,14 @@ export class Hub extends DurableObject {
       this.emitAll('lives:changed');
       return { ids };
     }
-    if ((r = /^\/clips\/(\d+)$/.exec(p)) && m === 'DELETE') { this.run('DELETE FROM clips WHERE id=?', +r[1]); return { ok: 1 }; }
+    if ((r = /^\/clips\/(\d+)$/.exec(p)) && m === 'DELETE') { this.run('DELETE FROM clips WHERE id=?', +r[1]); await this.gcMedia(); this.emitAll('lives:changed'); return { ok: 1 }; }
     if (p === '/clips/bulk' && m === 'POST') { // ubah banyak potongan sekaligus
       const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter((x) => x > 0).slice(0, 2000); if (!ids.length) fail('Pilih potongan dulu');
       const ph = ids.map(() => '?').join(',');
       const act = String(b.action || '');
       if (act === 'publish' || act === 'hide') this.run(`UPDATE clips SET published=? WHERE id IN (${ph})`, act === 'publish' ? 1 : 0, ...ids);
       else if (act === 'feed_on' || act === 'feed_off') this.run(`UPDATE clips SET in_feed=?${act === 'feed_on' ? ', published=1' : ''} WHERE id IN (${ph})`, act === 'feed_on' ? 1 : 0, ...ids);
-      else if (act === 'delete') this.run(`DELETE FROM clips WHERE id IN (${ph})`, ...ids);
+      else if (act === 'delete') { this.run(`DELETE FROM clips WHERE id IN (${ph})`, ...ids); await this.gcMedia(); }
       else if (act === 'edit') {
         if ('liver_id' in b) { const owner = b.liver_id ? this.one("SELECT id FROM users WHERE id=? AND role IN ('liver','channel')", +b.liver_id) : null; this.run(`UPDATE clips SET liver_id=? WHERE id IN (${ph})`, owner ? owner.id : null, ...ids); }
         if ('rate' in b) this.run(`UPDATE clips SET rate=? WHERE id IN (${ph})`, parseInt(b.rate) > 0 ? Math.min(1000, parseInt(b.rate)) : null, ...ids);

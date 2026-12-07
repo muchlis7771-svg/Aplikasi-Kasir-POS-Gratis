@@ -388,15 +388,15 @@ function deco3d(root = document) {
 }
 { let q = 0; new MutationObserver(() => { if (q) return; q = requestAnimationFrame(() => { q = 0; deco3d(); }); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true }); }
 const ROUTE_ICO = { nearby: 'pin', dramas: 'tv', drama: 'tv', 'admin-drama': 'tv', home: 'home', status: 'play', rank: 'trophy', people: 'users', chats: 'chat', wallet: 'coin', profile: 'user', studio: 'video', earnings: 'wallet',
-  admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear', 'admin-profit': 'wallet', 'admin-lives': 'live' };
+  admin: 'chart', 'admin-users': 'users', 'admin-orders': 'receipt', 'admin-media': 'film', 'admin-clipper': 'film', 'admin-withdrawals': 'cash', 'admin-sessions': 'clock', 'admin-settings': 'gear', 'admin-profit': 'wallet', 'admin-lives': 'live' };
 const NAV = {
   visitor: [['home', '🏠', 'Beranda'], ['dramas', '🎞️', 'Drama'], ['status', '📝', 'Feed'], ['nearby', '📍', 'Terdekat'], ['rank', '🏆', 'Peringkat'], ['people', '💞', 'Cari Teman'], ['chats', '💬', 'Chat'], ['wallet', '🪙', 'Token'], ['profile', '👤', 'Profil']],
   liver: [['studio', '🎥', 'Studio'], ['home', '🏠', 'Beranda'], ['dramas', '🎞️', 'Drama'], ['status', '📝', 'Feed'], ['nearby', '📍', 'Terdekat'], ['rank', '🏆', 'Peringkat'], ['chats', '💬', 'Chat'], ['earnings', '💰', 'Pendapatan'], ['profile', '👤', 'Profil']],
-  admin: [['admin', '📊', 'Dashboard'], ['admin-users', '👥', 'Pengguna'], ['admin-orders', '🧾', 'Pesanan'], ['chats', '💬', 'Chat'], ['admin-media', '🎬', 'Video']],
+  admin: [['admin', '📊', 'Dashboard'], ['admin-users', '👥', 'Pengguna'], ['admin-orders', '🧾', 'Pesanan'], ['chats', '💬', 'Chat'], ['admin-clipper', '✂️', 'Clipper'], ['admin-media', '🎬', 'Video']],
 };
 function shell(content) {
   const nav = NAV[S.me.role];
-  const TONE = { nearby: 'red', dramas: 'violet', 'admin-drama': 'violet', home: 'pink', status: 'cyan', rank: 'amber', people: 'red', chats: 'blue', wallet: 'amber', profile: 'violet', studio: 'pink', earnings: 'green', admin: 'blue', 'admin-users': 'cyan', 'admin-orders': 'amber', 'admin-media': 'violet', 'admin-withdrawals': 'green', 'admin-sessions': 'slate', 'admin-settings': 'slate', 'admin-profit': 'green', 'admin-lives': 'red' };
+  const TONE = { nearby: 'red', dramas: 'violet', 'admin-drama': 'violet', home: 'pink', status: 'cyan', rank: 'amber', people: 'red', chats: 'blue', wallet: 'amber', profile: 'violet', studio: 'pink', earnings: 'green', admin: 'blue', 'admin-users': 'cyan', 'admin-orders': 'amber', 'admin-media': 'violet', 'admin-clipper': 'pink', 'admin-withdrawals': 'green', 'admin-sessions': 'slate', 'admin-settings': 'slate', 'admin-profit': 'green', 'admin-lives': 'red' };
   const link = ([r, i, t]) => `<a href="#/${r}" data-r="${r}"><span class="ico">${ICO[ROUTE_ICO[r]] ? I3(ROUTE_ICO[r], TONE[r] || 'pink', 'nv') : i}</span><span>${t}</span>${r === 'chats' ? '<span class="badge unread hidden"></span>' : ''}</a>`;
   return `<div class="topbar"><div class="brand"><div class="logo">▶</div>${esc(S.cfg?.app_name || 'JVC')}</div>
       <div class="row">${S.me.role === 'visitor' ? `<a href="#/wallet" class="chip token tokchip">🪙 ${fmtNum(S.me.tokens)}</a>` : ''}${S.me.role === 'liver' ? `<a href="#/earnings" class="chip token earnchip">💰 ${fmtNum(S.me.earnings)}</a>` : ''}<a href="#/profile">${avatar(S.me, 'sm')}</a></div></div>
@@ -437,7 +437,7 @@ window.jvcBack = () => {
 };
 // Usap dari atas ke bawah untuk memuat ulang (dashboard user & liver, feed, drama, dll.)
 const PTR = {
-  routes: ['home', 'studio', 'status', 'dramas', 'nearby', 'people', 'rank', 'earnings', 'wallet', 'chats', 'profile', 'recs', 'admin', 'admin-users', 'admin-orders', 'admin-media', 'admin-drama', 'admin-lives', 'admin-profit'],
+  routes: ['home', 'studio', 'status', 'dramas', 'nearby', 'people', 'rank', 'earnings', 'wallet', 'chats', 'profile', 'recs', 'admin', 'admin-users', 'admin-orders', 'admin-media', 'admin-clipper', 'admin-drama', 'admin-lives', 'admin-profit'],
   init() {
     let y0 = null, dy = 0, el = null;
     const ok = () => S.me && this.routes.includes(S.route) && window.scrollY <= 0 && !$('.modal-bg') && !$('.sview') && !Live.hosting;
@@ -803,7 +803,7 @@ function dramaForm(x, done) {
 }
 async function dramaLibrary(sid, done) {
   const { media } = await api('/admin/media');
-  const rows = media.flatMap((m) => [{ k: 'm' + m.id, media_id: m.id, title: m.title || 'Video', dur: m.duration, kind: 'Video utuh' }, ...m.clips.map((c) => ({ k: 'c' + c.id, clip_id: c.id, title: c.title, dur: c.end_s - c.start_s, kind: 'Klip hasil potong' }))]);
+  const rows = media.flatMap((m) => [...(m.archived ? [] : [{ k: 'm' + m.id, media_id: m.id, title: m.title || 'Video', dur: m.duration, kind: 'Video utuh' }]), ...m.clips.map((c) => ({ k: 'c' + c.id, clip_id: c.id, title: c.title, dur: c.end_s - c.start_s, kind: 'Klip hasil potong' }))]);
   let picked = [];
   modal(`<h2>🎬 Ambil dari video / klip tersimpan</h2><p class="small muted" style="margin-top:-6px">Centang sesuai urutan episode. Urutan centang = urutan episode.</p>
     <input class="input" id="dlq" placeholder="Cari judul…" style="margin-bottom:8px">
@@ -2449,64 +2449,100 @@ VIEWS['admin-sessions'] = async () => {
     <td>${fmtTime(s.started_at)}</td><td>${s.kind === 'call' ? '📹 Call' : '🔴 Live'}</td><td>${esc(s.liver_name)}</td><td>${esc(s.payer_name || '-')}</td><td>${s.minutes}</td><td>${s.free_minutes}</td><td>🪙 ${s.tokens}</td></tr>`).join('')}</table>` : '<div class="empty">Belum ada sesi.</div>'}</div>`;
 };
 // Headadmin: upload video panjang/sedang, potong jadi beberapa cuplikan (tanpa re-encode: cuplikan = rentang waktu)
-VIEWS['admin-media'] = async (openId) => {
-  const { media, livers, channels = [], rec_rate } = await api('/admin/media');
+VIEWS['admin-media'] = (openId) => adminMediaPage(openId, false);
+VIEWS['admin-clipper'] = (openId) => adminMediaPage(openId, true);
+// simpan potongan dalam beberapa kiriman (server menerima 2000 per kiriman), lalu hapus video asli
+async function saveClips(mediaId, clips, onProg) {
+  for (let i = 0; i < clips.length; i += 2000) { onProg?.(i, clips.length); await api('/admin/clips', { body: { media_id: mediaId, clips: clips.slice(i, i + 2000) } }); }
+  if (clips.length) await api(`/admin/media/${mediaId}/archive`, { body: {} }).catch(() => {});
+}
+async function adminMediaPage(openId, clipper) {
+  const route = clipper ? 'admin-clipper' : 'admin-media';
+  const res = await api('/admin/media'), { livers, channels = [], rec_rate } = res;
+  const media = clipper ? res.media : res.media.filter((m) => m.clips.length);
+  const sources = res.media.filter((m) => !m.archived);
   const liverOpts = (sel) => `<option value="">JVC (resmi)</option>${channels.length ? `<optgroup label="📺 Kanal video">${channels.map((l) => `<option value="${l.id}" ${+sel === l.id ? 'selected' : ''}>📺 ${esc(l.name)}${l.hidden ? ' (disembunyikan)' : ''}</option>`).join('')}</optgroup>` : ''}
     <optgroup label="🎥 Liver (dapat token)">${livers.map((l) => `<option value="${l.id}" ${+sel === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</optgroup>`;
   liverOpts.rate = rec_rate;
   liverOpts.picker = (id, sel = []) => ownerPicker(id, channels, livers, sel);
   liverOpts.hostIds = channels.filter((c) => c.free).map((c) => c.id);
-  $('#main').innerHTML = `<h1>Video, Kanal &amp; Pemotongan</h1>
+  const clipRows = (m) => m.clips.length ? `<div class="tblwrap" style="margin-top:10px"><table class="tbl"><tr><th class="ckcol"><input type="checkbox" class="ck" data-ckall="${m.id}" title="Pilih semua"></th><th>Potongan</th><th>Rentang</th><th>Durasi</th><th>Tampil di</th><th>🪙/mnt</th><th>Ditonton</th><th>Status</th><th></th></tr>${m.clips.map((c) => `<tr class="${c.published ? '' : 'draft'}"><td class="ckcol"><input type="checkbox" class="ck" data-ck="${c.id}" data-m="${m.id}"></td><td>${esc(c.title)}</td><td>${fmtDur(c.start_s)} – ${fmtDur(c.end_s)}</td><td>${fmtDur(c.end_s - c.start_s)}</td><td>${esc(c.liver_name || 'JVC')}</td><td>${c.rate || `<span class="muted">${rec_rate}</span>`}</td><td>${c.views}</td><td><div class="row" style="gap:4px;flex-wrap:wrap">${c.published ? '<span class="chip pub">Tayang</span>' : '<span class="chip draftc">Disembunyikan</span>'}${c.published && c.in_feed ? '<span class="chip feedc">Di Feed</span>' : ''}</div></td>
+      <td class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm ${c.published ? 'ghost' : 'primary'}" data-pub="${c.id}" data-v="${c.published ? 0 : 1}">${c.published ? 'Sembunyikan' : 'Tampilkan'}</button>
+      ${c.published ? `<button class="btn sm ghost" data-feed="${c.id}" data-v="${c.in_feed ? 0 : 1}">${c.in_feed ? 'Keluarkan dari Feed' : 'Bagikan ke Feed'}</button>` : ''}<button class="btn sm ghost" data-edc="${c.id}">Ubah</button><button class="btn sm ghost" data-delc="${c.id}">Hapus</button></td></tr>`).join('')}</table></div>` : '<div class="small muted" style="margin-top:8px">Belum ada potongan.</div>';
+  const resultCards = (list) => list.map((m) => `<div class="card" style="margin-bottom:12px"><div class="row between wrap"><div><b>${esc(m.title || 'Tanpa judul')}</b>
+      <div class="small muted">${m.archived ? '✂️ Hasil clipper' : m.kind === 'live' ? '⏺ Rekaman live' : '⬆️ Upload'} · ${m.clips.length} potongan · total ${fmtDur(m.duration)}${m.archived ? '' : ` · ${(m.size / 1048576).toFixed(1)} MB`} · ${fmtTime(m.created_at)}</div></div>
+      <div class="row" style="gap:6px">${clipper && !m.archived ? `<button class="btn sm primary" data-cut="${m.id}">✂️ Potong lagi</button>` : ''}${m.clips.length ? `<button class="btn sm" data-mkdrama="${m.id}">🎞️ Jadikan drama</button>` : ''}<button class="btn sm ghost" data-delm="${m.id}">Hapus semua</button></div></div>
+      ${clipRows(m)}</div>`).join('');
+  if (clipper) {
+    const waiting = sources.filter((m) => !m.clips.length), done = res.media.filter((m) => m.clips.length);
+    $('#main').innerHTML = `<h1>✂️ Clipper</h1>
+    <p class="muted">Pilih video dari file manager, potong per detik / per menit, dengan AI, atau manual. Hasil potongan langsung bisa ditampilkan, disembunyikan, dihapus, dijadikan drama, atau diposting di kanal / Host Hiburan / liver. Video ini selalu berlabel <b>REKAMAN/CUPLIKAN</b>, bukan siaran langsung. Setelah dipotong, <b>video asli dihapus dari daftar</b>: filenya hanya disimpan selama masih ada potongan / episode yang memakainya, dan terhapus otomatis begitu potongan terakhir dihapus.</p>
+    <div class="card"><h3>1. Pilih video</h3>
+      <div class="field"><label>File video dari file manager (mp4/webm/mov/mkv)</label><input type="file" accept="video/mp4,video/webm,video/quicktime,video/3gpp,video/x-matroska,.mp4,.webm,.mov,.3gp,.mkv,.m4v" id="vf" class="input"></div>
+      <div class="field"><label>Judul</label><input class="input" id="vt" placeholder="Judul video"></div>
+      <h3 style="margin-top:6px">2. Cara memotong</h3>
+      <div class="cutmode" id="vmode" style="grid-template-columns:repeat(3,1fr)"><button type="button" class="on" data-vm="auto">⏱ Detik/menit</button><button type="button" data-vm="ai">✨ AI</button><button type="button" data-vm="man">✂️ Manual</button></div>
+      <div class="field" id="vauto"><label>Potong tiap</label><div class="row" style="gap:6px"><input class="input" type="number" id="va" min="1" value="30"><select id="vau" class="unitsel"><option value="1" selected>detik</option><option value="60">menit</option></select></div><div class="small muted" id="vprev"></div></div>
+      <div class="small muted hidden" id="vmhint" style="margin:6px 0 10px">Setelah upload selesai, editor potong terbuka otomatis.</div>
+      <div id="vopts"><h3 style="margin-top:6px">3. Tampilkan di mana</h3>
+      ${liverOpts.picker('vl', [''])}
+      <div class="field"><label>Tarif token/menit (kosong = default ${rec_rate}; Host Hiburan selalu gratis)</label><input class="input" type="number" id="vr" min="1" placeholder="default ${rec_rate}"></div>
+      <div class="pubopts"><label class="check"><input type="checkbox" id="vpub" checked> <b>Langsung tampil</b> untuk semua user (hapus centang = disembunyikan dulu)</label>
+      <label class="check"><input type="checkbox" id="vfeed"> Bagikan juga ke <b>Feed</b></label></div></div>
+      <button class="btn primary block" id="vu" style="margin-top:10px">⬆️ Upload &amp; potong</button><div class="small muted" id="vp" style="margin-top:8px"></div></div>
+    ${waiting.length ? `<div class="section"><h2>Menunggu dipotong</h2></div>${waiting.map((m) => `<div class="card row between wrap" style="margin-bottom:10px"><div><b>${esc(m.title || 'Tanpa judul')}</b><div class="small muted">${m.kind === 'live' ? '⏺ Rekaman live' : '⬆️ Upload'} · ${fmtDur(m.duration)} · ${(m.size / 1048576).toFixed(1)} MB</div></div>
+      <div class="row" style="gap:6px"><button class="btn sm primary" data-cut="${m.id}">✂️ Potong</button><button class="btn sm ghost" data-delm="${m.id}">Hapus</button></div></div>`).join('')}` : ''}
+    <div class="section"><h2>Hasil potongan</h2></div>
+    ${done.length ? resultCards(done) : '<div class="card empty"><div class="big">✂️</div>Belum ada hasil potongan.</div>'}`;
+  } else $('#main').innerHTML = `<h1>Video &amp; Kanal</h1>
     <div class="card" style="margin-bottom:14px"><div class="row between wrap"><h3 style="margin:0">📺 Kanal video resmi</h3><button class="btn sm primary" id="chNew">+ Kanal baru</button></div>
       <p class="small muted">Centang <b>Host Hiburan</b> agar video kanal gratis ditonton (tampil di bagian "Host Hiburan" di Beranda). Kanal adalah akun resmi berisi video unggahan Headadmin (nama samaran boleh). Di aplikasi kanal selalu berlabel <b>KANAL VIDEO</b>, tidak pernah tampil online/live dan tidak bisa di-video call atau dichat. Token dari video kanal masuk ke Headadmin.</p>
       ${channels.length ? `<div class="tblwrap"><table class="tbl"><tr><th>Kanal</th><th>Video</th><th>Ditonton</th><th>Status</th><th></th></tr>${channels.map((c) => `<tr><td>📺 ${esc(c.name)}</td><td>${c.clips}</td><td>${c.views}</td><td>${c.hidden ? 'Disembunyikan' : 'Tampil'}${c.free ? ' · 🎁 Gratis' : ''}</td><td><button class="btn sm ghost" data-ched="${c.id}">Ubah</button></td></tr>`).join('')}</table></div>` : '<div class="small muted">Belum ada kanal. Buat misalnya "JVC Pilihan".</div>'}</div>
     ${await rbAdminCard(channels, media.flatMap((m) => m.clips))}
-    <p class="muted">Upload video panjang atau sedang, lalu potong menjadi beberapa cuplikan. Di aplikasi, video ini selalu diberi label <b>REKAMAN/CUPLIKAN</b> (bukan siaran langsung). Pengunjung menonton gratis ${S.cfg.rec_free_minutes} menit/hari, lalu 🪙 ${S.cfg.rec_rate} token/menit (atur di Pengaturan).</p>
-    <div class="card"><h3>⬆️ Upload video</h3>
-      <div class="field"><label>File video (mp4/webm)</label><input type="file" accept="video/mp4,video/webm,video/quicktime,video/3gpp,video/x-matroska,.mp4,.webm,.mov,.3gp,.mkv,.m4v" id="vf" class="input"></div>
-      <div class="grid g2"><div class="field"><label>Judul</label><input class="input" id="vt" placeholder="Judul video"></div>
-      </div>
-      ${liverOpts.picker('vl', [''])}
-      <div class="grid g2"><div class="field"><label>Potong otomatis tiap ... (kosongkan = potong manual)</label><div class="row" style="gap:6px"><input class="input" type="number" id="va" min="1" placeholder="contoh: 30"><select id="vau" class="unitsel"><option value="1" selected>detik</option><option value="60">menit</option></select></div></div>
-      <div class="field"><label>Tarif token/menit video ini</label><input class="input" type="number" id="vr" min="1" placeholder="default ${rec_rate}"></div></div>
-      <button class="btn primary block" id="vu">Upload</button><div class="small muted" id="vp" style="margin-top:8px"></div></div>
+    <div class="row between wrap" style="margin:6px 0"><p class="muted" style="margin:0">Upload dan potong video sekarang ada di menu <b>✂️ Clipper</b>. Di sini daftar video yang sudah tayang / disembunyikan.</p><a class="btn sm primary" href="#/admin-clipper">✂️ Buka Clipper</a></div>
     <div class="section"><h2>Daftar video</h2></div>
-    ${media.length ? media.map((m) => `<div class="card" style="margin-bottom:12px"><div class="row between wrap"><div><b>${esc(m.title || 'Tanpa judul')}</b>
-      <div class="small muted">${m.kind === 'live' ? '⏺ Rekaman live' : '⬆️ Upload'} · ${esc(m.owner_name || '')} · ${fmtDur(m.duration)} · ${(m.size / 1048576).toFixed(1)} MB · ${fmtTime(m.created_at)}</div></div>
-      <div class="row" style="gap:6px"><button class="btn sm primary" data-cut="${m.id}">✂️ Potong</button>${m.clips.length ? `<button class="btn sm" data-mkdrama="${m.id}">🎞️ Jadikan drama</button>` : ''}<button class="btn sm ghost" data-delm="${m.id}">Hapus</button></div></div>
-      ${m.clips.length ? `<div class="tblwrap" style="margin-top:10px"><table class="tbl"><tr><th class="ckcol"><input type="checkbox" class="ck" data-ckall="${m.id}" title="Pilih semua"></th><th>Potongan</th><th>Rentang</th><th>Tampil di</th><th>🪙/mnt</th><th>Ditonton</th><th>Status</th><th></th></tr>${m.clips.map((c) => `<tr class="${c.published ? '' : 'draft'}"><td class="ckcol"><input type="checkbox" class="ck" data-ck="${c.id}" data-m="${m.id}"></td><td>${esc(c.title)}</td><td>${fmtDur(c.start_s)} – ${fmtDur(c.end_s)}</td><td>${esc(c.liver_name || 'JVC')}</td><td>${c.rate || `<span class="muted">${rec_rate}</span>`}</td><td>${c.views}</td><td><div class="row" style="gap:4px;flex-wrap:wrap">${c.published ? '<span class="chip pub">Tayang</span>' : '<span class="chip draftc">Draf</span>'}${c.published && c.in_feed ? '<span class="chip feedc">Di Feed</span>' : ''}</div></td>
-      <td class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm ${c.published ? 'ghost' : 'primary'}" data-pub="${c.id}" data-v="${c.published ? 0 : 1}">${c.published ? 'Sembunyikan' : 'Publikasikan'}</button>
-      ${c.published ? `<button class="btn sm ghost" data-feed="${c.id}" data-v="${c.in_feed ? 0 : 1}">${c.in_feed ? 'Keluarkan dari Feed' : 'Bagikan ke Feed'}</button>` : ''}<button class="btn sm ghost" data-edc="${c.id}">Ubah</button><button class="btn sm ghost" data-delc="${c.id}">Hapus</button></td></tr>`).join('')}</table></div>` : '<div class="small muted" style="margin-top:8px">Belum ada cuplikan.</div>'}</div>`).join('')
-      : '<div class="card empty"><div class="big">🎬</div>Belum ada video.</div>'}`;
-  $('#vu').onclick = async () => {
-    const f = $('#vf').files[0]; if (!f) return toast('Pilih file video dulu', 'err');
-    const btn = $('#vu'); btn.disabled = true; btn.textContent = 'Sedang mengupload…';
-    const ui = upUI($('#vp'), `Mengupload ${f.name}`);
-    try {
-      const metaP = videoMeta(f);
-      const title = $('#vt').value || f.name.replace(/\.[^.]+$/, '');
-      const id = await uploadMedia(f, { title, info: metaP }, (p, i) => ui.set(p, i), { ctl: ui.ctl });
-      const meta = await metaP; ui.done('Upload selesai ✓');
-      const every = +$('#va').value * +$('#vau').value, owners = pickedOwners(document, 'vl'), rate = +$('#vr').value || null;
-      if (every > 0 && meta.duration > 0) {
+    ${media.length ? resultCards(media) : '<div class="card empty"><div class="big">🎬</div>Belum ada video. Upload &amp; potong di ✂️ Clipper.</div>'}`;
+  if (clipper) {
+    let vmode = 'auto';
+    const prev = () => { const ev = +$('#va').value * +$('#vau').value, f = $('#vf').files[0]; $('#vprev').textContent = ev > 0 ? `Setiap potongan tepat ${fmtDur(ev)}${f && f._dur ? ` → ${splitRanges(f._dur, ev).length} potongan (sisa terakhir ${fmtDur(f._dur - splitRanges(f._dur, ev).slice(-1)[0][0])})` : ''}.` : 'Isi panjang tiap potongan.'; };
+    $('#va').oninput = prev; $('#vau').onchange = prev;
+    $('#vf').onchange = async () => { const f = $('#vf').files[0]; if (!f) return; if (!$('#vt').value) $('#vt').value = f.name.replace(/\.[^.]+$/, ''); f._meta = videoMeta(f); f._dur = (await f._meta).duration; prev(); };
+    prev();
+    $$('[data-vm]').forEach((bt) => (bt.onclick = () => { vmode = bt.dataset.vm; $$('[data-vm]').forEach((x) => x.classList.toggle('on', x === bt)); $('#vauto').classList.toggle('hidden', vmode !== 'auto'); $('#vopts').classList.toggle('hidden', vmode !== 'auto'); $('#vmhint').classList.toggle('hidden', vmode === 'auto'); }));
+    $('#vu').onclick = async () => {
+      const f = $('#vf').files[0]; if (!f) return toast('Pilih file video dulu', 'err');
+      const every = +$('#va').value * +$('#vau').value;
+      if (vmode === 'auto' && !(every >= 1)) return toast('Isi panjang tiap potongan (minimal 1 detik)', 'err');
+      const btn = $('#vu'); btn.disabled = true; btn.textContent = 'Sedang mengupload…';
+      const ui = upUI($('#vp'), `Mengupload ${f.name}`);
+      try {
+        const metaP = f._meta || videoMeta(f);
+        const title = $('#vt').value || f.name.replace(/\.[^.]+$/, '');
+        const id = await uploadMedia(f, { title, info: metaP }, (p, i) => ui.set(p, i), { ctl: ui.ctl });
+        const meta = await metaP; ui.done('Upload selesai ✓');
+        if (vmode !== 'auto' || !(meta.duration > 0)) {
+          if (vmode === 'auto') toast('Durasi video tidak terbaca, potong manual ya', 'err');
+          location.hash = `#/admin-clipper/${id}?m=${vmode === 'auto' ? 'man' : vmode}`; return;
+        }
+        const owners = pickedOwners(document, 'vl'), rate = +$('#vr').value || null, published = $('#vpub').checked, in_feed = published && $('#vfeed').checked;
         const parts = splitRanges(meta.duration, every);
-        const clips = parts.flatMap(([a, b], i, arr) => owners.map((liver_id) => ({ title: arr.length > 1 ? `${title} (bagian ${i + 1})` : title, start_s: a, end_s: b, liver_id, rate, thumb: i === 0 ? meta.thumb : '' })));
-        await api('/admin/clips', { body: { media_id: id, clips } });
-        toast(`Terupload & dipotong jadi ${clips.length} cuplikan`, 'ok');
-      } else toast('Video terupload. Tekan ✂️ Potong untuk membuat cuplikan.', 'ok');
-      render(true);
-    } catch (e) { toast(e.message, 'err'); ui.remove(); btn.disabled = false; btn.textContent = 'Upload'; }
-  };
+        const clips = parts.flatMap(([a, b], i, arr) => owners.map((liver_id) => ({ title: arr.length > 1 ? `${title} (bagian ${i + 1})` : title, start_s: a, end_s: b, liver_id, rate, published, in_feed, thumb: i === 0 ? meta.thumb : '' })));
+        btn.textContent = 'Menyimpan potongan…';
+        await saveClips(id, clips, (i, n) => (btn.textContent = `Menyimpan potongan ${i}/${n}…`));
+        toast(`Selesai: ${parts.length} potongan × ${fmtDur(every)}${owners.length > 1 ? ` di ${owners.length} tempat` : ''}. Video asli dihapus dari daftar.`, 'ok');
+        render(true);
+      } catch (e) { toast(e.message, 'err'); ui.remove(); btn.disabled = false; btn.textContent = '⬆️ Upload & potong'; }
+    };
+  }
   const hostIds = channels.filter((c) => c.free).map((c) => c.id);
-  bindPicker(document, 'vl', hostIds);
-  bindRbAdmin(document);
+  if (clipper) bindPicker(document, 'vl', hostIds); else bindRbAdmin(document);
   // isi thumbnail yang masih kosong/hitam dari frame video asli (di latar belakang)
   (async () => {
     const all = media.flatMap((m) => m.clips.map((c) => ({ m, c }))), todo = [];
     for (const x of all) { if (todo.length >= 30) break; if (!x.c.has_thumb || (await thumbIsDark(x.c.thumb))) todo.push(x); }
     const urls = {};
     for (const { m, c } of todo) {
-      if (S.route !== 'admin-media') return;
+      if (S.route !== route) return;
       try {
         urls[m.id] = urls[m.id] || API() + (await api(`/admin/media/${m.id}/ticket`)).url;
         const th = await thumbAt(urls[m.id], c.start_s + Math.min(2, (c.end_s - c.start_s) * 0.3), c.end_s);
@@ -2556,10 +2592,9 @@ VIEWS['admin-media'] = async (openId) => {
       try { await api('/admin/channels' + (c.id ? '/' + c.id : ''), { method: c.id ? 'PUT' : 'POST', body }); toast('Kanal disimpan', 'ok'); close(); render(true); } catch (e) { toast(e.message, 'err'); }
     };
   });
-  $('#chNew').onclick = () => chForm();
-  $$('[data-ched]').forEach((b) => (b.onclick = () => chForm(channels.find((c) => c.id === +b.dataset.ched))));
-  if (openId) { const m = media.find((x) => x.id === +openId); if (m) cutEditor(m, liverOpts); }
-};
+  if (!clipper) { $('#chNew').onclick = () => chForm(); $$('[data-ched]').forEach((b) => (b.onclick = () => chForm(channels.find((c) => c.id === +b.dataset.ched)))); }
+  if (openId) { const [idp, qs] = String(openId).split('?'); const m = sources.find((x) => x.id === +idp); if (clipper && m) cutEditor(m, liverOpts, new URLSearchParams(qs || '').get('m')); }
+}
 function videoMeta(file) {
   return new Promise((ok) => {
     const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true; v.src = URL.createObjectURL(file);
@@ -2655,7 +2690,8 @@ function thumbAtOld(src, t) {
 function grabThumb(v) { try { const c = document.createElement('canvas'); c.width = 320; c.height = Math.round(320 * (v.videoHeight / v.videoWidth || 1.33)); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.7); } catch { return ''; } }
 function splitRanges(total, every) {
   const out = []; let a = 0;
-  while (a < total - 0.5) { let b = Math.min(total, a + every); if (total - b < every * 0.25 && total - b > 0) b = total; out.push([+a.toFixed(3), +b.toFixed(3)]); a = b; }
+  every = Math.max(1, every);
+  while (total - a >= 1 || (!out.length && total > 0)) { let b = Math.min(total, a + every); if (total - b < 1) b = total; out.push([+a.toFixed(3), +b.toFixed(3)]); a = b; }
   return out;
 }
 // ---- Pemotong pintar (AI di browser): putar video cepat tanpa suara keluar, ukur tiap detik:
@@ -2767,7 +2803,7 @@ function parseTime(t) {
 }
 const fmtPrec = (s) => { s = Math.max(0, s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s - h * 3600 - m * 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x.toFixed(1).padStart(4, '0'); };
 // Potong presisi: hasil potongan = rentang waktu dari file asli (tanpa re-encode), jadi gambar, teks di video dan suara tidak berubah sama sekali.
-async function cutEditor(m, liverOpts) {
+async function cutEditor(m, liverOpts, startMode) {
   const { url } = await api(`/admin/media/${m.id}/ticket`);
   let dur = m.duration || 0, a = 0, b = Math.min(dur || 60, 300), pending = [];
   modal(`<h2>✂️ Potong: ${esc(m.title)}</h2>
@@ -2797,6 +2833,7 @@ async function cutEditor(m, liverOpts) {
     <button class="btn primary block" id="cs" style="margin-top:10px">💾 Simpan semua potongan</button>`, (el, close) => {
     bindPicker(el, 'cl', liverOpts.hostIds || []);
     const v = $('#ce', el);
+    if (startMode === 'man') setTimeout(() => $('[data-cm="man"]', el)?.click());
     $$('[data-cm]', el).forEach((bt) => (bt.onclick = () => { $$('[data-cm]', el).forEach((x) => x.classList.toggle('on', x === bt)); $('#modeAi', el).classList.toggle('hidden', bt.dataset.cm !== 'ai'); $('#modeMan', el).classList.toggle('hidden', bt.dataset.cm !== 'man'); }));
     const show = () => {
       $('#ia', el).value = fmtPrec(a); $('#ib', el).value = fmtPrec(b);
@@ -2855,7 +2892,7 @@ async function cutEditor(m, liverOpts) {
       for (const [i, x] of list.entries()) { sb.textContent = `Membuat thumbnail ${i + 1}/${list.length}…`; const th = await thumbAt(API() + url, x.start_s + Math.min(2, (x.end_s - x.start_s) * 0.3), x.end_s); if (th) x.thumb = th; }
       sb.textContent = '💾 Menyimpan…';
       const published = $('#cpub', el).checked, in_feed = published && $('#cfeed', el).checked;
-      try { await api('/admin/clips', { body: { media_id: m.id, clips: list.flatMap((x) => owners.map((liver_id) => ({ ...x, liver_id, rate, published, in_feed }))) } }); toast(`${list.length * owners.length} potongan ${published ? 'tayang' + (in_feed ? ' & masuk Feed' : '') : 'disimpan sebagai draf'}`, 'ok'); close(); if (/^#\/admin-media\/\d+/.test(location.hash)) location.hash = '#/admin-media'; else render(true); } catch (e) { toast(e.message, 'err'); sb.disabled = false; sb.textContent = '💾 Simpan semua potongan'; }
+      try { await saveClips(m.id, list.flatMap((x) => owners.map((liver_id) => ({ ...x, liver_id, rate, published, in_feed }))), (i, n) => (sb.textContent = `💾 Menyimpan ${i}/${n}…`)); toast(`${list.length * owners.length} potongan ${published ? 'tayang' + (in_feed ? ' & masuk Feed' : '') : 'disimpan (disembunyikan)'}. Video asli dihapus dari daftar.`, 'ok'); close(); if (/^#\/admin-(media|clipper)\/\d+/.test(location.hash)) location.hash = '#/admin-clipper'; else render(true); } catch (e) { toast(e.message, 'err'); sb.disabled = false; sb.textContent = '💾 Simpan semua potongan'; }
     };
   });
 }
