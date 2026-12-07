@@ -16,16 +16,48 @@
    6. Urutan rute harian: tetangga terdekat + 2-opt. Estimasi waktu = jarak × 1,3 (faktor jalan) ÷ kecepatan + waktu
       layanan per outlet → hari yang melebihi jam kerja ditandai "terlalu padat".
    7. Kepatuhan (28 hari): kunjungan terjadwal yang benar-benar di-check-in → umpan balik untuk evaluasi petugas. */
-const JW = { u: '', hk: 6, jam: 8, svc: 15, kmh: 25, wk: null, d: null };
+const JW = { u: '', hk: 6, jam: 8, svc: 15, kmh: 25, mul: 8, wk: null, d: null };
 let jwMap = null, jwLast = null;
 const JWD = 864e5, JWH = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const JW_ANCHOR = new Date('2026-01-05T00:00:00').getTime(); // Senin acuan siklus minggu 1
 const jwWeekOf = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); const mon = d.getTime() - ((d.getDay() + 6) % 7) * JWD; return ((Math.round((mon - JW_ANCHOR) / (7 * JWD)) % 4) + 4) % 4; };
 const jwDays = () => (JW.hk == 5 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6]);
 const jwWho = () => (U.r == 'sales' || U.r == 'kanvas' ? U.n : JW.u || ''); // owner/admin: '' = akumulasi semua outlet
-const jwCfg = () => { const s = (S.set && S.set.jwc) || {}; for (const k of ['hk', 'jam', 'svc', 'kmh']) if (s[k] && !JW['_' + k]) JW[k] = s[k]; };
+const jwCfg = () => { const s = (S.set && S.set.jwc) || {}; for (const k of ['hk', 'jam', 'svc', 'kmh', 'mul']) if (s[k] && !JW['_' + k]) JW[k] = s[k]; };
 
 // frekuensi (kunjungan per 4 minggu) → pola minggu
+// jendela jam order outlet dari riwayat (menit sejak 00:00): kuartil 25–75%, dilebarkan 30 menit, minimal 90 menit lebarnya
+function jwWindow(mins) {
+  if (mins.length < 3) return null;
+  const s = [...mins].sort((a, b) => a - b), q = (p) => s[Math.min(s.length - 1, Math.max(0, Math.round(p * (s.length - 1))))];
+  let a = q(0.25) - 30, b = q(0.75) + 30; if (b - a < 90) { const c = (a + b) / 2; a = c - 45; b = c + 45; }
+  return { a: Math.max(0, Math.round(a)), b: Math.min(1439, Math.round(b)), n: mins.length, med: q(0.5) };
+}
+const jwHM = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
+// simulasi waktu tiba sepanjang rute: menit perjalanan (jarak × 1,3 ÷ kecepatan) + layanan; datang sebelum jendela = menunggu, sesudah = terlambat
+function jwSim(list, depot) {
+  let t = (JW.mul || 8) * 60, prev = depot, trav = 0, wait = 0, late = 0; const eta = [];
+  for (const o of list) {
+    if (prev) { const mn = ((haversine(prev.lat, prev.lng, o.c.lat, o.c.lng) * 1.3) / 1000 / (JW.kmh || 25)) * 60; t += mn; trav += mn; }
+    let st = 'ok'; if (o.tw) { if (t < o.tw.a) { wait += o.tw.a - t; t = o.tw.a; st = 'tunggu'; } else if (t > o.tw.b) { late += t - o.tw.b; st = 'telat'; } }
+    eta.push({ t: Math.round(t), st }); t += JW.svc; prev = { lat: o.c.lat, lng: o.c.lng };
+  }
+  return { eta, trav, wait, late, cost: trav + 0.4 * wait + 3 * late };
+}
+// urutan kunjungan dengan jendela waktu (VRPTW sederhana): mulai dari rute terpendek, lalu perbaiki dengan 2-opt + pindah-satu (or-opt)
+// memakai biaya = menit perjalanan + 0,4 × menit menunggu + 3 × menit terlambat dari jam order outlet
+function jwTimeRoute(list, depot) {
+  let best = list.slice(), bc = jwSim(best, depot).cost;
+  if (best.length > 2 && best.some((o) => o.tw)) {
+    let imp = true, it = 0;
+    while (imp && it++ < 40) {
+      imp = false;
+      for (let i = 0; i < best.length - 1; i++) for (let k = i + 1; k < best.length; k++) { const nr = best.slice(0, i).concat(best.slice(i, k + 1).reverse(), best.slice(k + 1)), c = jwSim(nr, depot).cost; if (c + 0.5 < bc) { best = nr; bc = c; imp = true; } }
+      for (let i = 0; i < best.length; i++) for (let k = 0; k < best.length; k++) { if (i == k) continue; const nr = best.slice(); const [x] = nr.splice(i, 1); nr.splice(k, 0, x); const c = jwSim(nr, depot).cost; if (c + 0.5 < bc) { best = nr; bc = c; imp = true; } }
+    }
+  }
+  const S0 = jwSim(best, depot); return { list: best, eta: S0.eta, wait: S0.wait, late: S0.late };
+}
 const jwWeeksFor = (f, ph) => (f >= 4 ? [0, 1, 2, 3] : f == 2 ? [ph % 2, (ph % 2) + 2] : [ph % 4]);
 
 function jwPlan(name) {
@@ -43,6 +75,10 @@ function jwPlan(name) {
     const P = o.x ? o.x.P0 : 30; let f = P <= 3 ? 8 : P <= 7 ? 4 : P <= 14 ? 2 : 1;
     if (o.k == 'A') f = Math.max(f, 4); if (o.k == 'B') f = Math.max(f, 2); if (o.x && o.x.neglected) f = Math.max(f, 2); if (!o.x) f = 1; if (o.x && o.x.od) f = Math.max(f, 2);
     o.f = f; o.load = Math.min(f, 4) / 4; /* kunjungan ke-2 (2×/minggu) dibagi terpisah ke hari berbeban terendah */ o.fav = o.x && o.x.favShare >= 0.5 ? o.x.fav : null; o.why = !o.x ? 'Prospek / belum ada order' : 'Order tiap ±' + o.x.P0 + ' hari · kelas ' + o.k + (o.x.neglected ? ' · terabaikan' : '') + (o.x.od ? ' · tagih ' + rp(o.x.od.amt) + ' (lewat ' + o.x.od.days + ' hr)' : ''); });
+  // jam order khas tiap outlet (kapan pemilik ada & biasa belanja): kuartil-25 s/d 75 jam order, dari order pertama tiap hari
+  const firstT = {}; for (const s of S.sales) { if (!s.cu) continue; const k = s.cu + '|' + new Date(s.t).toDateString(); if (!firstT[k] || s.t < firstT[k]) firstT[k] = s.t; }
+  const tmin = {}; for (const k in firstT) { const id = k.split('|')[0], d = new Date(firstT[k]); (tmin[id] = tmin[id] || []).push(d.getHours() * 60 + d.getMinutes()); }
+  L.forEach((o) => { o.tw = jwWindow(tmin[o.c.id] || []); });
   const geo = L.filter((o) => o.c.lat != null), nogeo = L.filter((o) => o.c.lat == null), D = jwDays(), lock = ((S.set && S.set.jdw) || {})[name || '*'];
   // ---- bagi ke hari kerja: k-means seimbang ----
   const K = Math.min(D.length, Math.max(1, geo.length)), loadTot = geo.reduce((s, o) => s + o.load, 0), cap = (loadTot / K) * 1.15 + 0.5;
@@ -90,9 +126,11 @@ function jwPlan(name) {
   // ---- rute & waktu tiap hari ----
   const days = {}, depot = S.set && S.set.glat != null ? { lat: +S.set.glat, lng: +S.set.glng } : null; // berangkat & pulang ke toko/gudang bila lokasinya diisi
   for (let w = 0; w < 4; w++) for (const d of D) {
-    const m = slots[w + '-' + d] || [], R0 = kjRoute(m.map((o) => ({ lat: o.c.lat, lng: o.c.lng, o })), depot), back = depot && R0.list.length ? haversine(R0.list[R0.list.length - 1].lat, R0.list[R0.list.length - 1].lng, depot.lat, depot.lng) / 1000 : 0;
-    const km = (R0.km + back) * 1.3, jam = km / JW.kmh + (m.length * JW.svc) / 60;
-    days[w + '-' + d] = { w, d, list: R0.list.map((p) => p.o), km, jam, over: jam > JW.jam, val: m.reduce((s, o) => s + (o.x ? o.x.pot * (o.x.prob || 0.3) : 0), 0) };
+    const m = slots[w + '-' + d] || [], R0 = kjRoute(m.map((o) => ({ lat: o.c.lat, lng: o.c.lng, o })), depot);
+    const T = jwTimeRoute(R0.list.map((p) => p.o), depot), list = T.list, last = list[list.length - 1], back = depot && last ? haversine(last.c.lat, last.c.lng, depot.lat, depot.lng) / 1000 : 0;
+    let km = 0; for (let i = 0; i < list.length; i++) { const a = i ? list[i - 1].c : depot; if (a) km += haversine(a.lat, a.lng, list[i].c.lat, list[i].c.lng) / 1000; }
+    km = (km + back) * 1.3; const jam = km / JW.kmh + (list.length * JW.svc) / 60 + T.wait / 60;
+    days[w + '-' + d] = { w, d, list, eta: T.eta, late: T.late, wait: T.wait, km, jam, over: jam > JW.jam, val: m.reduce((s, o) => s + (o.x ? o.x.pot * (o.x.prob || 0.3) : 0), 0) };
   }
   // ---- kepatuhan 28 hari: kunjungan terjadwal yang di-check-in ----
   const vis = {}; (S.att || []).forEach((a) => { if (a.k == 'visit' && (!name || a.u == name)) vis[a.cid + '|' + new Date(a.t).toDateString()] = 1; });
@@ -116,7 +154,7 @@ function jadwalView() {
 <select onchange="JW.hk=+this.value;JW._hk=1;JW.wk=null;R()"><option value="6" ${JW.hk == 6 ? 'selected' : ''}>Hari kerja Senin–Sabtu</option><option value="5" ${JW.hk == 5 ? 'selected' : ''}>Hari kerja Senin–Jumat</option></select>
 <select onchange="JW.jam=+this.value;JW._jam=1;R()">${[6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${JW.jam == n ? 'selected' : ''}>Jam kerja ${n} jam/hari</option>`).join('')}</select>
 <select onchange="JW.svc=+this.value;JW._svc=1;R()">${[10, 15, 20, 30].map((n) => `<option value="${n}" ${JW.svc == n ? 'selected' : ''}>${n} menit per outlet</option>`).join('')}</select>
-<select onchange="KJ.src=this.value;R()"><option value="gudang" ${(KJ.src || 'gudang') == 'gudang' ? 'selected' : ''}>Stok dibanding: gudang (bebas)</option><option value="semua" ${KJ.src == 'semua' ? 'selected' : ''}>Stok dibanding: gudang + semua kanvas</option>${(typeof kvUsers == 'function' ? kvUsers() : []).map((u) => `<option value="van:${esc(u)}" ${KJ.src == 'van:' + u ? 'selected' : ''}>Stok dibanding: mobil kanvas ${esc(u)}</option>`).join('')}</select><select onchange="JW.kmh=+this.value;JW._kmh=1;R()">${[15, 20, 25, 30, 40].map((n) => `<option value="${n}" ${JW.kmh == n ? 'selected' : ''}>Kecepatan rata-rata ${n} km/jam</option>`).join('')}</select></div>
+<select onchange="KJ.src=this.value;R()"><option value="gudang" ${(KJ.src || 'gudang') == 'gudang' ? 'selected' : ''}>Stok dibanding: gudang (bebas)</option><option value="semua" ${KJ.src == 'semua' ? 'selected' : ''}>Stok dibanding: gudang + semua kanvas</option>${(typeof kvUsers == 'function' ? kvUsers() : []).map((u) => `<option value="van:${esc(u)}" ${KJ.src == 'van:' + u ? 'selected' : ''}>Stok dibanding: mobil kanvas ${esc(u)}</option>`).join('')}</select><select onchange="JW.mul=+this.value;JW._mul=1;JW.wk=JW.wk;R()">${[6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${(JW.mul || 8) == n ? 'selected' : ''}>Mulai kunjungan ${String(n).padStart(2, '0')}:00</option>`).join('')}</select><select onchange="JW.kmh=+this.value;JW._kmh=1;R()">${[15, 20, 25, 30, 40].map((n) => `<option value="${n}" ${JW.kmh == n ? 'selected' : ''}>Kecepatan rata-rata ${n} km/jam</option>`).join('')}</select></div>
 <small class="mu">${P.lock ? '🔒 Jadwal ' + esc(name || 'semua outlet') + ' dikunci sejak ' + dstr(P.lock.t) + '. Outlet baru otomatis disisipkan. ' : 'Jadwal dihitung otomatis dari data terbaru. '}<button class="gh a" onclick="pjOpen(JW.u)">👥 Atur penanggung jawab outlet</button> ${U.r == 'owner' ? `<button class="gh" onclick="jwLock('${esc(name)}')">${P.lock ? '🔓 Hitung ulang & kunci lagi' : '🔒 Kunci jadwal ini'}</button>${P.lock ? ` <button class="gh" onclick="jwUnlock('${esc(name)}')">Buka kunci</button>` : ''}` : ''}</small></div>`;
   h += kpi([['Outlet dijadwalkan', P.L.length, P.nogeo.length ? P.nogeo.length + ' tanpa titik GPS' : 'semua punya titik'], ['Kunjungan / 4 minggu', P.visTot, '±' + P.avgDay.toFixed(1) + ' outlet/hari'], ['Jarak rata-rata / hari', '±' + P.avgKm.toFixed(1) + ' km', P.over ? P.over + ' hari terlalu padat' : 'semua muat jam kerja'], ['Kepatuhan 28 hari', P.comp == null ? '—' : Math.round(P.comp * 100) + '%', P.sch ? P.done + ' dari ' + P.sch + ' terjadwal' : 'belum ada jadwal lalu']]);
   // grid 4 minggu
@@ -125,14 +163,15 @@ function jadwalView() {
   const vt = jwVisToday(), doneT = (o) => isToday && vt.has(o.c.id), src = kjSrc();
   const short = {}; sel.list.forEach((o) => (o.x ? o.x.items : []).forEach((it) => { const s = (short[it.id] = short[it.id] || { id: it.id, n: it.n, need: 0, av: it.av, out: 0 }); s.need += it.q; s.out++; })); // total kebutuhan semua outlet di rute vs stok
   const shortL = Object.values(short).map((s) => ({ ...s, kur: Math.max(0, s.need - s.av) })).filter((s) => s.kur > 0).sort((a, b) => b.kur - a.kur);
-  h += `<div class="cd" id="jwday"><div class="row" style="margin:0"><h3 style="margin:0">${isToday ? '🚩 Hari ini · ' : ''}${JWH[JW.d]}, minggu ke-${JW.wk + 1}</h3><b>${sel.list.length} outlet · ±${sel.km.toFixed(1)} km · ±${sel.jam.toFixed(1)} jam</b></div>
+  h += `<div class="cd" id="jwday"><div class="row" style="margin:0"><h3 style="margin:0">${isToday ? '🚩 Hari ini · ' : ''}${JWH[JW.d]}, minggu ke-${JW.wk + 1}</h3><b>${sel.list.length} outlet · ±${sel.km.toFixed(1)} km · ±${sel.jam.toFixed(1)} jam</b></div>${sel.list.length ? `<small class="mu">Mulai ${jwHM((JW.mul || 8) * 60)} · selesai ±${jwHM(sel.eta[sel.eta.length - 1].t + JW.svc)}${sel.wait > 5 ? ' · menunggu outlet buka ±' + Math.round(sel.wait) + ' menit' : ''}${sel.late > 5 ? ' · <span class="rd">' + sel.eta.filter((e) => e.st == 'telat').length + ' outlet tiba lewat jam order biasanya</span>' : ''}</small>` : ''}
 ${sel.over ? `<div class="cd info" style="margin:6px 0"><small class="rd">Melebihi ${JW.jam} jam kerja. Pertimbangkan menambah hari kerja, mengurangi menit per outlet, atau membagi outlet ke sales lain.</small></div>` : ''}
 <div class="cd info" id="jwnav" style="margin:8px 0">${jwNavHtml(sel)}</div>
 <div class="map" id="jwmap" style="height:340px;margin-top:8px"></div>
 <small class="mu">Titik: hijau ✓ sudah dikunjungi hari ini · merah = ada SKU kosong · nomor = urutan rute. Ketuk titik untuk detail SKU & stok ${esc(kjSrcName(src))}.</small>
 <div class="wrap" style="margin-top:8px">${isToday && sel.list.length ? `<button class="gh a" onclick="${JWN.on ? 'jwNavStop()' : 'jwNavStart()'}">${JWN.on ? '⏹ Hentikan navigasi live' : '▶ Mulai navigasi live'}</button>` : ''}${sel.list.length ? `<a class="gh" target="_blank" rel="noopener" href="${jwNav(sel.list)}">🧭 Buka di Google Maps</a>` : ''}<button class="gh" onclick="jwShare()">💬 Kirim jadwal minggu ini (WA)</button></div>
 ${shortL.length ? `<div class="cd" style="margin:8px 0;border-color:#dc262655"><b class="rd">⚠ ${shortL.length} SKU kurang / kosong untuk rute ini</b> <small class="mu">(dibanding stok ${esc(kjSrcName(src))})</small>${shortL.slice(0, 12).map((s) => row(`${esc(s.n)} <small class="mu">· ${s.out} outlet</small>`, `<span class="rd">kurang ${s.kur}</span> <small class="mu">(perlu ${s.need}, ada ${s.av})</small>`)).join('')}${MGR(U.r) && typeof poForm == 'function' && can('beli') ? `<button class="gh a" style="margin-top:6px" onclick="jwPO()">🛒 Buat PO untuk SKU kurang</button>` : U.r == 'kanvas' ? '<small class="mu">Minta muat tambahan dari gudang sebelum berangkat.</small>' : ''}</div>` : ''}
-<div class="ov"><table style="min-width:760px"><tr><th>#<th>Outlet<th class="n">Jarak<th>Kelas<th>SKU potensi (qty · stok)<th class="n">Potensi<th>${isToday ? 'Status' : ''}<th></tr>${sel.list.map((o, i) => `<tr><td><b>${i + 1}</b><td><b>${esc(o.c.n)}</b><br><small class="mu">${esc(o.why)} · ${o.f >= 8 ? '2× seminggu' : o.f == 4 ? 'tiap minggu' : o.f == 2 ? '2 minggu sekali' : 'sebulan sekali'}${o.fav != null ? ' · biasa order ' + JWH[o.fav] : ''}</small><td class="n" id="jwd${i}"><small class="mu">${MYPOS && o.c.lat != null ? jwDist(haversine(MYPOS.lat, MYPOS.lng, o.c.lat, o.c.lng)) : '-'}</small><td><span class="chip ${o.k == 'A' ? 'g' : o.k == 'B' ? '' : 'o'}">${o.k}</span><td>${jwSkuH(o, 4)}<td class="n">${o.x ? rp(o.x.pot) + `<br><small class="mu">peluang ${Math.round(o.x.prob * 100)}%</small>` : '-'}<td>${isToday ? (doneT(o) ? '<span class="chip g">✓ dikunjungi</span>' : `<button class="gh" onclick="visitOutlet('${esc(o.c.id)}')">📍 Check-in</button>`) : ''}<td>${o.c.lat != null ? `<a class="gh" target="_blank" rel="noopener" href="${mapsUrl(o.c)}">🧭</a>` : ''}</tr>`).join('') || '<tr><td colspan="8"><small class="mu">Tidak ada kunjungan terjadwal.</small></tr>'}</table></div></div>`;
+<small class="mu">Ketuk baris outlet untuk memfokuskan titiknya di peta. Urutan rute memperhitungkan jam order biasa tiap outlet (mulai ${jwHM((JW.mul || 8) * 60)}).</small>
+<div class="ov"><table style="min-width:760px"><tr><th>#<th>Outlet & jam tiba<th class="n">Jarak<th>Kelas<th>SKU potensi (qty · stok)<th class="n">Potensi<th>${isToday ? 'Status' : ''}<th></tr>${sel.list.map((o, i) => `<tr style="cursor:pointer" onclick="jwFocus(${i},event)"><td><b>${i + 1}</b><td><b>${esc(o.c.n)}</b><br>${jwEtaH(o, sel.eta && sel.eta[i])}<small class="mu">${esc(o.why)} · ${o.f >= 8 ? '2× seminggu' : o.f == 4 ? 'tiap minggu' : o.f == 2 ? '2 minggu sekali' : 'sebulan sekali'}${o.fav != null ? ' · biasa order ' + JWH[o.fav] : ''}</small><td class="n" id="jwd${i}"><small class="mu">${MYPOS && o.c.lat != null ? jwDist(haversine(MYPOS.lat, MYPOS.lng, o.c.lat, o.c.lng)) : '-'}</small><td><span class="chip ${o.k == 'A' ? 'g' : o.k == 'B' ? '' : 'o'}">${o.k}</span><td>${jwSkuH(o, 4)}<td class="n">${o.x ? rp(o.x.pot) + `<br><small class="mu">peluang ${Math.round(o.x.prob * 100)}%</small>` : '-'}<td>${isToday ? (doneT(o) ? '<span class="chip g">✓ dikunjungi</span>' : `<button class="gh" onclick="visitOutlet('${esc(o.c.id)}')">📍 Check-in</button>`) : ''}<td>${o.c.lat != null ? `<a class="gh" target="_blank" rel="noopener" href="${mapsUrl(o.c)}">🧭</a>` : ''}</tr>`).join('') || '<tr><td colspan="8"><small class="mu">Tidak ada kunjungan terjadwal.</small></tr>'}</table></div></div>`;
   if (P.nogeo.length) h += `<div class="cd"><h3>📍 Belum punya titik GPS (${P.nogeo.length})</h3><small class="mu">Tidak bisa masuk rute. Ambil titik lokasi saat kunjungan berikutnya lewat menu Outlet.</small><br>${P.nogeo.slice(0, 30).map((o) => `<span class="chip">${esc(o.c.n)}</span>`).join(' ')}</div>`;
   h += `<div class="cd info"><small><b>Cara jadwal disusun:</b> outlet dikelompokkan kelas ABC dari nilai belanja; frekuensi kunjungan mengikuti jarak order outlet (A minimal tiap minggu, B 2 minggu sekali, outlet terabaikan & yang punya piutang lewat jatuh tempo minimal 2× sebulan, dimulai minggu ini). Outlet berdekatan dijadikan satu hari dengan k-means seimbang agar beban tiap hari rata, hari belanja favorit outlet didahulukan, lalu urutan rute harian dioptimalkan (tetangga terdekat + 2-opt). Kepatuhan dihitung dari check-in kunjungan yang sesuai jadwal.</small></div>`;
   return h;
@@ -147,7 +186,7 @@ function jwLock(name) {
   const P = jwPlan(name), m = {};
   P.geo.forEach((o) => { if (o.day != null) m[o.c.id] = o.day + ':' + o.wks.join(''); });
   const jdw = { ...((S.set && S.set.jdw) || {}) }; jdw[name || '*'] = { t: Date.now(), m };
-  emit('set', { set: { jdw, jwc: { hk: JW.hk, jam: JW.jam, svc: JW.svc, kmh: JW.kmh } } }); toast('Jadwal ' + (name || 'semua outlet') + ' dikunci — semua HP tim memakai jadwal yang sama'); R();
+  emit('set', { set: { jdw, jwc: { hk: JW.hk, jam: JW.jam, svc: JW.svc, kmh: JW.kmh, mul: JW.mul } } }); toast('Jadwal ' + (name || 'semua outlet') + ' dikunci — semua HP tim memakai jadwal yang sama'); R();
 }
 function jwUnlock(name) { const jdw = { ...((S.set && S.set.jdw) || {}) }; delete jdw[name || '*']; emit('set', { set: { jdw } }); toast('Kunci jadwal dibuka — jadwal kembali dihitung otomatis'); R(); }
 // ---------- navigasi live di dalam J-POS ----------
@@ -159,6 +198,18 @@ const jwEta = (m) => { const min = Math.max(1, Math.round(((m * 1.3) / 1000 / (J
 function jwSkuH(o, lim) {
   const it = o.x ? o.x.items : []; if (!it.length) return '<small class="mu">belum ada pola SKU — tawarkan produk</small>';
   return it.slice(0, lim || 99).map((s) => `<small>${esc(s.n)} <b>×${s.q}</b> <span class="${s.av >= s.q ? 'gr' : s.av ? 'or' : 'rd'}">(${s.av >= s.q ? 'stok ' + s.av : s.av ? 'kurang ' + (s.q - s.av) + ', ada ' + s.av : 'KOSONG'})</span></small>`).join('<br>') + (lim && it.length > lim ? `<br><small class="mu">+${it.length - lim} SKU lain</small>` : '');
+}
+function jwEtaH(o, e) {
+  const w = o.tw ? `jam order biasa <b>${jwHM(o.tw.a)}–${jwHM(o.tw.b)}</b>` : '<span class="mu">jam order belum terbaca (&lt;3 order)</span>';
+  const a = e ? ` · tiba ±<b>${jwHM(e.t)}</b>${e.st == 'telat' ? ' <span class="rd">lewat jam order</span>' : e.st == 'tunggu' ? ' <span class="or">(datang lebih awal, tunggu)</span>' : o.tw ? ' <span class="gr">✓ pas</span>' : ''}` : '';
+  return `<small>🕘 ${w}${a}</small><br>`;
+}
+// fokus ke titik outlet di peta (zoom dekat + buka detail)
+function jwFocus(i, ev) {
+  if (ev && ev.target.closest('button,a')) return;
+  const x = jwMk.find((m) => m.i == i); if (!x || !jwMap) return toast('Outlet ini belum punya titik GPS');
+  const el = $('#jwmap'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  jwMap.flyTo(x.m.getLatLng(), 18, { duration: 0.8 }); setTimeout(() => x.m.openPopup(), 850);
 }
 function jwSel() { return jwLast && jwLast.days[JW.wk + '-' + JW.d]; }
 // rute tersisa dihitung dari lokasi saya: outlet belum dikunjungi, urutan rute dipertahankan
@@ -174,7 +225,7 @@ function jwNavHtml(sel) {
   const N = jwNavCalc(sel), pos = MYPOS ? `Lokasi saya ±${Math.round(MYPOS.acc || 0)} m · diperbarui ${new Date(MYPOS.t || Date.now()).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Lokasi saya belum terbaca — tekan "Mulai navigasi live"';
   if (!N.rem.length) return `<b class="gr">✓ Semua ${sel.list.length} outlet hari ini sudah dikunjungi</b><br><small class="mu">${pos}</small>`;
   const o = N.next, i = sel.list.indexOf(o) + 1;
-  return `<div class="row" style="margin:0"><span><small class="mu">Tujuan berikutnya</small><br><b>#${i} ${esc(o.c.n)}</b></span><span style="text-align:right">${N.dNext != null ? `<b style="font-size:20px">${jwDist(N.dNext)}</b><br><small class="mu">±${jwEta(N.dNext)}</small>` : '<small class="mu">-</small>'}</span></div>
+  return `<div class="row" style="margin:0"><span><small class="mu">Tujuan berikutnya</small><br><b>#${i} ${esc(o.c.n)}</b><br>${jwEtaH(o, sel.eta && sel.eta[i - 1])}</span><span style="text-align:right">${N.dNext != null ? `<b style="font-size:20px">${jwDist(N.dNext)}</b><br><small class="mu">±${jwEta(N.dNext)}</small>` : '<small class="mu">-</small>'}</span></div>
 <small>${N.done}/${sel.list.length} selesai · sisa ${N.rem.length} outlet${N.tot != null ? ` · sisa rute ±${jwDist(N.tot * 1.3)} jalan (±${jwEta(N.tot)} + ${N.rem.length * JW.svc} menit kunjungan)` : ''}</small><br><small class="mu">${pos}${JWN.on ? ' · 🟢 live' : ''}</small>${N.dNext != null && N.dNext <= ((typeof CIR == 'function' && CIR()) || 100) ? `<br><button class="gh a" style="margin-top:6px" onclick="visitOutlet('${esc(o.c.id)}')">📍 Anda sudah di lokasi — Check-in ${esc(o.c.n)}</button>` : `<br><a class="gh" style="margin-top:6px" target="_blank" rel="noopener" href="${mapsUrl(o.c)}">🧭 Arahkan jalan ke #${i}</a>`}`;
 }
 function jwOnPos(p) {
@@ -211,7 +262,7 @@ function jwIcon(o, i, done) {
 }
 function jwPop(o, i) {
   const done = jwVisToday().has(o.c.id), it = o.x ? o.x.items : [], kos = it.filter((s) => s.av < s.q), d = MYPOS ? haversine(MYPOS.lat, MYPOS.lng, o.c.lat, o.c.lng) : null;
-  return `<div style="min-width:220px;max-width:280px"><b>${i + 1}. ${esc(o.c.n)}</b>${done ? ' <span style="color:#10b981">✓ dikunjungi</span>' : ''}<br><small>Kelas ${o.k} · ${esc(o.why)}</small>${d != null ? `<br>Jarak dari saya <b>${jwDist(d)}</b> (±${jwEta(d)})` : ''}${o.x ? `<br>Potensi ${rp(o.x.pot)} · peluang ${Math.round(o.x.prob * 100)}%` : ''}
+  return `<div style="min-width:220px;max-width:280px"><b>${i + 1}. ${esc(o.c.n)}</b>${done ? ' <span style="color:#10b981">✓ dikunjungi</span>' : ''}<br><small>Kelas ${o.k} · ${esc(o.why)}</small>${(() => { const s = jwSel(), e = s && s.eta ? s.eta[s.list.indexOf(o)] : null; return '<br>' + jwEtaH(o, e); })()}${d != null ? `<br>Jarak dari saya <b>${jwDist(d)}</b> (±${jwEta(d)})` : ''}${o.x ? `<br>Potensi ${rp(o.x.pot)} · peluang ${Math.round(o.x.prob * 100)}%` : ''}
 <div style="margin-top:6px"><b>SKU potensi order</b> <small>(stok ${esc(kjSrcName(kjSrc()))})</small><br>${jwSkuH(o)}</div>
 ${kos.length ? `<div style="margin-top:6px;color:#dc2626"><b>⚠ ${kos.length} SKU kosong / kurang</b> — ${kos.map((s) => esc(s.n) + ' kurang ' + (s.q - s.av)).join(', ')}</div>${MGR(U.r) && can('beli') ? `<button class="gh a" style="margin-top:6px" onclick="jwPO('${esc(o.c.id)}')">🛒 Buat PO SKU kosong</button>` : ''}` : ''}
 <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${!done ? `<button class="gh a" onclick="visitOutlet('${esc(o.c.id)}')">📍 Check-in</button>` : ''}${it.length && can('pos') ? `<button class="gh" onclick="jwOrder('${esc(o.c.id)}')">🛒 Order</button>` : ''}<a class="gh" target="_blank" rel="noopener" href="${mapsUrl(o.c)}">🧭 Arah</a></div></div>`;
