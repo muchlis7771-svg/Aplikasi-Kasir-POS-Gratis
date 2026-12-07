@@ -46,6 +46,7 @@ function kjAvail(id, src) {
 }
 const kjSrcName = (s) => (s == 'gudang' ? 'gudang (bebas)' : s == 'semua' ? 'gudang + semua mobil kanvas' : 'mobil kanvas ' + s.slice(4));
 
+const kjMine = (c, touched) => (c.sl ? c.sl == U.n : touched.has(c.id));
 function kjModel() {
   const now = Date.now(), today = kjDay(now), mine = U.r == 'sales' || U.r == 'kanvas', src = kjSrc();
   // --- indeks: order per outlet (digabung per hari), kunjungan per outlet ---
@@ -66,6 +67,8 @@ function kjModel() {
     if (now - a.t > 120 * KJD) continue; const w = ordDayU[cid + '|' + kjDay(a.t)] ? 1 : 0;
     gV++; gW += w; uV[a.u] = (uV[a.u] || 0) + 1; uW[a.u] = (uW[a.u] || 0) + w;
   }
+  // outlet tanggung jawab akun sales/kanvas: yang ditugaskan ke dia, atau (bila belum ditugaskan ke siapa pun) yang pernah dia kunjungi / jual
+  const touched = new Set(); if (mine) { for (const s of S.sales) if (s.cu && s.u == U.n) touched.add(s.cu); for (const a of S.att || []) if (a.k == 'visit' && a.u == U.n) touched.add(a.cid); }
   const gStrike = gV >= 10 ? gW / gV : 0.45, PK = 4; // prior Beta setara 4 kunjungan
   const uFac = (u) => { if (!u || !uV[u] || uV[u] < 8) return 1; return Math.max(0.75, Math.min(1.25, ((uW[u] + PK * gStrike) / (uV[u] + PK)) / (gStrike || 0.45))); };
   // jarak order khas seluruh outlet (untuk outlet yang baru 1x order)
@@ -76,7 +79,7 @@ function kjModel() {
   const out = [], back = [];
   for (const c of S.c) {
     if (c.x || c.tbl) continue;
-    if (mine && c.sl && c.sl != U.n) continue;
+    if (mine && !kjMine(c, touched)) continue;
     if (!mine && KJ.sl && (c.sl || '') != KJ.sl) continue;
     if (KJ.ch && (c.ch || '') != KJ.ch) continue;
     const O = Object.values(ordC[c.id] || {}).sort((a, b) => a.t - b.t), V = (visC[c.id] || []).sort((a, b) => a.t - b.t);
@@ -182,7 +185,7 @@ ${mgr ? `<select onchange="KJ.src=this.value;R()"><option value="gudang" ${M.src
 <select onchange="KJ.only=this.value;R()"><option value="pot" ${KJ.only == 'pot' ? 'selected' : ''}>Tampilkan: berpotensi order</option><option value="abai" ${KJ.only == 'abai' ? 'selected' : ''}>Tampilkan: outlet terabaikan</option><option value="tagih" ${KJ.only == 'tagih' ? 'selected' : ''}>Tampilkan: piutang lewat tempo</option><option value="all" ${KJ.only == 'all' ? 'selected' : ''}>Tampilkan: semua outlet aktif</option></select>
 <select onchange="KJ.sort=this.value;R()"><option value="skor" ${KJ.sort == 'skor' ? 'selected' : ''}>Urut: skor potensi</option><option value="waktu" ${KJ.sort == 'waktu' ? 'selected' : ''}>Urut: jatuh tempo order</option><option value="jarak" ${KJ.sort == 'jarak' ? 'selected' : ''}>Urut: jarak dari saya</option></select>
 <select onchange="KJ.n=+this.value;R()">${[6, 8, 10, 12, 15, 20].map((n) => `<option value="${n}" ${KJ.n == n ? 'selected' : ''}>Rute: ${n} outlet teratas</option>`).join('')}</select></div>
-<small class="mu">Stok dibandingkan dengan <b>${esc(kjSrcName(M.src))}</b>${U.r == 'kanvas' ? ' (mobil Anda)' : U.r == 'sales' ? ' — barang Anda dikirim dari gudang' : ''}. ${U.r == 'sales' || U.r == 'kanvas' ? 'Hanya outlet tanggung jawab Anda.' : ''}</small></div>`;
+<small class="mu">Stok dibandingkan dengan <b>${esc(kjSrcName(M.src))}</b>${U.r == 'kanvas' ? ' (mobil Anda)' : U.r == 'sales' ? ' — barang Anda dikirim dari gudang' : ''}. ${U.r == 'sales' || U.r == 'kanvas' ? 'Hanya outlet tanggung jawab akun Anda (' + esc(U.n) + ').' : 'Akumulasi semua outlet' + (KJ.sl ? ' milik ' + esc(KJ.sl) : '') + '.'}</small></div>`;
   // peta rute
   h += `<div class="cd"><div class="row" style="margin:0"><h3 style="margin:0">🗺️ Rute kunjungan potensial</h3><span>${(R0.list || []).length ? `<b>${R0.list.length} outlet · ±${R0.km.toFixed(1)} km</b>` : ''}</span></div>
 <div class="map" id="kjmap" style="height:360px;margin-top:8px"></div>
