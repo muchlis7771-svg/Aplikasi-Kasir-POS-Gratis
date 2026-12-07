@@ -748,7 +748,7 @@ VIEWS['admin-drama'] = async (openId) => {
         ${x.episodes.map((e) => `<tr><td><b>${e.ep_no}</b></td><td><input class="input" data-etitle="${x.id}:${e.id}" value="${esc(e.title)}" style="min-width:140px"></td><td>${fmtDur(e.end_s - e.start_s)}</td>
           <td>${e.ep_no <= x.free_eps ? '<span class="chip free">Gratis</span>' : `<span class="chip token">🪙 ${x.ep_price}</span>`}</td><td>${e.views}</td>
           <td class="row" style="gap:4px">${e.ep_no <= x.free_eps ? `<button class="btn sm ghost" data-elink="${esc(link(x, e.ep_no))}" title="Salin link TikTok episode ini">📣</button>` : ''}<a class="btn sm ghost" href="#/drama/${x.id}/${e.ep_no}">▶</a><button class="btn sm ghost" data-edel="${x.id}:${e.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted small">Belum ada episode.</td></tr>'}</table></div>
-      <div class="row wrap" style="gap:8px;margin-top:10px"><label class="btn primary sm" style="cursor:pointer">⬆️ Upload episode baru<input type="file" accept="video/*" multiple data-dup="${x.id}" hidden></label>
+      <div class="row wrap" style="gap:8px;margin-top:10px"><label class="btn primary sm" style="cursor:pointer">⬆️ Upload episode baru<input type="file" accept="video/mp4,video/webm,video/quicktime,video/3gpp,video/x-matroska,.mp4,.webm,.mov,.3gp,.mkv,.m4v" multiple data-dup="${x.id}" hidden></label>
         <button class="btn sm" data-dlib="${x.id}">🎬 Ambil dari video / klip tersimpan</button><span class="small muted" id="dupst${x.id}"></span></div></div>`).join('')
     : '<div class="card empty"><div class="big">🎞️</div>Belum ada drama. Tekan "Drama baru".</div>'}`;
   const reload = () => VIEWS['admin-drama']();
@@ -788,7 +788,7 @@ function dramaForm(x, done) {
     <div class="grid g2"><div class="field"><label>Episode gratis</label><input class="input" type="number" min="0" id="dff" value="${x.free_eps ?? 3}"><div class="small muted">Episode 1 sampai angka ini gratis (saran 3–5).</div></div>
       <div class="field"><label>Harga per episode (token)</label><input class="input" type="number" min="0" id="dfp" value="${x.ep_price ?? 5}"></div></div>
     <div class="field"><label>Harga satu seri sekaligus (token, 0 = tidak dijual paket)</label><input class="input" type="number" min="0" id="dfa" value="${x.full_price ?? 0}"></div>
-    <div class="field"><label>Poster (gambar tegak)</label><div id="dfpp">${x.poster ? `<div class="dmposter" style="background-image:url('${esc(x.poster)}')"></div>` : ''}</div><input type="file" accept="image/*" id="dfpf" class="input" style="margin-top:6px"></div>
+    <div class="field"><label>Poster (gambar tegak)</label><div id="dfpp">${x.poster ? `<div class="dmposter" style="background-image:url('${esc(x.poster)}')"></div>` : ''}</div><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,.jpg,.jpeg,.png,.webp,.gif,.heic" id="dfpf" class="input" style="margin-top:6px"></div>
     <label class="check"><input type="checkbox" id="dfr" ${x.id ? 'checked' : ''}> Saya memiliki hak / izin untuk menayangkan konten ini</label>
     <button class="btn primary block" id="dfsave" style="margin-top:12px">💾 Simpan</button>`, (el, close) => {
     let poster;
@@ -896,7 +896,7 @@ function clipsToDrama(m) {
 function hostEditForm(c, done) {
   modal(`<h2>✏️ Ubah tampilan host</h2>
     <div style="text-align:center;margin-bottom:10px" id="hep">${avatar({ ...c, role: 'channel' }, 'lg').replace('class="avatar lg"', 'class="avatar lg" style="margin:0 auto;width:110px;height:110px"')}</div>
-    <div class="field"><label>Foto profil</label><input type="file" accept="image/*" id="hef" class="input"></div>
+    <div class="field"><label>Foto profil</label><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,.jpg,.jpeg,.png,.webp,.gif,.heic" id="hef" class="input"></div>
     <div class="field"><label>Nama host</label><input class="input" id="hen" maxlength="40" value="${esc(c.name)}"></div>
     <div class="field"><label>Bio</label><input class="input" id="heb" maxlength="300" value="${esc(c.bio || '')}"></div>
     <label class="check"><input type="checkbox" id="her"> Orang di foto sudah memberi izin fotonya dipakai di JVC</label>
@@ -1161,7 +1161,7 @@ const StatusComposer = {
         </div>
         <div class="sc-emo hidden" id="scemo">${EMOJIS.map((e) => `<button>${e}</button>`).join('')}</div>
         <div class="sc-modes">${[['text', 'Teks'], ['photo', 'Foto'], ['video', 'Video']].map(([k, t]) => `<button data-mode="${k}" class="${st.mode === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-        <input type="file" id="scfile" hidden accept="${st.mode === 'video' ? 'video/*' : 'image/*'}">`;
+        <input type="file" id="scfile" hidden accept="${st.mode === 'video' ? 'video/mp4,video/webm,video/quicktime,video/3gpp,video/x-matroska,.mp4,.webm,.mov,.3gp,.mkv,.m4v' : 'image/jpeg,image/png,image/webp,image/gif,image/heic,.jpg,.jpeg,.png,.webp,.gif,.heic'}">`;
       bind();
     };
     const pick = () => $('#scfile', el).click();
@@ -1482,7 +1482,7 @@ function payModal(id, amount, method) {
     <div class="card" style="margin:14px 0;background:var(--bg2)"><div class="small muted">Bank</div><b>${esc(c.bank_name)}</b>
       <div class="small muted" style="margin-top:8px">No rekening</div><b class="copy" id="acc">${esc(c.bank_account)}</b> <span class="small muted">(ketuk untuk salin)</span>
       <div class="small muted" style="margin-top:8px">Atas nama</div><b>${esc(c.bank_holder)}</b></div>
-    <label>Upload bukti transfer</label><input type="file" accept="image/*" id="proof" class="input">
+    <label>Upload bukti transfer</label><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,.jpg,.jpeg,.png,.webp,.gif,.heic" id="proof" class="input">
     <div class="col" style="margin-top:16px"><button class="btn primary block" id="send">Kirim bukti</button>
     ${c.admin_wa ? `<a class="btn block" target="_blank" href="https://wa.me/${esc(c.admin_wa.replace(/\D/g, ''))}?text=${encodeURIComponent(`Halo Headadmin, saya sudah transfer ${rp(amount)} untuk pesanan token #${id} (akun: ${S.me.email || S.me.phone}).`)}">💬 Konfirmasi via WhatsApp</a>` : ''}
     <button class="btn block" onclick="supportChat()">🛟 Chat Headadmin di aplikasi</button>
@@ -1509,7 +1509,7 @@ VIEWS.profile = async () => {
     <div class="xpbar"><i style="width:${Math.min(100, ((xp - need(lvl)) / Math.max(1, need(lvl + 1) - need(lvl))) * 100)}%"></i></div>
     <div class="small" style="opacity:.92">${fmtNum(xp)} XP · ${fmtNum(Math.max(0, need(lvl + 1) - xp))} XP lagi ke Level ${lvl + 1}. ${u.role === 'liver' ? 'XP naik dari token & gift yang kamu terima.' : 'XP naik setiap kamu menonton, video call & kirim gift.'}</div></div></div>` : ''}
     <div class="grid g2 stack"><div class="card"><form id="pf">
-    <div class="row" style="margin-bottom:16px"><div id="avp">${avatar(u, 'lg')}</div><div><label class="btn sm" style="margin:0">📷 Ganti foto<input type="file" accept="image/*" id="avf" hidden></label><div class="small muted" style="margin-top:6px">${roleName[u.role]} · ${esc(u.email || '+' + u.phone)}</div></div></div>
+    <div class="row" style="margin-bottom:16px"><div id="avp">${avatar(u, 'lg')}</div><div><label class="btn sm" style="margin:0">📷 Ganti foto<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,.jpg,.jpeg,.png,.webp,.gif,.heic" id="avf" hidden></label><div class="small muted" style="margin-top:6px">${roleName[u.role]} · ${esc(u.email || '+' + u.phone)}</div></div></div>
     <div class="field"><label>Nama</label><input class="input" name="name" value="${esc(u.name)}" maxlength="40"></div>
     <div class="grid g2"><div class="field"><label>Gender</label><select name="gender"><option value="">-</option><option value="L" ${u.gender === 'L' ? 'selected' : ''}>Cowok</option><option value="P" ${u.gender === 'P' ? 'selected' : ''}>Cewek</option></select></div>
     <div class="field"><label>Kota</label><input class="input" name="city" value="${esc(u.city)}" maxlength="40"></div></div>
@@ -2463,7 +2463,7 @@ VIEWS['admin-media'] = async (openId) => {
     ${await rbAdminCard(channels, media.flatMap((m) => m.clips))}
     <p class="muted">Upload video panjang atau sedang, lalu potong menjadi beberapa cuplikan. Di aplikasi, video ini selalu diberi label <b>REKAMAN/CUPLIKAN</b> (bukan siaran langsung). Pengunjung menonton gratis ${S.cfg.rec_free_minutes} menit/hari, lalu 🪙 ${S.cfg.rec_rate} token/menit (atur di Pengaturan).</p>
     <div class="card"><h3>⬆️ Upload video</h3>
-      <div class="field"><label>File video (mp4/webm)</label><input type="file" accept="video/*" id="vf" class="input"></div>
+      <div class="field"><label>File video (mp4/webm)</label><input type="file" accept="video/mp4,video/webm,video/quicktime,video/3gpp,video/x-matroska,.mp4,.webm,.mov,.3gp,.mkv,.m4v" id="vf" class="input"></div>
       <div class="grid g2"><div class="field"><label>Judul</label><input class="input" id="vt" placeholder="Judul video"></div>
       </div>
       ${liverOpts.picker('vl', [''])}
@@ -2545,7 +2545,7 @@ VIEWS['admin-media'] = async (openId) => {
   const chForm = (c = {}) => modal(`<h2>${c.id ? 'Ubah kanal' : 'Kanal video baru'}</h2>
     <div class="field"><label>Nama kanal (boleh nama samaran)</label><input class="input" id="cn" maxlength="40" value="${esc(c.name || '')}" placeholder="JVC Pilihan"></div>
     <div class="field"><label>Deskripsi</label><input class="input" id="cb" maxlength="300" value="${esc(c.bio || '')}" placeholder="Kumpulan video pilihan"></div>
-    <div class="field"><label>Foto kanal</label><input type="file" accept="image/*" id="ca" class="input"></div>
+    <div class="field"><label>Foto kanal</label><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,.jpg,.jpeg,.png,.webp,.gif,.heic" id="ca" class="input"></div>
     <label class="row" style="gap:10px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="cfree" ${c.free ? 'checked' : ''} style="width:20px;height:20px"> 🎉 Host Hiburan: semua videonya GRATIS ditonton (tanpa token)</label>
     ${c.id ? `<label class="row" style="gap:10px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="ch" ${c.hidden ? 'checked' : ''} style="width:20px;height:20px"> Sembunyikan kanal</label>` : ''}
     <button class="btn primary block" id="cs">Simpan</button>`, (el, close) => {
@@ -2886,7 +2886,7 @@ VIEWS['admin-settings'] = async () => {
       <div class="small muted" style="margin:-4px 0 8px">Komisi per jenis (kosongkan = pakai komisi umum):</div>
       <div class="grid g2">${f('commission_live', 'Nonton live (%)', 'number')}${f('commission_call', 'Video call (%)', 'number')}${f('commission_gift', 'Gift (%)', 'number')}${f('commission_rec', 'Rekaman liver (%)', 'number')}${f('commission_cam', 'Cam-to-cam (%)', 'number')}</div>${f('default_live_rate', 'Tarif live default (token/menit)', 'number')}${f('default_call_rate', 'Tarif video call default (token/menit)', 'number')}${f('max_rate', 'Tarif maksimal yang boleh diset liver', 'number')}${f('liver_payout_price', 'Nilai pencairan liver (Rupiah/token)', 'number')}${f('min_withdraw', 'Minimal pencairan (token)', 'number')}</div>
     <div class="card"><h3>🏦 Rekening Headadmin</h3>${f('bank_name', 'Nama bank')}${f('bank_account', 'Nomor rekening')}${f('bank_holder', 'Atas nama')}${f('admin_wa', 'No WhatsApp Headadmin (untuk konfirmasi)', 'text', 'Format 628xxxx')}
-      <div class="field"><label>Gambar QRIS</label><div id="qp">${qris ? `<div class="qris"><img src="${esc(qris)}"></div>` : '<span class="small muted">Belum ada</span>'}</div><input type="file" accept="image/*" id="qf" class="input" style="margin-top:8px"></div></div>
+      <div class="field"><label>Gambar QRIS</label><div id="qp">${qris ? `<div class="qris"><img src="${esc(qris)}"></div>` : '<span class="small muted">Belum ada</span>'}</div><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,.jpg,.jpeg,.png,.webp,.gif,.heic" id="qf" class="input" style="margin-top:8px"></div></div>
     <div class="card"><h3>🏷️ Umum</h3>${f('app_name', 'Nama aplikasi')}</div>
     <div class="card"><h3>🔐 Akun Headadmin</h3><div class="field"><label>Password baru</label><input class="input" type="password" id="np" minlength="6" autocomplete="new-password"></div><button type="button" class="btn block" id="cp">Ganti password</button></div>
     </div><button class="btn primary block" style="margin-top:16px">💾 Simpan pengaturan</button></form>`;
