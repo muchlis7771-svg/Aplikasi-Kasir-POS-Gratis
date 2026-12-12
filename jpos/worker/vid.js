@@ -3,7 +3,7 @@
 import { aiRun } from './agent.js';
 import { gemTTS, gemKey } from './gem.js';
 export const VSCHEMA = ['CREATE TABLE IF NOT EXISTS vid_log(id INTEGER PRIMARY KEY AUTOINCREMENT,t INTEGER,ev TEXT,mode TEXT,style TEXT,dv TEXT,ip TEXT)', 'CREATE INDEX IF NOT EXISTS vid_log_t ON vid_log(t)'];
-const EV = ['buka', 'foto', 'naskah', 'suara', 'pratinjau', 'buat', 'jadi', 'unduh', 'bagikan', '3d'];
+const EV = ['buka', 'foto', 'naskah', 'suara', 'pratinjau', 'buat', 'jadi', 'unduh', 'bagikan', '3d', 'tts', 'wajah'];
 const c = (v, n) => String(v || '').slice(0, n);
 export async function vidPublic({ env, p, M, b, ip, J, limited, C }) {
   if (p == '/api/hs/tts' && M == 'POST') {
