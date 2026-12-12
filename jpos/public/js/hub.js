@@ -167,7 +167,7 @@ ${kpi([['Calon pembeli', n.leads || 0, 'dari grup'], ['Dibalas / klik', n.kontak
 <div class="row"><label style="flex:1">Skor niat minimal<input type="number" min="30" max="95" value="${c.min}" onchange="tgSave({min:+this.value})"></label><label style="flex:2">Link lynk.id<input value="${esc(c.lynk)}" onchange="tgSave({lynk:this.value})"></label></div>
 <small class="mu" style="display:block;margin-top:4px">Balasan di grup dibatasi: 1× per orang tiap 3 hari dan 1× per grup tiap 5 menit, supaya tidak dianggap spam.</small>
 <b style="display:block;margin-top:10px">Grup yang terdeteksi (${G.length})</b>${G.map((g) => `<div class="hubl"><div class="row" style="margin:0"><b>${esc(g.title || g.chat)}</b><label class="ck" style="margin:0"><input type="checkbox" ${g.on1 ? 'checked' : ''} onchange="tgSave({chat:'${esc(g.chat)}',on:this.checked})"> Pantau</label></div><small class="mu">${g.uname ? '@' + esc(g.uname) + ' · ' : ''}${g.msgs} pesan · ${g.leads} calon pembeli · ${g.replies} dibalas · aktif ${dstr(g.last)} ${hm(g.last)}</small></div>`).join('') || '<small class="mu" style="display:block">Belum ada grup. Tambahkan bot ke grup, lalu tunggu ada pesan masuk.</small>'}
-${tcView()}<small class="mu" style="display:block;margin-top:6px">Calon pembeli dari grup muncul di daftar AI Leads di bawah (sumber 💬 Telegram). Yang menekan "Coba gratis" otomatis masuk tab 🔁 Daftar &amp; Perpanjang dan di-follow-up AI lewat Telegram sampai berhasil mencoba.</small></details>`;
+${tcView()}${promoView()}<small class="mu" style="display:block;margin-top:6px">Calon pembeli dari grup muncul di daftar AI Leads di bawah (sumber 💬 Telegram). Yang menekan "Coba gratis" otomatis masuk tab 🔁 Daftar &amp; Perpanjang dan di-follow-up AI lewat Telegram sampai berhasil mencoba.</small></details>`;
 }
 async function tgSave(o) { try { await haApi('/api/admin/tggrow', { method: 'PUT', body: hubJ(o) }); HTG = null; R(); } catch (e) { toast(e.message); } }
 
@@ -193,3 +193,13 @@ async function tcRun(b) { busy(b, async () => { try { const r = await haApi('/ap
 async function tcSt(url, st, quiet) { try { await haApi('/api/admin/tgcand/st', { method: 'POST', body: hubJ({ url, st }) }); if (!quiet) { HTC = null; R(); } else setTimeout(() => { HTC = null; R(); }, 800); } catch (e) { toast(e.message); } }
 
 async function tcOn(on) { try { await haApi('/api/admin/tgcand/on', { method: 'POST', body: hubJ({ on }) }); HTC = null; R(); toast(on ? 'Pencarian grup otomatis berjalan terus' : 'Pencarian grup otomatis dihentikan'); } catch (e) { toast(e.message); } }
+
+/* ===== Teks promosi HomeTech siap salin ===== */
+function promoView() {
+  const P = HTC && HTC.promo; if (!P) return '';
+  const web = location.origin + '/promo/?src=tg', lynk = (HTG && HTG.cfg && HTG.cfg.lynk) || 'https://lynk.id/mucus', fill = (t) => t.replace('{web}', web).replace('{lynk}', lynk);
+  window.__PROMO = { intro: fill(P.intro), group: P.group + '\n' + web, lynk: P.lynk, short: P.short + ' ' + web };
+  const it = (k, t, d) => `<div class="hubl"><div class="row" style="margin:0"><b>${t}</b><button class="gh" onclick="wCopy(window.__PROMO.${k})">📋 Salin</button></div><small class="mu" style="display:block">${d}</small><details><summary class="mu" style="font-size:12px">Lihat teks</summary><small style="white-space:pre-wrap;display:block">${esc(window.__PROMO[k])}</small></details></div>`;
+  return `<div style="margin-top:12px;border-top:1px solid var(--ln,#334155);padding-top:10px"><b>📣 Teks promosi HomeTech</b><small class="mu" style="display:block">Siap ditempel. Deskripsi bot @${esc((HTG && HTG.cfg && HTG.cfg.bot) || 'bot')} juga dipasang otomatis.</small>
+${it('group', '👋 Perkenalan di grup baru', 'Kirim sekali setelah bergabung (setelah membaca aturan grup).')}${it('intro', '🧾 Deskripsi lengkap HomeTech & semua aplikasi', 'Untuk postingan, channel, status WA, Facebook atau postingan sponsor.')}${it('lynk', '🛍️ Bio lynk.id', 'Tempel di deskripsi halaman lynk.id/mucus.')}${it('short', '✏️ Versi singkat', 'Untuk bio TikTok/Instagram/Telegram.')}</div>`;
+}

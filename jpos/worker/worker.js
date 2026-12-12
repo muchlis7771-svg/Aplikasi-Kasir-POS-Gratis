@@ -7,7 +7,7 @@ import { TGSCHEMA, tgHook, tgLinkCode, tgSetWebhook } from './tg.js';
 import { ASCHEMA, agentAdmin, agentCron } from './agent.js';
 import { CSSCHEMA, csAdmin } from './cs.js';
 import { LSCHEMA, LALTER, lifePublic, lifeHook, lifeAdmin, lifeCron, lifeTg, lifeApp, hubIntake, lifeGuide, lifeTgStart } from './life.js';
-import { GSCHEMA, tgGrow, growAdmin, growCron, candAdmin } from './growth.js';
+import { GSCHEMA, tgGrow, growAdmin, growCron, candAdmin, botDesc } from './growth.js';
 import { aiJudge, ruleScore } from './agent.js';
 import { backupDaily, backupList, backupGet, backupPreReset } from './backup.js';
 // J-POS API v4 — Cloudflare Worker + D1 (SQLite)
@@ -735,5 +735,5 @@ export default {
     } catch (x) { console.error(x && x.stack || x); let pp = ''; try { pp = new URL(req.url).pathname; } catch (e) { } return J({ e: 'Server error' + (pp.startsWith('/api/admin/') ? ': ' + String(x && x.message || x).slice(0, 200) : '') }, 500); } // Head Admin melihat penyebab error supaya cepat diperbaiki
   },
   // Cron Trigger (tiap jam): laporan harian otomatis ke WA & email pemilik toko
-  async scheduled(ev, env, ctx) { await ready(env); const now = ev.scheduledTime || Date.now(), CFG = await cfgAll(env); ctx.waitUntil(Promise.all([cronDaily(env, CFG, now), dueCronCheck(env, CFG, now).catch((e) => console.error('dueCronCheck', e && e.stack || e)), backupDaily(env, now).catch((e) => console.error('backupDaily', e && e.stack || e)), notifRetryRun(env, now).catch((e) => console.error('notifRetryRun', e && e.stack || e)), pruneTrail(env, Date.now()).catch(() => { }), pruneVisits(env, Date.now()).catch(() => { }), agentCron(env, CFG, cfgSet, now).catch((e) => console.error('agentCron', e && e.stack || e)), lifeCron(env, CFG, pkgAll, now).catch((e) => console.error('lifeCron', e && e.stack || e)), growCron(env, CFG, cfgSet, now, ruleScore).catch((e) => console.error('growCron', e && e.stack || e))])); }, // tiap jam: laporan harian + pengingat piutang/stok cadangan (kalau HP tidak aktif) + backup harian ke R2 (1×/hari per toko) + retry notifikasi gagal + hapus riwayat > 30 hari
+  async scheduled(ev, env, ctx) { await ready(env); const now = ev.scheduledTime || Date.now(), CFG = await cfgAll(env); ctx.waitUntil(Promise.all([cronDaily(env, CFG, now), dueCronCheck(env, CFG, now).catch((e) => console.error('dueCronCheck', e && e.stack || e)), backupDaily(env, now).catch((e) => console.error('backupDaily', e && e.stack || e)), notifRetryRun(env, now).catch((e) => console.error('notifRetryRun', e && e.stack || e)), pruneTrail(env, Date.now()).catch(() => { }), pruneVisits(env, Date.now()).catch(() => { }), agentCron(env, CFG, cfgSet, now).catch((e) => console.error('agentCron', e && e.stack || e)), lifeCron(env, CFG, pkgAll, now).catch((e) => console.error('lifeCron', e && e.stack || e)), growCron(env, CFG, cfgSet, now, ruleScore).catch((e) => console.error('growCron', e && e.stack || e)), botDesc(env, CFG, cfgSet)])); }, // tiap jam: laporan harian + pengingat piutang/stok cadangan (kalau HP tidak aktif) + backup harian ke R2 (1×/hari per toko) + retry notifikasi gagal + hapus riwayat > 30 hari
 };

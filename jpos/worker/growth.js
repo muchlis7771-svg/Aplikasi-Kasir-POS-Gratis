@@ -72,7 +72,18 @@ export async function growAdmin(x) {
   return null;
 }
 
-// ===== Pencari grup Telegram prospek (otomatis harian + cek link manual) =====
+// ===== Pencari grup Telegram prospek (otomatis + cek link manual) =====
+// daftar awal grup Indonesia yang sudah dicek (Des 2026) — dipakai bila mesin pencari menolak permintaan dari server Cloudflare
+const SEED = [
+  ['https://t.me/komunitas_umkm_indonesia', 'Komunitas UMKM Indonesia', 5686, 60, 'jpos'], ['https://t.me/+YPqvGd0oQwwzMGU1', 'Komunitas UMKM, BUMDES, KOPERASI, MAHASISWA - Indonesia (boleh iklan produk legal)', 1719, 23, 'jpos'],
+  ['https://t.me/komunitasumkmsmeshub', 'Komunitas UMKM Indonesia - Smeshub', 1308, 0, 'jpos'], ['https://t.me/joinchat/BxndXHoIHnU2YmZl', 'Umkm Indonesia', 567, 6, 'jpos'], ['https://t.me/joinchat/F4cbZtcjUOoMMF9d', 'Komunitas UMKM Sinergi (infoumkmid)', 344, 0, 'jpos'],
+  ['https://t.me/grup_jual_beli_seindonesia', 'Grup Jual Beli Indonesia', 271, 3, 'jpos'], ['https://t.me/joinchat/OUxNGxrQ6u6DqiIL3XQmyg', 'DROPSHIPER & SUPPLIER EXPERT', 224, 9, 'jpos'], ['https://t.me/groupdropship', 'Diskusi Dropshipper', 113, 3, 'jpos'], ['https://t.me/jualanlaris', 'Dropship-Reseller-Supplier', 102, 0, 'jpos'], ['https://t.me/vimall', 'Virtual Mall Indonesia', 152, 0, 'jpos'],
+  ['https://t.me/ChartInvestorAcademy', 'Chart Investor Academy (CIA) — bincang saham IHSG', 17504, 120, 'jtrading'], ['https://t.me/forum_saham', 'Forum Saham', 7179, 269, 'jtrading'], ['https://t.me/+oCMJPFzpWeg0OGZl', 'Official Investor.ID', 6602, 111, 'jtrading'], ['https://t.me/cuan_saham', 'Cuan Saham Discussion', 799, 24, 'jtrading'],
+];
+async function seedCand(env) {
+  const n = await env.DB.prepare('SELECT COUNT(*) c FROM tg_cand').first(); if (n && n.c >= SEED.length) return; const now = Date.now();
+  for (const [url, title, m, o, prod] of SEED) { const score = Math.min(100, 40 + Math.min(25, Math.round(Math.log10(m + 1) * 7)) + Math.min(15, Math.round(o / 4)) + 20 + 10); await env.DB.prepare("INSERT OR IGNORE INTO tg_cand(url,title,kind,members,online,descr,prod,score,st,src,t,upd) VALUES(?,?,'grup',?,?,?,?,?,'baru','daftar awal',?,?)").bind(url, title, m, o, '', prod, score, now, now - 15 * DAY).run(); }
+}
 const GQ = ['grup umkm indonesia', 'komunitas umkm', 'grup reseller dropship', 'grup pengusaha warung', 'grup grosir distributor', 'komunitas kuliner usaha', 'grup jualan online', 'grup supplier sembako', 'grup diskusi saham', 'komunitas trader saham pemula', 'grup parenting ibu', 'komunitas pengusaha muda'];
 const unx = (t) => String(t || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const normTg = (u) => { const m = String(u || '').match(/^https?:\/\/(?:www\.)?(?:t|telegram)\.me\/((?:joinchat\/|\+)[A-Za-z0-9_\-]{8,}|[A-Za-z][A-Za-z0-9_]{4,31})(?:[/?#].*)?$/i); if (!m) return ''; const k = m[1]; if (/^(s|share|addstickers|proxy|socks|iv|login|setlanguage|bot)$/i.test(k)) return ''; return 'https://t.me/' + k; };
@@ -97,13 +108,16 @@ export async function tgProbe(url, ruleScore) {
 async function saveCand(env, url, p, src) { const now = Date.now(); await env.DB.prepare("INSERT INTO tg_cand(url,title,kind,members,online,descr,prod,score,st,src,t,upd) VALUES(?,?,?,?,?,?,?,?,'baru',?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,kind=excluded.kind,members=excluded.members,online=excluded.online,descr=excluded.descr,prod=excluded.prod,score=excluded.score,upd=excluded.upd").bind(url, p.title, p.kind, p.members, p.online, p.descr, p.prod, p.score, src, now, now).run(); }
 async function searchLinks(q) {
   const out = new Set(), grab = (t) => { for (const m of String(t).matchAll(/https?:\/\/(?:www\.)?t(?:elegram)?\.me\/[A-Za-z0-9_+\/\-]{5,}/gi)) { const u = normTg(m[0]); if (u) out.add(u); } };
-  const tries = [`https://www.bing.com/search?format=rss&setlang=id&cc=ID&q=${encodeURIComponent('site:t.me ' + q)}`, `https://html.duckduckgo.com/html/?q=${encodeURIComponent('site:t.me ' + q)}`];
+  const tries = [`https://www.bing.com/search?format=rss&setlang=id&cc=ID&q=${encodeURIComponent('site:t.me ' + q)}`, `https://html.duckduckgo.com/html/?q=${encodeURIComponent('site:t.me ' + q)}`, `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent('site:t.me ' + q)}`, `https://www.mojeek.com/search?q=${encodeURIComponent('site:t.me ' + q)}`];
   for (const u of tries) { try { const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Accept-Language': 'id,en' }, signal: AbortSignal.timeout(8000) }); if (r.ok) grab(decodeURIComponent((await r.text()).replace(/%(?![0-9a-f]{2})/gi, '%25'))); } catch (e) { } if (out.size >= 8) break; }
   return [...out];
 }
 export async function growCron(env, C, cfgSet, now, ruleScore, force) {
-  if (!force && (C.tgc_on !== '1' || now - (+C.tgc_last || 0) < 3 * 36e5 - 6e5)) return null; await cfgSet(env, 'tgc_last', now); // terus-menerus tiap ±3 jam sampai dimatikan owner
+  if (!force && (C.tgc_on === '0' || now - (+C.tgc_last || 0) < 3 * 36e5 - 6e5)) return null; await cfgSet(env, 'tgc_last', now); // terus-menerus tiap ±3 jam sampai dimatikan owner
   let qi = +C.tgc_qi || 0; const Q = [0, 1, 2].map((i) => GQ[(qi + i) % GQ.length]); await cfgSet(env, 'tgc_qi', (qi + 3) % GQ.length);
+  await seedCand(env);
+  // segarkan data grup lama (anggota/online) — juga memastikan daftar awal ikut dicek ulang
+  for (const g of (await env.DB.prepare("SELECT url FROM tg_cand WHERE st!='abaikan' AND upd<? ORDER BY upd LIMIT 5").bind(now - 14 * DAY).all()).results) { try { const p = await tgProbe(g.url, ruleScore); if (p.kind != 'lain') await saveCand(env, g.url, p, 'diperbarui'); } catch (e) { await env.DB.prepare('UPDATE tg_cand SET upd=? WHERE url=?').bind(now, g.url).run(); } }
   let found = 0, checked = 0; const seen = new Set();
   for (const q of Q) {
     for (const u of (await searchLinks(q)).slice(0, 10)) {
@@ -116,10 +130,35 @@ export async function growCron(env, C, cfgSet, now, ruleScore, force) {
 }
 export async function candAdmin(x, ruleScore) {
   const { env, p, M, b, J, C, cfgSet } = x;
-  if (p == '/api/admin/tgcand' && M == 'GET') return J({ on: C.tgc_on === '1', n: await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN kind='grup' THEN 1 ELSE 0 END) grup,SUM(CASE WHEN score>=70 AND st!='abaikan' THEN 1 ELSE 0 END) hot,SUM(CASE WHEN st='gabung' THEN 1 ELSE 0 END) gabung FROM tg_cand").first(), bot: (await env.DB.prepare('SELECT COUNT(*) n FROM tg_groups WHERE on1=1').first()).n, list: (await env.DB.prepare("SELECT * FROM tg_cand WHERE st!='abaikan' ORDER BY CASE st WHEN 'baru' THEN 0 WHEN 'gabung' THEN 1 ELSE 2 END, score DESC LIMIT 60").all()).results, last: +C.tgc_last || 0 });
+  if (p == '/api/admin/tgcand' && M == 'GET') await seedCand(env);
+  if (p == '/api/admin/tgcand' && M == 'GET') return J({ promo: PROMO, on: C.tgc_on !== '0', n: await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN kind='grup' THEN 1 ELSE 0 END) grup,SUM(CASE WHEN score>=70 AND st!='abaikan' THEN 1 ELSE 0 END) hot,SUM(CASE WHEN st='gabung' THEN 1 ELSE 0 END) gabung FROM tg_cand").first(), bot: (await env.DB.prepare('SELECT COUNT(*) n FROM tg_groups WHERE on1=1').first()).n, list: (await env.DB.prepare("SELECT * FROM tg_cand WHERE st!='abaikan' ORDER BY CASE st WHEN 'baru' THEN 0 WHEN 'gabung' THEN 1 ELSE 2 END, score DESC LIMIT 60").all()).results, last: +C.tgc_last || 0 });
   if (p == '/api/admin/tgcand' && M == 'POST') { const u = normTg(String(b.url || '').trim()); if (!u) return J({ e: 'Tempel link grup Telegram, mis. https://t.me/namagrup' }, 400); try { const r = await tgProbe(u, ruleScore); if (r.kind == 'lain') return J({ e: 'Link itu bukan grup/channel publik (mungkin akun orang atau link undangan kedaluwarsa)' }, 400); await saveCand(env, u, r, 'manual'); return J({ ok: 1, ...r, url: u }); } catch (e) { return J({ e: 'Tidak bisa membaca halaman grup: ' + e.message }, 400); } }
   if (p == '/api/admin/tgcand/run' && M == 'POST') return J({ ok: 1, ...(await growCron(env, C, cfgSet, Date.now(), ruleScore, true)) });
   if (p == '/api/admin/tgcand/on' && M == 'POST') { await cfgSet(env, 'tgc_on', b.on ? '1' : '0'); return J({ ok: 1 }); }
   if (p == '/api/admin/tgcand/st' && M == 'POST') { const st = ['baru', 'gabung', 'abaikan'].includes(b.st) ? b.st : 'baru'; await env.DB.prepare('UPDATE tg_cand SET st=?,upd=? WHERE url=?').bind(st, Date.now(), String(b.url || '')).run(); return J({ ok: 1 }); }
   return null;
 }
+
+// ===== Teks promosi HomeTech (dipakai di Head Admin, deskripsi bot, grup & lynk.id) =====
+export const PROMO = {
+  intro: `👋 Halo, saya dari *HomeTech* — software house Indonesia yang membuat aplikasi praktis untuk usaha dan keluarga. Semua aplikasi bisa dicoba dulu, dibuat dan didukung langsung oleh tim lokal.
+
+🧾 *J-POS* — kasir & stok untuk toko, grosir, trader dan distributor. Tetap jalan tanpa internet, multi-pengguna, sales kanvas dengan GPS & rute kunjungan, piutang/utang, laporan keuangan otomatis ke WhatsApp/Telegram. Gratis coba 30 hari, paket mulai Rp25.000/bulan.
+☕ *JCOFFE POS* — kasir kafe & warkop: menu, meja, laporan laba harian, struk Bluetooth.
+📈 *J-DATA Report* — file Excel penjualan distributor jadi laporan omset, outlet aktif & grafik target, siap kirim.
+🛡️ *JParc* — pengawasan HP anak yang transparan: batas waktu layar, lokasi, aturan aplikasi & situs.
+📹 *JKam* — ubah HP bekas jadi kamera pemantau rumah/toko yang bisa dilihat dari HP lain.
+🎥 *JVC* — live streaming & video call.
+📊 *JTRADING* — alat bantu analisa saham Indonesia & AS: kartu Layak/Pantau/Hindari, entry-target-stop-loss, mode ketat pengelolaan risiko. (Bukan ajakan beli/jual, trading saham berisiko.)
+
+Butuh aplikasi khusus? Kami juga membuat aplikasi Android, website & bot sesuai kebutuhan usaha — konsultasi gratis.
+
+🌐 Website & coba gratis: {web}
+🛍️ Toko online: {lynk}`,
+  short: 'HomeTech: aplikasi kasir J-POS & JCOFFE, laporan J-DATA, pengawasan HP anak JParc, CCTV dari HP bekas JKam, analisa saham JTRADING. Coba gratis!',
+  bot: 'Asisten HomeTech 🤖 Tekan Start untuk mencoba aplikasi kasir J-POS/JCOFFE, laporan J-DATA, JParc (HP anak), JKam (CCTV HP bekas), JVC atau JTRADING. Ketik pertanyaan Anda, saya bantu sampai bisa dipakai.',
+  lynk: 'HomeTech — aplikasi untuk usaha & keluarga 🇮🇩\n🧾 Kasir & stok J-POS (gratis 30 hari) · ☕ JCOFFE POS · 📈 J-DATA Report · 🛡️ JParc · 📹 JKam · 📊 JTRADING\nCoba gratis & tanya-tanya 👇',
+  group: `Halo semua 🙏 izin memperkenalkan diri, saya pembuat aplikasi kasir *J-POS* (HomeTech). Kalau ada yang sedang cari aplikasi kasir/stok yang bisa offline, untuk toko, grosir atau sales lapangan, boleh tanya di sini — saya bantu jawab, gratis dicoba 30 hari. Terima kasih admin 🙏`,
+};
+// pasang deskripsi bot Telegram sekali (tampil sebelum orang menekan Start)
+export async function botDesc(env, C, cfgSet) { if (!C.tg_tok || C.tg_desc == '2') return; try { await tg(C.tg_tok, 'setMyDescription', { description: PROMO.bot.slice(0, 512) }); await tg(C.tg_tok, 'setMyShortDescription', { short_description: PROMO.short.slice(0, 120) }); await cfgSet(env, 'tg_desc', '2'); } catch (e) { } }
