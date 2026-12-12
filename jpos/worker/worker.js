@@ -8,6 +8,7 @@ import { ASCHEMA, agentAdmin, agentCron } from './agent.js';
 import { CSSCHEMA, csAdmin } from './cs.js';
 import { LSCHEMA, LALTER, lifePublic, lifeHook, lifeAdmin, lifeCron, lifeTg, lifeApp, hubIntake, lifeGuide, lifeTgStart } from './life.js';
 import { GSCHEMA, GALTER, tgGrow, growAdmin, growCron, candAdmin, botDesc } from './growth.js';
+import { FSCHEMA, fbAdmin } from './fbgrp.js';
 import { aiJudge, ruleScore } from './agent.js';
 import { backupDaily, backupList, backupGet, backupPreReset } from './backup.js';
 // J-POS API v4 — Cloudflare Worker + D1 (SQLite)
@@ -88,7 +89,7 @@ let READY = false;
 async function ready(env) {
   if (READY) return;
   await (async () => {
-    await env.DB.batch([...SCHEMA, ...MSCHEMA, ...SSCHEMA, ...RSCHEMA, ...MSCH2, ...HSCHEMA, ...TGSCHEMA, ...ASCHEMA, ...CSSCHEMA, ...LSCHEMA, ...GSCHEMA].map((q) => env.DB.prepare(q)));
+    await env.DB.batch([...SCHEMA, ...MSCHEMA, ...SSCHEMA, ...RSCHEMA, ...MSCH2, ...HSCHEMA, ...TGSCHEMA, ...ASCHEMA, ...CSSCHEMA, ...LSCHEMA, ...GSCHEMA, ...FSCHEMA].map((q) => env.DB.prepare(q)));
     for (const c of [...SALTER, ...RALTER, ...LALTER, ...GALTER]) { try { await env.DB.prepare('ALTER TABLE ' + c).run(); } catch (e) { } }
     for (const c of ['phone TEXT', 'exp INTEGER', "plan TEXT DEFAULT 'trial'", 'note TEXT', "tier TEXT DEFAULT 'high'", 'perm TEXT', 'ref_by TEXT']) { try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN ' + c).run(); } catch (e) { } }
     for (const c of ['sess TEXT']) { try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN ' + c).run(); } catch (e) { } }
@@ -421,7 +422,7 @@ export default {
           }
         }
         { const hr = await hqAdmin({ env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req }); if (hr) return hr; }
-        { const ax = { env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req, pkgAll }; const hr = (await agentAdmin(ax)) || (await csAdmin(ax)) || (await lifeAdmin(ax)) || (await growAdmin(ax)) || (await candAdmin(ax, ruleScore)); if (hr) return hr; }
+        { const ax = { env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req, pkgAll }; const hr = (await agentAdmin(ax)) || (await csAdmin(ax)) || (await lifeAdmin(ax)) || (await growAdmin(ax)) || (await candAdmin(ax, ruleScore)) || (await fbAdmin(ax)); if (hr) return hr; }
         if (p == '/api/admin/announce' && M == 'POST') {
           const tx = String(b.text || '').trim().slice(0, 500);
           if (!tx) return J({ e: 'Pesan kosong' }, 400);

@@ -277,3 +277,61 @@ ${it('group', '👋 Perkenalan di grup baru', 'Kirim sekali setelah bergabung (s
 
 
 (function () { if ($('#tccss')) return; const st = document.createElement('style'); st.id = 'tccss'; st.textContent = '.tcfl{display:flex;gap:6px;overflow-x:auto;padding:4px 0}.tcfl button{flex:0 0 auto;width:84px;height:84px;padding:0;border:2px solid transparent;border-radius:10px;overflow:hidden;background:#0003;cursor:pointer}.tcfl button.on{border-color:#f5c451}.tcfl img{width:100%;height:100%;object-fit:cover;display:block}'; document.head.appendChild(st); })();
+
+// ===================== 📘 Grup FB — monitoring anggota & draf pesan AI =====================
+var HFB = null, HFBT = 'jual';
+async function fbLoad() { try { HFB = await haApi('/api/admin/fbg'); } catch (e) { HFB = { err: e.message }; } R(); }
+const FBST = { baru: ['Baru', ''], draf: ['Draf siap', 'o'], dikirim: ['Sudah dikirim', 'b'], balas: ['Membalas', 'g'], daftar: ['Mendaftar', 'g'], abaikan: ['Diabaikan', 'mu'] };
+function fbView() {
+  if (!HFB) { fbLoad(); return '<div class="cd mu">Memuat…</div>'; } if (HFB.err) return `<div class="cd rd">${esc(HFB.err)}</div>`;
+  const n = HFB.n || {}, g = HFB.grp || {}, L = HFB[HFBT] || [];
+  const tabs = [['jual', `🛍️ Penjual aktif (${n.penjual || 0})`], ['cari', `🔎 Pencari barang (${n.pencari || 0})`], ['aktif', '💬 Paling aktif'], ['log', '🤖 Aktivitas AI']];
+  return `<div class="cd"><div class="row" style="margin:0"><b>📘 ${esc(g.name || 'Grup Facebook')}</b>${g.url ? `<a class="gh" href="${esc(g.url)}" target="_blank" rel="noopener">Buka grup</a>` : ''}</div>
+<small class="mu" style="display:block">Facebook tidak mengizinkan aplikasi membaca grup atau mengirim DM dari akun pribadi, jadi Anda yang memasukkan datanya: <b>unggah tangkapan layar</b> postingan/komentar atau <b>tempel teks</b>. AI membaca, mengelompokkan anggota, lalu menulis pesan pribadi — Anda tinggal salin & kirim di Messenger.</small>
+<div class="wrap" style="margin-top:8px"><label class="gh pri" style="cursor:pointer">📸 Unggah tangkapan layar<input type="file" accept="image/*" multiple style="display:none" onchange="fbShot(this)"></label><button class="gh" onclick="fbPaste()">📋 Tempel teks</button><button class="gh" onclick="fbCfg()">⚙️ Grup</button></div></div>
+${kpi([['Anggota tercatat', n.total || 0, (n.aktif7 || 0) + ' aktif 7 hari'], ['Penjual aktif', n.penjual || 0, 'calon pengguna J-POS'], ['Pencari barang', n.pencari || 0], ['Pesan dikirim', n.dikirim || 0, (n.balas || 0) + ' membalas · ' + (n.daftar || 0) + ' mendaftar']])}
+${(HFB.items || []).length ? `<div class="cd"><b>🔥 Barang paling sering (30 hari)</b><div class="wrap" style="margin-top:6px">${HFB.items.map((i) => `<span class="chip ${i.kind == 'cari' ? 'b' : i.kind == 'jual' ? 'g' : ''}">${i.kind == 'cari' ? '🔎' : i.kind == 'jual' ? '🛍️' : '💬'} ${esc(i.item)} · ${i.n}</span>`).join('')}</div></div>` : ''}
+<div class="seg" style="margin:8px 0">${tabs.map((x) => `<button class="${HFBT == x[0] ? 'a' : ''}" onclick="HFBT='${x[0]}';R()">${x[1]}</button>`).join('')}</div>
+${HFBT == 'log' ? fbLogView() : L.length ? L.map(fbRow).join('') : `<div class="cd mu">Belum ada data. Buka grup FB → screenshot beberapa postingan & komentar → tekan <b>📸 Unggah tangkapan layar</b>.</div>`}
+${HFBT != 'log' && (HFB.acts || []).length ? `<div class="cd"><b>🕒 Aktivitas grup terbaru</b>${HFB.acts.slice(0, 12).map((a) => `<div class="hubl"><b>${esc(a.name)}</b> <span class="chip ${a.kind == 'cari' ? 'b' : a.kind == 'jual' ? 'g' : ''}">${a.kind == 'cari' ? 'mencari' : a.kind == 'jual' ? 'menjual' : 'komentar'}</span><small class="mu" style="display:block">${esc(a.txt)}</small></div>`).join('')}</div>` : ''}`;
+}
+function fbRow(m) {
+  let it = []; try { it = JSON.parse(m.items || '[]'); } catch (e) { } const st = FBST[m.st] || FBST.baru;
+  return `<div class="cd" style="padding:10px"><div class="row" style="margin:0"><b>${esc(m.name)}</b><span class="chip ${st[1]}">${st[0]}</span></div>
+<small class="mu" style="display:block">🛍️ ${m.jual} jualan · 🔎 ${m.cari} mencari · 💬 ${m.kom} komentar · terakhir ${dstr(m.last_t)}${m.wa ? ' · 📱 ' + esc(m.wa) : ''}</small>
+${it.length ? `<small style="display:block">${it.map(esc).join(', ')}</small>` : ''}<small class="mu" style="display:block">"${esc(m.last_txt || '')}"</small>
+${m.draft ? `<div class="hubl" style="white-space:pre-wrap;margin-top:6px">${esc(m.draft)}</div>` : ''}
+<div class="wrap" style="margin-top:6px"><button class="gh ${m.draft ? '' : 'pri'}" onclick="fbDraft(${m.id},this)">🤖 ${m.draft ? 'Tulis ulang' : 'AI tulis pesan'}</button>${m.draft ? `<button class="gh pri" onclick="fbSend(${m.id})">📋 Salin & buka Messenger</button>` : ''}<button class="gh" onclick="fbSt(${m.id})">✏️ Status</button></div></div>`;
+}
+function fbLogView() {
+  const L = HFB.log || [], ic = { baca: '📥', draf: '🤖', dikirim: '📨', balas: '💬', daftar: '🎉', abaikan: '🚫', baru: '↩️' };
+  return `<div class="cd"><b>🤖 Aktivitas AI agent & pesan</b><small class="mu" style="display:block">Semua bacaan AI, draf pesan, pesan yang Anda kirim, balasan & pendaftaran tercatat di sini.</small>${L.length ? L.map((l) => `<div class="hubl">${ic[l.act] || '•'} <b>${esc(l.name || 'AI')}</b> <small class="mu">${dstr(l.t)} ${hm(l.t)}</small><small style="display:block">${esc(l.detail)}</small></div>`).join('') : '<div class="mu">Belum ada aktivitas.</div>'}</div>`;
+}
+function fbFind(id) { return ['jual', 'cari', 'aktif'].map((k) => (HFB[k] || []).find((m) => m.id == id)).find(Boolean) || {}; }
+async function fbImg(f) { const im = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); const w = Math.min(1080, im.width), c = document.createElement('canvas'); c.width = w; c.height = Math.round(im.height * w / im.width); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.82); }
+async function fbShot(inp) {
+  const fs = [...inp.files].slice(0, 4); inp.value = ''; if (!fs.length) return; toast(`📸 AI membaca ${fs.length} gambar… (±20 detik)`, 20000);
+  try { const imgs = []; for (const f of fs) imgs.push(await fbImg(f)); const r = await haApi('/api/admin/fbg/shot', { method: 'POST', body: hubJ({ imgs }) }); toast(`✓ ${r.read} postingan/komentar dibaca · ${r.new} baru · ${r.members} anggota baru`, 6000); HFB = null; R(); } catch (e) { toast(e.message, 8000); }
+}
+function fbPaste() {
+  const m = modal(`<h3>📋 Tempel teks dari grup</h3><small class="mu">Di grup FB: tekan lama postingan/komentar → Salin, atau blok banyak postingan sekaligus dari browser. Nama penulis & isinya ikut tersalin.</small><textarea id="fbt" rows="9" placeholder="Contoh:&#10;Rina Gorontalo&#10;Ready kue kering lebaran, harga 50rb/toples, COD Kota Gorontalo&#10;Budi Santoso&#10;Cari tukang servis kulkas di Limboto"></textarea><button class="gh pri" style="width:100%;margin-top:8px" id="fbgo">🤖 Baca dengan AI</button>`);
+  m.querySelector('#fbgo').onclick = (ev) => busy(ev.target, async () => { try { const r = await haApi('/api/admin/fbg/paste', { method: 'POST', body: hubJ({ text: m.querySelector('#fbt').value }) }); m.close(); toast(`✓ ${r.read} dibaca · ${r.new} baru · ${r.members} anggota baru`, 6000); HFB = null; R(); } catch (e) { toast(e.message); } });
+}
+function fbCfg() {
+  const g = HFB.grp || {}, m = modal(`<h3>⚙️ Grup Facebook</h3><label>Nama grup<input id="fbn" value="${esc(g.name || 'Portal Gorontalo OK')}"></label><label>Link grup<input id="fbu" value="${esc(g.url || '')}" placeholder="https://www.facebook.com/share/g/..."></label><button class="gh pri" style="width:100%;margin-top:8px" id="fbs">Simpan</button>`);
+  m.querySelector('#fbs').onclick = async () => { try { await haApi('/api/admin/fbg/cfg', { method: 'POST', body: hubJ({ name: m.querySelector('#fbn').value, url: m.querySelector('#fbu').value }) }); m.close(); HFB = null; R(); } catch (e) { toast(e.message); } };
+}
+async function fbDraft(id, b) { busy(b, async () => { try { await haApi('/api/admin/fbg/draft', { method: 'POST', body: hubJ({ id }) }); HFB = null; R(); } catch (e) { toast(e.message); } }); }
+function fbSend(id) {
+  const m = fbFind(id); wCopy(m.draft || ''); toast('Pesan disalin — di Messenger: tempel → kirim. Lalu tandai "Sudah dikirim".', 6000);
+  window.open(m.prof || ('https://www.facebook.com/search/people/?q=' + encodeURIComponent(m.name)), '_blank');
+  setTimeout(() => fbSt(id, 'dikirim'), 1200);
+}
+function fbSt(id, pre) {
+  const m0 = fbFind(id), cur = pre || m0.st;
+  const m = modal(`<h3>${esc(m0.name)}</h3><div class="seg" id="fbss">${Object.entries(FBST).map(([k, v]) => `<button data-k="${k}" class="${cur == k ? 'a' : ''}">${v[0]}</button>`).join('')}</div>
+<label>No. WhatsApp (bila dia memberi)<input id="fbw" inputmode="tel" value="${esc(m0.wa || '')}" placeholder="08…"></label><label>Link profil FB (opsional)<input id="fbp" value="${esc(m0.prof || '')}" placeholder="https://facebook.com/…"></label>
+<small class="mu">Bila ada No. WA dan dia membalas/mendaftar, otomatis masuk follow-up AI (tab Daftar & Perpanjang).</small><button class="gh pri" style="width:100%;margin-top:8px" id="fbok">Simpan</button>`);
+  let sel = cur; m.querySelectorAll('#fbss button').forEach((b) => b.onclick = () => { sel = b.dataset.k; m.querySelectorAll('#fbss button').forEach((x) => x.classList.toggle('a', x == b)); });
+  m.querySelector('#fbok').onclick = async () => { try { const r = await haApi('/api/admin/fbg/st', { method: 'POST', body: hubJ({ id, st: sel, wa: m.querySelector('#fbw').value, prof: m.querySelector('#fbp').value }) }); m.close(); toast(r.fu ? '✓ Disimpan & masuk follow-up AI' : '✓ Disimpan', 3000); HFB = null; R(); } catch (e) { toast(e.message); } };
+}
