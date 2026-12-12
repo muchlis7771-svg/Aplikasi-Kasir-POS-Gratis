@@ -4,10 +4,11 @@
 // - Menjual: rekomendasi produk, estimasi biaya dihitung SERVER (bukan oleh AI), arahkan ke form pesan / WhatsApp sales.
 // - Eskalasi: kasus sensitif/negosiasi → riwayat dirangkum AI, diteruskan ke Head Admin; AI diam selama manusia menangani.
 import { PRODS, aiRun } from './agent.js';
+import { GUIDE } from './life.js';
 export const CSSCHEMA = [
   "CREATE TABLE IF NOT EXISTS cs_esc(cid TEXT PRIMARY KEY,t INTEGER,reason TEXT,summary TEXT,phone TEXT,name TEXT,st TEXT DEFAULT 'baru',upd INTEGER)",
 ];
-const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast'], clip = (s, n) => String(s == null ? '' : s).slice(0, n);
+const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast'], clip = (s, n) => String(s == null ? '' : s).slice(0, n);
 const MONTHS = [1, 3, 6, 12], rp = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID');
 // pemicu eskalasi pasti (tanpa menunggu AI): marah, uang kembali, tuduhan, hukum, nego harga, data hilang, minta orang
 const ESC_RX = /(refund|uang (saya )?kembali|balikin (duit|uang)|kecewa|marah|kesal|penipu|nipu|tipu|scam|lapor(kan)? (polisi|ke)|pengacara|somasi|hukum|data (saya )?hilang|hilang semua|\brugi\b|\bnego(siasi)?\b|\btawar\b|diskon (khusus|besar)|harga (khusus|spesial|teman)|kontrak|invoice perusahaan|tender|bicara (dengan|sama) (orang|admin|manusia|cs)|minta (admin|manusia|cs)|admin dong|cs dong)/i;
@@ -21,9 +22,38 @@ export function csCfg(C) {
   let kb = KB_DEF; try { if (C.cs_kb) kb = JSON.parse(C.cs_kb); } catch (e) { }
   return { on: C.cs_on !== '0', kb, persona: C.cs_persona || 'Sinta', esc: C.cs_esc !== '0' };
 }
-const toks = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9à-ÿ ]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
+// singkatan/bahasa gaul → kata baku, supaya pencarian dokumen tetap kena
+const SLANG = { brp: 'berapa', brapa: 'berapa', hrg: 'harga', hrga: 'harga', gk: 'tidak', ga: 'tidak', gak: 'tidak', nggak: 'tidak', tdk: 'tidak', bs: 'bisa', bsa: 'bisa', apk: 'aplikasi', app: 'aplikasi', apps: 'aplikasi', aplikasinya: 'aplikasi', gmn: 'bagaimana', gimana: 'bagaimana', gmana: 'bagaimana', caranya: 'cara', dmn: 'dimana', dimn: 'dimana', knp: 'kenapa', napa: 'kenapa', yg: 'yang', utk: 'untuk', buat: 'untuk', sm: 'sama', dgn: 'dengan', bln: 'bulan', thn: 'tahun', hp: 'handphone', daptar: 'daftar', regis: 'daftar', register: 'daftar', registrasi: 'daftar', signup: 'daftar', login: 'masuk', log: 'masuk', perpanjangan: 'perpanjang', langganan: 'paket', price: 'harga', murah: 'harga', biaya: 'harga', tarif: 'harga', ongkos: 'harga', gratis: 'coba', trial: 'coba', free: 'coba', cctv: 'kamera', saham: 'trading', kasir: 'pos', kafe: 'jcoffe', cafe: 'jcoffe', warkop: 'jcoffe', kopi: 'jcoffe', anak: 'jagaanak', jparc: 'jagaanak', parental: 'jagaanak', excel: 'jdata', laporan: 'laporan', unduh: 'download', donlod: 'download', install: 'download', instal: 'download', pasang: 'download', printer: 'printer', print: 'printer', struk: 'printer', offline: 'offline', internet: 'offline' };
+const toks0 = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9à-ÿ ]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+const toks = (s) => toks0(s).map((w) => SLANG[w] || w).filter((w) => w.length > 2);
+// ===== Pengetahuan semua projek: halaman website HomeTech + halaman tiap aplikasi (dibaca otomatis, disegarkan tiap 6 jam) =====
+let SITE = null;
+const strip = (h) => String(h || '').replace(/<(script|style|svg|noscript)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|li|div|h\d|tr)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+function chunkHtml(h, src) {
+  const body = String(h || '').replace(/<head[\s\S]*?<\/head>/i, ''), out = [];
+  const parts = body.split(/(?=<(?:h2|h3)\b)|(?=<div class="app")|(?=<section\b)|(?=<article\b)/i);
+  for (const p of parts) { const t = strip(p); if (t.length < 50) continue; const head = t.split('\n')[0].slice(0, 80); for (let i = 0; i < t.length; i += 1100) out.push({ t: src + ': ' + head, x: t.slice(i, i + 1100), site: 1 }); }
+  return out;
+}
+function metaOf(h) { const g = (re) => ((String(h).match(re) || [])[1] || '').trim(); return [g(/<title>([^<]*)<\/title>/i), g(/<meta name="description" content="([^"]*)"/i) || g(/<meta property="og:description" content="([^"]*)"/i)].filter(Boolean).join(' — '); }
+export async function siteKb(env, origin, force) {
+  if (!force && SITE && Date.now() - SITE.t < 6 * 36e5) return SITE.docs;
+  let cached = null; try { const r = await env.DB.prepare("SELECT v FROM cfg WHERE k='cs_site'").first(); if (r) cached = JSON.parse(r.v); } catch (e) { }
+  if (!force && cached && Date.now() - cached.t < 6 * 36e5) { SITE = cached; return cached.docs; }
+  const docs = [], own = async (path, src) => { try { if (!env.ASSETS) return; const r = await env.ASSETS.fetch(new Request((origin || 'https://x') + path)); if (r.ok) docs.push(...chunkHtml(await r.text(), src)); } catch (e) { } };
+  await own('/promo/index.html', 'Website HomeTech'); await own('/promo/jpos.html', 'Halaman J-POS');
+  // halaman depan tiap projek di luar worker ini (JCOFFE, JParc, JKam, JVC, JTRADING) — judul, deskripsi & isi singkat
+  await Promise.all(Object.entries(GUIDE).filter(([, g]) => /^https?:/.test(g.reg)).map(async ([id, g]) => {
+    try { const u = new URL(g.reg), r = await fetch(u.origin + '/', { headers: { 'User-Agent': 'HomeTechCS/1.0' }, signal: AbortSignal.timeout(5000) }); if (!r.ok) return; const h = await r.text(), nm = (PRODS[id] || {}).n || id, m = metaOf(h), t = strip(h.replace(/<head[\s\S]*?<\/head>/i, '')).slice(0, 1500); docs.push({ t: 'Aplikasi ' + nm + ' (situs resmi)', x: (m ? m + '\n' : '') + t, site: 1 }); } catch (e) { }
+  }));
+  // cara daftar / perpanjang / link tiap aplikasi
+  for (const [id, g] of Object.entries(GUIDE)) { const nm = (PRODS[id] || {}).n || id, abs = (u) => /^https?:/.test(u) ? u : (origin || '') + u; docs.push({ t: 'Cara daftar & perpanjang ' + nm, x: `${nm} — ${(PRODS[id] || {}).d || ''}\nLink daftar/login: ${abs(g.reg)}\nUnduh aplikasi Android: ${abs(g.apk)}\nLangkah daftar: ${g.daftar.join('; ')}\nLangkah perpanjang: ${g.perpanjang.join('; ')}` }); }
+  SITE = { t: Date.now(), docs: docs.slice(0, 120) };
+  try { await env.DB.prepare('INSERT INTO cfg(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('cs_site', JSON.stringify(SITE)).run(); } catch (e) { }
+  return SITE.docs;
+}
 // ambil dokumen paling relevan (pencocokan kata + bobot judul) — konteks untuk AI
-function retrieve(kb, q, k = 4) {
+function retrieve(kb, q, k = 6) {
   const qs = new Set(toks(q)); if (!qs.size) return kb.slice(0, k);
   return kb.map((d) => { const tw = toks(d.t), xw = toks(d.x); let s = 0; for (const w of tw) if (qs.has(w)) s += 3; for (const w of xw) if (qs.has(w)) s += 1; return { d, s: s / Math.sqrt(1 + xw.length / 40) }; })
     .sort((a, b) => b.s - a.s).filter((r, i) => r.s > 0 || i < 2).slice(0, k).map((r) => r.d);
@@ -64,22 +94,27 @@ export async function csReply(env, C, pk, cid, txt, name, origin, appsInfo) {
     return `Mohon maaf atas ketidaknyamanannya 🙏 Supaya ditangani dengan tepat, percakapan ini sudah saya teruskan ke tim kami lengkap dengan ringkasannya — Anda tidak perlu mengulang cerita. Admin akan membalas di chat ini secepatnya${waUrl ? `, atau hubungi langsung WhatsApp ${waUrl}` : ''}.`;
   }
   const est = csEstimate(hist.filter((m) => m.who == 'v').slice(-3).map((m) => m.txt).join(' ') + ' ' + txt, pk);
-  const docs = retrieve(S.kb, txt + ' ' + hist.slice(-4).map((m) => m.txt).join(' '));
+  let site = []; try { site = await siteKb(env, origin); } catch (e) { }
+  const docs = retrieve([...S.kb, ...site], txt + ' ' + hist.slice(-4).map((m) => m.txt).join(' '), 7);
   const ctx = [
     'PRODUK HOMETECH:\n' + Object.entries(PRODS).map(([id, p]) => `- ${p.n}: ${p.d}`).join('\n'),
     'HARGA PAKET J-POS (resmi, per toko):\n' + priceTable(pk),
     appsInfo ? 'VERSI APLIKASI:\n' + appsInfo : '',
-    'DOKUMEN KEBIJAKAN/SOP/FAQ:\n' + docs.map((d) => `# ${d.t}\n${d.x}`).join('\n'),
+    'DOKUMEN (SOP/FAQ, isi website HomeTech & situs tiap aplikasi):\n' + docs.map((d) => `# ${d.t}\n${clip(d.x, 1100)}`).join('\n'),
     est ? `ESTIMASI DARI SISTEM (pakai angka ini persis): paket ${est.n}, ${est.months} bulan${est.users ? ', ' + est.users + ' pengguna' : ''} = ${rp(est.per)}/bulan × ${est.months} = ${rp(est.total)}` : '',
     'LINK: website ' + origin + '/promo/ · daftar / perpanjang SEMUA aplikasi (dipandu sampai selesai) ' + origin + '/promo/#daftar · formulir pesan ' + origin + '/promo/#pesan · toko online lynk.id ' + (C.lynk || 'https://lynk.id/mucus') + (waUrl ? ' · WhatsApp sales ' + waUrl : ''),
   ].filter(Boolean).join('\n\n');
-  const sys = `Kamu ${S.persona}, customer service HomeTech (software house Indonesia). Gaya: ramah, empatik, singkat (maks 4 kalimat), bahasa Indonesia santai-sopan; pahami singkatan & bahasa gaul (mis. "brp"=berapa, "gk"=tidak, "hp"=handphone).
-ATURAN KETAT:
-1. Jawab HANYA berdasarkan KONTEKS di bawah. Jangan mengarang harga, fitur, promo, janji, tanggal atau kebijakan yang tidak tertulis.
-2. Jika jawabannya tidak ada di KONTEKS, katakan jujur belum punya infonya dan tawarkan meneruskan ke tim (set "eskalasi":true).
-3. Angka biaya hanya boleh dari HARGA PAKET atau ESTIMASI DARI SISTEM. Jangan menghitung sendiri angka lain.
-4. Jualan dengan halus: rekomendasikan produk/paket yang paling cocok, ajak coba atau isi formulir pesan / WhatsApp sales. Minta nama & nomor WhatsApp jika pelanggan tertarik.
-5. Eskalasi (true) jika: pelanggan marah/kecewa, minta refund, masalah pembayaran, data hilang, ancaman hukum, negosiasi harga/kontrak/diskon khusus, projek custom yang butuh penawaran, atau minta bicara dengan manusia.
+  const sys = `Kamu ${S.persona}, customer service HomeTech (software house Indonesia) yang pintar, luwes dan cepat tanggap. Kamu menguasai SEMUA aplikasi HomeTech: J-POS, JCOFFE POS, J-DATA Report, JParc/JagaAnak, JKam, JVC, JTRADING, dan jasa projek custom.
+GAYA: bahasa Indonesia santai-sopan seperti CS manusia, langsung ke inti, singkat (2–4 kalimat; boleh poin pendek bila menjelaskan langkah). Pahami singkatan, salah ketik & bahasa gaul ("brp"=berapa, "gk"=tidak, "apk"=aplikasi, "daptar"=daftar). Jangan mengulang salam di tiap balasan. Sapa nama pelanggan bila diketahui.
+CARA BERPIKIR:
+- Tangkap maksud sebenarnya walau pertanyaan singkat/samar; hubungkan dengan riwayat chat. Kalau benar-benar ambigu, jawab kemungkinan terbesar lalu tanyakan satu hal untuk memastikan.
+- Rangkum & jelaskan isi KONTEKS dengan kata-katamu sendiri; boleh menyimpulkan hal yang jelas tersirat.
+- Untuk cara daftar/login/unduh/perpanjang: beri langkah singkat + link persis dari KONTEKS.
+- Bandingkan & rekomendasikan aplikasi/paket paling cocok dengan usaha pelanggan, lalu ajak coba gratis atau isi formulir / WhatsApp.
+BATASAN (wajib):
+1. Harga, promo, janji, tanggal & kebijakan HANYA dari KONTEKS. Angka biaya hanya dari HARGA PAKET, ESTIMASI DARI SISTEM, atau harga yang tertulis di DOKUMEN — jangan menghitung atau mengarang angka lain. Bila harga tidak ada, arahkan ke link resminya / tim.
+2. Bila info memang tidak ada, katakan jujur & tawarkan diteruskan ke tim ("eskalasi":true) — tetap beri link/arah yang relevan.
+3. Eskalasi (true) jika: marah/kecewa, refund, masalah pembayaran, data hilang, ancaman hukum, negosiasi harga/kontrak/diskon khusus, projek custom yang butuh penawaran, atau minta bicara dengan manusia.
 Balas HANYA JSON satu baris: {"jawab":"<balasan untuk pelanggan>","eskalasi":false,"alasan":"<jika eskalasi>","produk":"<kode produk yang diminati atau kosong>"}
 KONTEKS:
 ${ctx}`;
@@ -87,24 +122,28 @@ ${ctx}`;
   for (const m of hist.slice(-10)) msgs.push({ role: m.who == 'v' ? 'user' : 'assistant', content: clip(m.txt, 600) });
   if (!hist.length || hist[hist.length - 1].txt !== txt) msgs.push({ role: 'user', content: txt });
   try {
-    const raw = await aiRun(env, MODELS, { messages: msgs, max_tokens: 380, temperature: 0.25 }), mm = raw.match(/\{[\s\S]*\}/);
+    const raw = await aiRun(env, MODELS, { messages: msgs, max_tokens: 500, temperature: 0.35 }), mm = raw.match(/\{[\s\S]*\}/);
     let j; try { j = mm ? JSON.parse(mm[0]) : null; } catch (e) { j = null; }
     let ans = clip(j ? j.jawab : raw.replace(/\{[\s\S]*\}/, ''), 900).trim();
     // pengaman zero-hallucination: angka rupiah di jawaban harus ada di konteks resmi
-    const okNums = new Set((ctx.match(/Rp[\d.]+/g) || []).map((s) => s.replace(/\D/g, '')));
-    const bad = (ans.match(/Rp\s?[\d.,]+/gi) || []).some((s) => !okNums.has(s.replace(/\D/g, '')));
+    const rpv = (x) => { const m = String(x).toLowerCase().match(/rp\s?([\d.,]+)\s*(rb|ribu|k|jt|juta)?/); if (!m) return ''; let v = +m[1].replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.'); if (m[2]) v *= /jt|juta/.test(m[2]) ? 1e6 : 1e3; return String(Math.round(v)); };
+    const okNums = new Set((ctx.match(/Rp\s?[\d.,]+\s*(?:rb|ribu|k|jt|juta)?/gi) || []).map(rpv));
+    const bad = (ans.match(/Rp\s?[\d.,]+\s*(?:rb|ribu|k|jt|juta)?/gi) || []).some((x) => !okNums.has(rpv(x)));
     if (bad || !ans) { ans = est ? `Estimasinya: paket ${est.n} ${est.months} bulan = ${rp(est.total)} (${rp(est.per)}/bulan). Mau saya bantu proses pemesanannya? Boleh tulis nama & nomor WhatsApp Anda 🙏` : 'Untuk harga resmi paket J-POS:\n' + priceTable(pk) + '\nMau saya bantu pilihkan yang paling pas? Ceritakan jenis usaha & jumlah pengguna 🙏'; }
     if (j && j.eskalasi && S.esc) { await escalate(env, cid, j.alasan || 'AI meminta bantuan manusia', [...hist, { who: 'b', txt: ans, t: now }], name); ans += '\n\n(Percakapan ini sudah saya teruskan ke tim kami beserta ringkasannya, admin akan melanjutkan di sini.)'; }
+    try { await env.DB.prepare("DELETE FROM cfg WHERE k='cs_err'").run(); } catch (e3) { }
     return ans;
-  } catch (e) { try { await env.DB.prepare('INSERT INTO cfg(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('cs_err', new Date().toISOString().slice(0, 16) + ' ' + clip(e && e.message, 200)).run(); } catch (e2) { } return null; }
+  } catch (e) { try { await env.DB.prepare('INSERT INTO cfg(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('cs_err', new Date().toISOString().slice(0, 16) + ' ' + clip(e && e.message, 600)).run(); } catch (e2) { } return null; }
 }
 export async function csAdmin(x) {
   const { env, p, M, b, J, C, cfgSet, origin } = x;
   if (p == '/api/admin/cs' && M == 'GET') {
     const esc = (await env.DB.prepare("SELECT * FROM cs_esc ORDER BY CASE st WHEN 'baru' THEN 0 ELSE 1 END, upd DESC LIMIT 100").all()).results;
     const n = await env.DB.prepare("SELECT (SELECT COUNT(DISTINCT cid) FROM wchat WHERE t>?) conv,(SELECT COUNT(*) FROM wchat WHERE who='b' AND t>?) ai,(SELECT COUNT(*) FROM cs_esc WHERE st='baru') esc").bind(Date.now() - 7 * 864e5, Date.now() - 7 * 864e5).first();
-    return J({ cfg: csCfg(C), esc, n, ai: !!env.AI, err: C.cs_err || '' });
+    let kb = null; try { const r = await env.DB.prepare("SELECT v FROM cfg WHERE k='cs_site'").first(); if (r) { const o = JSON.parse(r.v); kb = { t: o.t, n: o.docs.length, src: [...new Set(o.docs.map((d) => d.t.split(':')[0]))].slice(0, 20) }; } } catch (e) { }
+    return J({ cfg: csCfg(C), esc, n, ai: !!env.AI, aiErr: C.cs_err || '', kb });
   }
+  if (p == '/api/admin/cs/kb' && M == 'POST') { const d = await siteKb(env, origin, true); return J({ ok: 1, n: d.length }); }
   if (p == '/api/admin/cs' && M == 'PUT') {
     if (b.on != null) await cfgSet(env, 'cs_on', b.on ? '1' : '0');
     if (b.esc != null) await cfgSet(env, 'cs_esc', b.esc ? '1' : '0');

@@ -19,12 +19,12 @@ export const LSCHEMA = [
 export const LALTER = ['hs_cust ADD COLUMN email TEXT', 'hs_cust ADD COLUMN tg TEXT', 'hs_cust ADD COLUMN app_uid TEXT', 'hs_msg ADD COLUMN ch TEXT'];
 const numSet = (t) => new Set((String(t).match(/\d[\d.,]*/g) || []).map((x) => x.replace(/\D/g, ''))), okNums = (txt, facts) => { const S = numSet(facts); return (String(txt).match(/Rp\s?[\d.,]+/gi) || []).every((s) => S.has(s.replace(/\D/g, ''))); };
 const DAY = 864e5, MONTHS = [1, 3, 6, 12], clip = (s, n) => String(s == null ? '' : s).slice(0, n), rp = (n) => 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
-const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast'];
+const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
 const OPEN = ['baru', 'diarahkan', 'bayar', 'cek'];
 const GAP = { daftar: [0, DAY, 2 * DAY, 4 * DAY, 7 * DAY], perpanjang: [0, DAY, 2 * DAY, 3 * DAY, 4 * DAY], tanya: [0] };
 export const normPhone = (s) => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '62' + d.slice(1); else if (d.startsWith('8')) d = '62' + d; return d.length >= 10 && d.length <= 15 ? d : ''; };
 // cara daftar & perpanjang tiap produk (link bisa diganti dari Head Admin → Semua Aplikasi)
-const GUIDE = {
+export const GUIDE = {
   jpos: { reg: '/index.html?m=reg', apk: '/gh', daftar: ['Buka link pendaftaran lalu pilih "Daftar toko baru"', 'Isi nama toko, nama pemilik, nomor WA & buat PIN', 'Pasang aplikasi Android (atau pakai langsung di browser) dan login', 'Gratis coba 30 hari — semua fitur bisa dipakai'], perpanjang: ['Pilih paket & lama langganan di website ini', 'Transfer sesuai nominal tagihan (3 digit terakhir = kode unik)', 'Paket aktif otomatis begitu transfer terdeteksi — tidak perlu kirim bukti'] },
   jcoffe: { reg: 'https://warkop-rafli.muchlis7771.workers.dev/', apk: 'https://warkop-rafli.muchlis7771.workers.dev/jcoffe-pos.apk', daftar: ['Buka link JCOFFE POS & daftarkan kafe/warkop Anda', 'Pasang aplikasi Android', 'Tambahkan menu & karyawan, lalu mulai berjualan'], perpanjang: ['Login ke JCOFFE POS sebagai pemilik', 'Buka menu langganan / perpanjang paket', 'Lakukan pembayaran sesuai petunjuk di aplikasi'] },
   jdata: { reg: '/jdata', apk: '/jdata', daftar: ['Unduh & pasang aplikasi J-DATA Report', 'Daftar dengan nama, email & nomor WA', 'Unggah data penjualan pertama Anda'], perpanjang: ['Buka J-DATA Report', 'Buka menu akun / langganan', 'Lakukan pembayaran sesuai petunjuk'] },

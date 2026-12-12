@@ -8,11 +8,28 @@ export const ASCHEMA = [
   'CREATE TABLE IF NOT EXISTS agent_runs(id INTEGER PRIMARY KEY AUTOINCREMENT,t INTEGER,how TEXT,seen INTEGER,added INTEGER,ai INTEGER,err TEXT)',
 ];
 const DAY = 864e5, clip = (s, n) => String(s == null ? '' : s).slice(0, n);
-const MODELS = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
+const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
 // model aktif Workers AI (model lama dihentikan 30 Mei 2026); dicoba berurutan bila satu gagal
+// cadangan model bila model utama dipensiunkan Cloudflare / kuota habis — dicoba berurutan
+const AI_BACKUP = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-20b', '@cf/qwen/qwen3-30b-a3b-fp8', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
+const AI_DEAD = new Set();
+function aiText(o) {
+  if (o == null) return '';
+  if (typeof o == 'string') return o;
+  if (o.response != null) return typeof o.response == 'string' ? o.response : JSON.stringify(o.response);
+  if (o.result && o.result.response != null) return aiText(o.result);
+  const c = o.choices && o.choices[0]; if (c) { const m = c.message || c; if (m.content != null) return typeof m.content == 'string' ? m.content : (m.content.map ? m.content.map((x) => x.text || '').join('') : ''); if (c.text) return c.text; }
+  if (o.output_text) return o.output_text;
+  if (Array.isArray(o.output)) return o.output.map((it) => (it.content || []).map((x) => x.text || '').join('')).join('');
+  return '';
+}
 export async function aiRun(env, models, input) {
-  let err; for (const m of models) { try { const o = await env.AI.run(m, input); const r = o && (o.response != null ? o.response : o.result && o.result.response); return typeof r == 'string' ? r : JSON.stringify(r || ''); } catch (e) { err = e; } }
-  throw err || new Error('AI gagal');
+  const list = [...new Set([...(models || []), ...AI_BACKUP])].filter((m) => !AI_DEAD.has(m)), errs = [];
+  for (const m of list) {
+    try { const t = aiText(await env.AI.run(m, input)); if (t && t.trim()) return t; errs.push(m.split('/').pop() + ': kosong'); }
+    catch (e) { const msg = String(e && e.message || e); if (/5028|deprecat|no such model|not found|5007/i.test(msg)) AI_DEAD.add(m); errs.push(m.split('/').pop() + ': ' + msg.slice(0, 90)); }
+  }
+  throw new Error(errs.length ? 'Semua model AI gagal — ' + errs.join(' | ') : 'AI gagal');
 }
 
 // katalog produk HomeTech — kata kunci dipakai saringan cepat & petunjuk untuk AI
@@ -21,7 +38,7 @@ export const PRODS = {
   jcoffe: { n: 'JCOFFE POS', d: 'aplikasi kasir untuk kafe, warkop, kedai kopi dan resto kecil', k: ['kafe', 'cafe', 'warkop', 'kedai', 'kopi', 'coffee', 'resto', 'restoran', 'warung makan', 'meja'] },
   jdata: { n: 'J-DATA Report', d: 'aplikasi laporan & analisa data penjualan distributor/salesman untuk owner dan supervisor', k: ['laporan penjualan', 'report', 'dashboard', 'data sales', 'analisa penjualan', 'excel', 'rekap', 'supervisor', 'salesman', 'target sales'] },
   jparc: { n: 'JParc (JagaAnak)', d: 'aplikasi pengawasan HP anak: waktu layar, lokasi live, blokir aplikasi & situs', k: ['hp anak', 'anak', 'parental', 'kontrol hp', 'pengawasan', 'screen time', 'waktu layar', 'kecanduan game', 'blokir aplikasi', 'lokasi anak'] },
-  jkam: { n: 'JKam', d: 'ubah HP bekas jadi CCTV online yang bisa dipantau dari HP lain', k: ['cctv', 'kamera', 'camera', 'pantau rumah', 'keamanan', 'hp bekas', 'ip cam', 'maling'] },
+  jkam: { n: 'JKam', d: 'ubah HP bekas jadi perekam suara jernih 24 jam (dan kamera) yang bisa dipantau dari HP pemilik', k: ['cctv', 'kamera', 'camera', 'pantau rumah', 'keamanan', 'hp bekas', 'ip cam', 'maling'] },
   jvc: { n: 'JVC', d: 'aplikasi live streaming & video call', k: ['video call', 'live streaming', 'live', 'meeting online', 'vidcall', 'zoom'] },
   jtrading: { n: 'JTRADING', d: 'aplikasi analisa saham & trading (sinyal, screener, analisa teknikal)', k: ['saham', 'trading', 'trader saham', 'screener', 'analisa teknikal', 'idx', 'crypto', 'forex', 'sinyal'] },
   custom: { n: 'Projek custom HomeTech', d: 'jasa pembuatan aplikasi Android, website, bot Telegram dan sistem backend', k: ['jasa pembuatan aplikasi', 'bikin aplikasi', 'buat aplikasi', 'jasa website', 'bikin website', 'developer', 'programmer', 'software house', 'bot telegram', 'freelance'] },

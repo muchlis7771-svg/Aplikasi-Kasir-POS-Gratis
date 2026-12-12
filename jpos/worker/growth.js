@@ -5,7 +5,10 @@
 //   → bot mengirim panduan mencoba aplikasi yang dibutuhkan → masuk antrean AI follow-up (Daftar & Perpanjang) lewat Telegram sampai selesai.
 // Bot TIDAK pernah mengirim pesan pribadi ke orang yang belum menekan Start (dilarang Telegram & dianggap spam).
 import { PRODS, ruleScore } from './agent.js';
-export const GALTER = ['tg_cand ADD COLUMN shared_t INTEGER', 'tg_cand ADD COLUMN shared_n INTEGER DEFAULT 0'];
+export const GALTER = ['tg_cand ADD COLUMN shared_t INTEGER', 'tg_cand ADD COLUMN shared_n INTEGER DEFAULT 0', 'tg_cand ADD COLUMN slow INTEGER DEFAULT 0'];
+const NONLATIN = /[\u0400-\u04FF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
+const FOREIGN = /\b(o'qituvchi|pedagogik|amaliyot|uchun|bilan|kerak|ish|vakansiya|работа|groupe|gruppo|trabajo|empleo|招聘)\b/i;
+export const notIndo = (t) => NONLATIN.test(t) || FOREIGN.test(t) || !ID_RX.test(t);
 export const GSCHEMA = ['CREATE TABLE IF NOT EXISTS tg_groups(chat TEXT PRIMARY KEY,title TEXT,uname TEXT,on1 INTEGER DEFAULT 1,msgs INTEGER DEFAULT 0,leads INTEGER DEFAULT 0,replies INTEGER DEFAULT 0,t INTEGER,last INTEGER)',
   // calon grup Telegram yang ditemukan otomatis (pencarian web publik + cek halaman t.me) — Head Admin tinggal menekan Gabung
   "CREATE TABLE IF NOT EXISTS tg_cand(url TEXT PRIMARY KEY,title TEXT,kind TEXT,members INTEGER,online INTEGER,descr TEXT,prod TEXT,score INTEGER,st TEXT DEFAULT 'baru',src TEXT,t INTEGER,upd INTEGER)"];
@@ -103,6 +106,7 @@ export async function tgProbe(url, ruleScore) {
   let warn = '';
   if (/aplikasi (pos|kasir|akuntansi)|software house|jasa (pembuatan|bikin) (aplikasi|website)/i.test(txt) && /https?:\/\/|\.id\b|\.com\b/i.test(descr)) { score -= 40; warn = '⚠️ Grup milik penjual aplikasi sejenis (pesaing) — pantau saja, jangan promosi. '; }
   if (kind == 'lain') score = 0;
+  if (notIndo(txt)) score = 0; // bukan grup Indonesia — tidak relevan untuk promosi HomeTech
   if (/judi|slot|gacor|casino|togel|bokep|18\+|pinjol|uang palsu|假钞|赌|porn|crypto pump|airdrop/i.test(txt)) score = 0; // grup berisiko/terlarang
   return { title: clip(title, 120), kind, members: n, online, descr: clip(warn + descr, 300), prod, score: Math.max(0, Math.min(100, score)) };
 }
@@ -132,7 +136,10 @@ export async function growCron(env, C, cfgSet, now, ruleScore, force) {
 export async function candAdmin(x, ruleScore) {
   const { env, p, M, b, J, C, cfgSet } = x;
   if (p == '/api/admin/tgcand' && M == 'GET') await seedCand(env);
-  if (p == '/api/admin/tgcand' && M == 'GET') return J({ promo: PROMO, on: C.tgc_on !== '0', n: await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN kind='grup' THEN 1 ELSE 0 END) grup,SUM(CASE WHEN score>=70 AND st!='abaikan' THEN 1 ELSE 0 END) hot,SUM(CASE WHEN st='gabung' THEN 1 ELSE 0 END) gabung,SUM(CASE WHEN shared_n>0 THEN 1 ELSE 0 END) shared FROM tg_cand").first(), bot: (await env.DB.prepare('SELECT COUNT(*) n FROM tg_groups WHERE on1=1').first()).n, list: (await env.DB.prepare("SELECT * FROM tg_cand WHERE st!='abaikan' ORDER BY CASE st WHEN 'baru' THEN 0 WHEN 'gabung' THEN 1 ELSE 2 END, score DESC LIMIT 60").all()).results, last: +C.tgc_last || 0 });
+  if (p == '/api/admin/tgcand' && M == 'GET') {
+    if (C.tgc_clean != '1') { const R0 = (await env.DB.prepare("SELECT url,title,descr FROM tg_cand WHERE st!='abaikan'").all()).results; for (const g of R0) if (notIndo((g.title || '') + ' ' + (g.descr || ''))) await env.DB.prepare("UPDATE tg_cand SET st='abaikan' WHERE url=?").bind(g.url).run(); await cfgSet(env, 'tgc_clean', '1'); }
+    return J({ promo: PROMO, on: C.tgc_on !== '0', n: await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN kind='grup' THEN 1 ELSE 0 END) grup,SUM(CASE WHEN score>=70 AND st!='abaikan' THEN 1 ELSE 0 END) hot,SUM(CASE WHEN st='gabung' THEN 1 ELSE 0 END) gabung,SUM(CASE WHEN shared_n>0 THEN 1 ELSE 0 END) shared FROM tg_cand").first(), bot: (await env.DB.prepare('SELECT COUNT(*) n FROM tg_groups WHERE on1=1').first()).n, list: (await env.DB.prepare("SELECT * FROM tg_cand WHERE st!='abaikan' ORDER BY CASE st WHEN 'baru' THEN 0 WHEN 'gabung' THEN 1 ELSE 2 END, score DESC LIMIT 60").all()).results, last: +C.tgc_last || 0 }); }
+  if (p == '/api/admin/tgcand/slow' && M == 'POST') { await env.DB.prepare('UPDATE tg_cand SET slow=?,upd=? WHERE url=?').bind(b.on ? 1 : 0, Date.now(), String(b.url || '')).run(); return J({ ok: 1 }); }
   if (p == '/api/admin/tgcand' && M == 'POST') { const u = normTg(String(b.url || '').trim()); if (!u) return J({ e: 'Tempel link grup Telegram, mis. https://t.me/namagrup' }, 400); try { const r = await tgProbe(u, ruleScore); if (r.kind == 'lain') return J({ e: 'Link itu bukan grup/channel publik (mungkin akun orang atau link undangan kedaluwarsa)' }, 400); await saveCand(env, u, r, 'manual'); return J({ ok: 1, ...r, url: u }); } catch (e) { return J({ e: 'Tidak bisa membaca halaman grup: ' + e.message }, 400); } }
   if (p == '/api/admin/tgcand/run' && M == 'POST') return J({ ok: 1, ...(await growCron(env, C, cfgSet, Date.now(), ruleScore, true)) });
   if (p == '/api/admin/tgcand/shared' && M == 'POST') { const U = (Array.isArray(b.urls) ? b.urls : []).slice(0, 100).map(String); const now = Date.now(); for (const u of U) await env.DB.prepare("UPDATE tg_cand SET shared_t=?,shared_n=COALESCE(shared_n,0)+1,st=CASE WHEN st='baru' THEN 'gabung' ELSE st END,upd=? WHERE url=?").bind(now, now, u).run(); return J({ ok: 1, n: U.length }); }
