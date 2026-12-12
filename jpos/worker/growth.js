@@ -113,7 +113,7 @@ async function searchLinks(q) {
   return [...out];
 }
 export async function growCron(env, C, cfgSet, now, ruleScore, force) {
-  if (!force && (C.tgc_on === '0' || now - (+C.tgc_last || 0) < 3 * 36e5 - 6e5)) return null; await cfgSet(env, 'tgc_last', now); // terus-menerus tiap ±3 jam sampai dimatikan owner
+  if (!force && (C.tgc_on === '0' || now - (+C.tgc_last || 0) < 36e5 - 6e5)) return null; await cfgSet(env, 'tgc_last', now); // terus-menerus tiap jam (setiap putaran cron) sampai dimatikan owner
   let qi = +C.tgc_qi || 0; const Q = [0, 1, 2].map((i) => GQ[(qi + i) % GQ.length]); await cfgSet(env, 'tgc_qi', (qi + 3) % GQ.length);
   await seedCand(env);
   // segarkan data grup lama (anggota/online) — juga memastikan daftar awal ikut dicek ulang
