@@ -6,6 +6,7 @@
 import { PRODS, aiRun } from './agent.js';
 import { GUIDE } from './life.js';
 import { lexSeed, lexFind } from './lex.js';
+import { gemChat, gemKey } from './gem.js';
 export const CSSCHEMA = [
   "CREATE TABLE IF NOT EXISTS cs_esc(cid TEXT PRIMARY KEY,t INTEGER,reason TEXT,summary TEXT,phone TEXT,name TEXT,st TEXT DEFAULT 'baru',upd INTEGER)",
 ];
@@ -128,7 +129,7 @@ ${ctx}`;
   for (const m of hist.slice(-10)) msgs.push({ role: m.who == 'v' ? 'user' : 'assistant', content: clip(m.txt, 600) });
   if (!hist.length || hist[hist.length - 1].txt !== txt) msgs.push({ role: 'user', content: txt });
   try {
-    const raw = await aiRun(env, MODELS, { messages: msgs, max_tokens: 500, temperature: 0.35 }), mm = raw.match(/\{[\s\S]*\}/);
+    const raw = await (async () => { if (gemKey(env, C) && C.gem_cs !== '0') { try { return await gemChat(env, C, msgs, 700, 0.35); } catch (e) { try { await env.DB.prepare('INSERT INTO cfg(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('gem_err', new Date().toISOString().slice(0, 16) + ' CS: ' + String(e.message).slice(0, 200)).run(); } catch (e2) { } } } return aiRun(env, MODELS, { messages: msgs, max_tokens: 500, temperature: 0.35 }); })(), mm = raw.match(/\{[\s\S]*\}/);
     let j; try { j = mm ? JSON.parse(mm[0]) : null; } catch (e) { j = null; }
     let ans = clip(j ? j.jawab : raw.replace(/\{[\s\S]*\}/, ''), 900).trim();
     // pengaman zero-hallucination: angka rupiah di jawaban harus ada di konteks resmi

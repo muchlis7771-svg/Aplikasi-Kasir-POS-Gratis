@@ -1,10 +1,21 @@
 // Fitur gratis "Foto → Video" di website HomeTech: video dibuat di browser pengunjung (biaya server Rp0).
 // Server hanya: (1) menulis naskah iklan/tren dengan Workers AI (kuota gratis harian) dan (2) mencatat pemakaian untuk Head Admin.
 import { aiRun } from './agent.js';
+import { gemTTS, gemKey } from './gem.js';
 export const VSCHEMA = ['CREATE TABLE IF NOT EXISTS vid_log(id INTEGER PRIMARY KEY AUTOINCREMENT,t INTEGER,ev TEXT,mode TEXT,style TEXT,dv TEXT,ip TEXT)', 'CREATE INDEX IF NOT EXISTS vid_log_t ON vid_log(t)'];
-const EV = ['buka', 'foto', 'naskah', 'suara', 'pratinjau', 'buat', 'jadi', 'unduh', 'bagikan'];
+const EV = ['buka', 'foto', 'naskah', 'suara', 'pratinjau', 'buat', 'jadi', 'unduh', 'bagikan', '3d'];
 const c = (v, n) => String(v || '').slice(0, n);
-export async function vidPublic({ env, p, M, b, ip, J, limited }) {
+export async function vidPublic({ env, p, M, b, ip, J, limited, C }) {
+  if (p == '/api/hs/tts' && M == 'POST') {
+    // suara AI dari teks lewat akun Gemini owner — jatah harian dijaga supaya kuota gratis tidak habis oleh satu orang
+    if (!gemKey(env, C) || C.gem_tts === '0') return J({ error: 'off', msg: 'Suara AI belum diaktifkan. Pakai rekam suara dulu ya.' });
+    const max = +C.gem_tts_max || 10, d1 = Date.now() - 864e5, used = (await env.DB.prepare("SELECT COUNT(*) n FROM vid_log WHERE ev='tts' AND t>?").bind(d1).first()).n;
+    if (used >= max) return J({ error: 'kuota', msg: 'Jatah suara AI gratis hari ini sudah habis. Coba lagi besok, atau rekam suara sendiri sekarang.', left: 0 });
+    if (await limited(env, 'tts:' + ip, 3, 864e5)) return J({ error: 'ip', msg: 'Maksimal 3 suara AI per hari untuk tiap pengunjung. Rekam suara sendiri untuk lanjut.' });
+    const text = c(b.text, 600).trim(); if (text.length < 2) return J({ error: 'teks', msg: 'Tulis dulu teks yang mau dibacakan.' });
+    try { const a = await gemTTS(env, C, text, c(b.voice, 10), c(b.style, 30)); await env.DB.prepare('INSERT INTO vid_log(t,ev,mode,style,dv,ip) VALUES(?,?,?,?,?,?)').bind(Date.now(), 'tts', c(b.voice, 10), c(b.style, 12), '', c(ip, 45)).run(); return J({ pcm: a.pcm, rate: +((a.mime.match(/rate=(\d+)/) || [])[1] || 24000), left: max - used - 1 }); }
+    catch (e) { try { await env.DB.prepare('INSERT INTO cfg(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('gem_err', new Date().toISOString().slice(0, 16) + ' TTS: ' + c(e.message, 200)).run(); } catch (e2) { } return J({ error: e.code == 429 ? 'kuota' : 'gagal', msg: e.code == 429 ? 'Jatah suara AI gratis dari Google sedang habis. Coba lagi nanti, atau rekam suara sendiri.' : 'Suara AI sedang gangguan. Coba lagi atau rekam suara sendiri.' }); }
+  }
   if (p == '/api/hs/vid' && M == 'POST') {
     if (!EV.includes(b.ev)) return J({ ok: 1 }); if (await limited(env, 'vid:' + ip, 120, 36e5)) return J({ ok: 1 });
     await env.DB.prepare('INSERT INTO vid_log(t,ev,mode,style,dv,ip) VALUES(?,?,?,?,?,?)').bind(Date.now(), b.ev, c(b.mode, 10), c(b.style, 12), c(b.dv, 10), c(ip, 45)).run(); return J({ ok: 1 });
