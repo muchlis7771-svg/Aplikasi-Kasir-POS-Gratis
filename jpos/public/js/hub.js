@@ -171,23 +171,60 @@ ${tcView()}${promoView()}<small class="mu" style="display:block;margin-top:6px">
 }
 async function tgSave(o) { try { await haApi('/api/admin/tggrow', { method: 'PUT', body: hubJ(o) }); HTG = null; R(); } catch (e) { toast(e.message); } }
 
-/* ===== Pencari grup Telegram prospek (Head Admin mencari sendiri) ===== */
-let HTC = null;
+/* ===== Pencari grup Telegram prospek + bagikan promo massal ===== */
+let HTC = null, HTCF = '', HTCSEL = new Set(), HTCP = '', HTCIMG = '', HTCTXT = {};
 async function tcLoad() { try { HTC = await haApi('/api/admin/tgcand'); } catch (e) { HTC = { err: e.message, list: [] }; } if (MODE == 'ha' && HA.tab == 'agent') R(); }
 const TCP = { jpos: 'J-POS', jcoffe: 'JCOFFE', jdata: 'J-DATA', jparc: 'JParc', jkam: 'JKam', jvc: 'JVC', jtrading: 'JTRADING', custom: 'Projek custom' };
+const FLYERS = [['/promo/img/og.jpg', 'J-POS'], ['/promo/img/s-kasir.jpg', 'J-POS kasir'], ['/promo/img/s-laporan.jpg', 'J-POS laporan'], ['/promo/video/jcoffe-promo-poster.jpg', 'JCOFFE'], ['/promo/img/g-jt-layak.jpg', 'JTRADING'], ['/promo/img/g-jt-ketat.jpg', 'JTRADING ketat'], ['/promo/img/g-jt-rencana.jpg', 'JTRADING rencana'], ['/promo/img/g-jt-belajar.jpg', 'JTRADING belajar']];
+function tcPromoText(prod) {
+  const web = location.origin + '/promo/?src=tg', lynk = (HTG && HTG.cfg && HTG.cfg.lynk) || 'https://lynk.id/mucus';
+  return prod == 'jtrading'
+    ? `📊 JTRADING — alat bantu analisa saham Indonesia & AS dari HomeTech.\n✅ Kartu Layak / Pantau / Hindari tiap hari\n🎯 Entry, target & stop-loss jelas\n🛡️ Mode Ketat: risiko 1–2% modal, lot dihitung otomatis\n🧠 Mesin belajar 4× sehari, persentase menang/kalah ditampilkan apa adanya\n👉 Daftar gratis: https://trading-analisa.muchlis7771.workers.dev/daftar\nAplikasi HomeTech lain: ${web}\n🛍️ ${lynk}\n(Bukan ajakan beli/jual. Trading saham berisiko.)`
+    : `🧾 J-POS dari HomeTech — aplikasi kasir & stok untuk toko, warung, grosir, trader & distributor.\n✅ Tetap jalan tanpa internet, banyak kasir/sales sekaligus\n✅ Stok, piutang, sales kanvas + GPS & rute kunjungan\n✅ Laporan laba rugi otomatis ke WhatsApp/Telegram\n🎁 Gratis coba 30 hari, paket mulai Rp25.000/bulan\n👉 Coba sekarang: ${web}\n🛍️ Toko online: ${lynk}\nAda juga JCOFFE (kasir kafe), JParc (pengawasan HP anak), JKam (CCTV dari HP bekas) & JTRADING (analisa saham).`;
+}
 function tcView() {
   if (!HTC) { tcLoad(); return '<div class="hubl mu">Memuat grup prospek…</div>'; }
-  const L = HTC.list || [];
-  return `<div style="margin-top:12px;border-top:1px solid var(--ln,#334155);padding-top:10px"><b>🔎 Grup prospek</b> <span class="chip ${HTC.on ? 'g' : ''}">${HTC.on ? 'Mencari terus tiap jam' : 'Berhenti'}</span> <small class="mu">${HTC.last ? ' · terakhir ' + dstr(HTC.last) + ' ' + hm(HTC.last) : ''}</small>
-<small class="mu" style="display:block">Sistem mencari grup Telegram Indonesia lewat web, mengecek grup/channel, jumlah anggota, yang online & topiknya, lalu memberi skor. Anda tinggal tekan <b>Gabung</b> dengan akun Telegram Anda.</small>
-${(() => { const n = HTC.n || {}; return `<div class="lfchs">${[['🔎 Ditemukan', n.total || 0], ['👥 Grup (bisa ngobrol)', n.grup || 0], ['🔥 Prospek kuat', n.hot || 0], ['✅ Sudah gabung', n.gabung || 0], ['🤖 Dipantau bot', HTC.bot || 0]].map(([k, v]) => `<div class="lfch on"><small>${k}</small><b>${v}</b></div>`).join('')}</div>`; })()}<div class="row" style="margin-top:6px"><input id="tcu" placeholder="Tempel link grup t.me/… untuk dicek"><button class="gh" onclick="tcCheck(this)">Cek</button></div>
-<div class="wrap" style="margin-top:6px"><button class="gh pri" onclick="tcRun(this)">🔎 Cari grup sekarang</button><button class="gh ${HTC.on ? 'd' : ''}" onclick="tcOn(${!HTC.on})">${HTC.on ? '⏸ Hentikan pencarian otomatis' : '▶ Jalankan pencarian otomatis'}</button></div>
+  const all = HTC.list || [], n = HTC.n || {};
+  const L = all.filter((g) => !HTCF || (HTCF == 'sudah' ? g.shared_n > 0 : !(g.shared_n > 0)));
+  const sel = all.filter((g) => HTCSEL.has(g.url)), selProd = HTCP || (sel.length && sel.every((g) => g.prod == 'jtrading') ? 'jtrading' : 'jpos');
+  if (HTCTXT[selProd] == null) HTCTXT[selProd] = tcPromoText(selProd);
+  const img = HTCIMG || (selProd == 'jtrading' ? '/promo/img/g-jt-layak.jpg' : '/promo/img/og.jpg'), mixed = sel.length && sel.some((g) => g.prod == 'jtrading') && sel.some((g) => g.prod != 'jtrading');
+  return `<div style="margin-top:12px;border-top:1px solid var(--ln,#334155);padding-top:10px"><b>🔎 Grup prospek</b> <span class="chip ${HTC.on ? 'g' : ''}">${HTC.on ? 'Mencari terus tiap jam' : 'Berhenti'}</span> <small class="mu">${HTC.last ? 'terakhir ' + dstr(HTC.last) + ' ' + hm(HTC.last) : ''}</small>
+<div class="lfchs">${[['🔎 Ditemukan', n.total || 0], ['🔥 Prospek kuat', n.hot || 0], ['✅ Sudah gabung', n.gabung || 0], ['📣 Sudah dibagikan', n.shared || 0], ['🤖 Dipantau bot', HTC.bot || 0]].map(([k, v]) => `<div class="lfch on"><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+<div class="row" style="margin-top:6px"><input id="tcu" placeholder="Tempel link grup t.me/… untuk dicek"><button class="gh" onclick="tcCheck(this)">Cek</button></div>
+<div class="wrap" style="margin-top:6px"><button class="gh" onclick="tcRun(this)">🔎 Cari grup sekarang</button><button class="gh ${HTC.on ? 'd' : ''}" onclick="tcOn(${!HTC.on})">${HTC.on ? '⏸ Hentikan pencarian otomatis' : '▶ Jalankan pencarian otomatis'}</button></div>
+<div class="cd" style="margin:10px 0;padding:10px"><b>📣 Bagikan promo ke grup terpilih</b>
+<small class="mu" style="display:block">Centang grup di bawah → periksa teks & flyer → tekan Bagikan. Menu Bagikan HP terbuka: pilih <b>Telegram</b>, centang grup-grup yang sama di Telegram, lalu Kirim — satu kali kirim ke banyak grup.</small>
+<div class="seg" style="margin:6px 0">${[['jpos', '🧾 J-POS (UMKM)'], ['jtrading', '📊 JTRADING (saham)']].map((x) => `<button class="${selProd == x[0] ? 'a' : ''}" onclick="HTCP='${x[0]}';HTCIMG='';R()">${x[1]}</button>`).join('')}</div>
+<label>Teks promosi (otomatis, boleh diedit)<textarea id="tct" rows="7" oninput="HTCTXT['${selProd}']=this.value">${esc(HTCTXT[selProd])}</textarea></label>
+<small class="mu">Flyer:</small><div class="tcfl">${FLYERS.map(([u, t]) => `<button class="${img == u ? 'on' : ''}" onclick="HTCIMG='${u}';R()" title="${esc(t)}"><img src="${u}" alt="${esc(t)}"></button>`).join('')}</div>
+${mixed ? '<small class="o" style="display:block">⚠️ Pilihan campur grup UMKM & saham — sebaiknya bagikan per jenis supaya promosinya cocok.</small>' : ''}
+<button class="gh pri" style="margin-top:8px;width:100%" ${sel.length ? '' : 'disabled'} onclick="tcShareSel(this)">📣 Bagikan ke ${sel.length} grup terpilih</button>
+${sel.length ? `<small class="mu" style="display:block;margin-top:4px">Di Telegram centang: ${sel.map((g) => esc(g.title)).join(' · ')}</small>` : ''}</div>
+<div class="row" style="margin:0"><div class="seg" style="margin:0;flex:1">${[['', 'Semua'], ['belum', 'Belum dibagikan'], ['sudah', 'Sudah dibagikan']].map((x) => `<button class="${HTCF == x[0] ? 'a' : ''}" onclick="HTCF='${x[0]}';R()">${x[1]}</button>`).join('')}</div></div>
+<div class="wrap" style="margin:6px 0"><button class="gh" onclick="tcSelAll(true)">☑️ Pilih semua (${L.length})</button><button class="gh" onclick="tcSelAll(false)">Kosongkan</button></div>
 ${HTC.err ? `<small class="rd">${esc(HTC.err)}</small>` : ''}
-${L.map((g) => `<div class="hubl"><div class="row" style="margin:0"><span><span class="chip ${g.score >= 70 ? 'g' : g.score >= 45 ? 'o' : ''}">${g.score}</span> <b>${esc(g.title)}</b></span><span class="chip">${g.kind == 'grup' ? '👥 Grup' : g.kind == 'channel' ? '📢 Channel' : '?'}</span></div>
-<small class="mu">${(g.members || 0).toLocaleString('id-ID')} ${g.kind == 'channel' ? 'pelanggan' : 'anggota'}${g.online ? ' · ' + g.online + ' online' : ''}${g.prod ? ' · cocok: ' + (TCP[g.prod] || g.prod) : ''} · ${esc(g.src || '')}</small>${g.descr ? `<small style="display:block">${esc(g.descr.slice(0, 160))}</small>` : ''}
-<div class="wrap" style="margin-top:4px">${g.st == 'gabung' ? `<span class="chip g">✓ Sudah gabung</span><a class="gh" target="_blank" rel="noopener" href="${esc(g.url)}">Buka ↗</a>` : `<a class="gh pri" target="_blank" rel="noopener" href="${esc(g.url)}" onclick="tcJoin('${esc(g.url)}')">Gabung ↗</a>`}<button class="gh" onclick="tcShare('${esc(g.prod || 'jpos')}',this)">📣 Bagikan promo</button><button class="gh d" onclick="tcSt('${esc(g.url)}','abaikan')">Abaikan</button></div></div>`).join('') || '<small class="mu" style="display:block;margin-top:6px">Belum ada. Tekan "Cari grup sekarang" atau tempel link grup.</small>'}
-<small class="mu" style="display:block;margin-top:6px">Setelah gabung: baca aturan grup, bantu jawab pertanyaan, tempel postingan calon pembeli ke 📋 Tempel postingan. Untuk grup yang sangat cocok, minta admin grup menambahkan bot HomeTech supaya dipantau otomatis.</small></div>`;
+${L.map((g) => `<div class="hubl"><div class="row" style="margin:0;align-items:flex-start"><label class="ck" style="margin:0;gap:8px;display:flex;align-items:center"><input type="checkbox" ${HTCSEL.has(g.url) ? 'checked' : ''} onchange="tcSel('${esc(g.url)}',this.checked)"><span><span class="chip ${g.score >= 70 ? 'g' : g.score >= 45 ? 'o' : ''}">${g.score}</span> <b>${esc(g.title)}</b></span></label><span class="chip">${g.kind == 'grup' ? '👥 Grup' : g.kind == 'channel' ? '📢 Channel' : '?'}</span></div>
+<small class="mu">${(g.members || 0).toLocaleString('id-ID')} ${g.kind == 'channel' ? 'pelanggan' : 'anggota'}${g.online ? ' · ' + g.online + ' online' : ''}${g.prod ? ' · cocok: ' + (TCP[g.prod] || g.prod) : ''}${g.shared_n ? ` · <b class="gr">📣 dibagikan ${g.shared_n}× · ${dstr(g.shared_t)} ${hm(g.shared_t)}</b>` : ' · belum dibagikan'}</small>${g.descr ? `<small style="display:block">${esc(g.descr.slice(0, 140))}</small>` : ''}
+<div class="wrap" style="margin-top:4px">${g.st == 'gabung' ? `<span class="chip g">✓ Sudah gabung</span><a class="gh" target="_blank" rel="noopener" href="${esc(g.url)}">Buka ↗</a>` : `<a class="gh pri" target="_blank" rel="noopener" href="${esc(g.url)}" onclick="tcJoin('${esc(g.url)}')">Gabung ↗</a>`}<button class="gh d" onclick="tcSt('${esc(g.url)}','abaikan')">Abaikan</button></div></div>`).join('') || '<small class="mu" style="display:block;margin-top:6px">Tidak ada grup di filter ini.</small>'}
+<small class="mu" style="display:block;margin-top:6px">Gabung dulu ke grupnya (tombol Gabung) sebelum membagikan. Bagikan wajar: 3–5 grup per hari & jangan ulang ke grup yang sama dalam beberapa hari, supaya tidak dikeluarkan admin.</small></div>`;
 }
+function tcSel(url, on) { if (on) HTCSEL.add(url); else HTCSEL.delete(url); R(); }
+function tcSelAll(on) { const L = (HTC.list || []).filter((g) => !HTCF || (HTCF == 'sudah' ? g.shared_n > 0 : !(g.shared_n > 0))); if (on) L.forEach((g) => HTCSEL.add(g.url)); else HTCSEL.clear(); R(); }
+async function tcShareSel(btn) {
+  const sel = (HTC.list || []).filter((g) => HTCSEL.has(g.url)); if (!sel.length) return;
+  const prod = HTCP || (sel.every((g) => g.prod == 'jtrading') ? 'jtrading' : 'jpos'), txt = ($('#tct') && $('#tct').value) || tcPromoText(prod), img = HTCIMG || (prod == 'jtrading' ? '/promo/img/g-jt-layak.jpg' : '/promo/img/og.jpg');
+  btn.textContent = 'Menyiapkan…'; let shared = false;
+  try {
+    let files = []; try { const r = await fetch(img); if (r.ok) { const b = await r.blob(); files = [new File([b], 'hometech-promo.jpg', { type: b.type || 'image/jpeg' })]; } } catch (e) { }
+    if (navigator.share && files.length && navigator.canShare && navigator.canShare({ files, text: txt })) { await navigator.share({ files, text: txt }); shared = true; }
+    else if (navigator.share) { await navigator.share({ text: txt }); shared = true; }
+    else { wCopy(txt); window.open('https://t.me/share/url?url=' + encodeURIComponent(location.origin + '/promo/?src=tg') + '&text=' + encodeURIComponent(txt), '_blank'); shared = confirm('Teks disalin & Telegram dibuka. Sudah dikirim ke grup yang dipilih? (untuk dicatat)'); }
+  } catch (e) { if (e && e.name != 'AbortError') { wCopy(txt); toast('Teks promosi disalin — tempel di grup', 4000); } }
+  if (shared) { try { await haApi('/api/admin/tgcand/shared', { method: 'POST', body: hubJ({ urls: sel.map((g) => g.url) }) }); toast(`📣 Dicatat: dibagikan ke ${sel.length} grup`, 4000); HTCSEL.clear(); HTC = null; } catch (e) { toast(e.message); } }
+  R();
+}
+function tcJoin(url) { try { fetch('/api/admin/tgcand/st', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + HT }, body: hubJ({ url, st: 'gabung' }) }); } catch (e) { } setTimeout(() => { HTC = null; if (MODE == 'ha' && HA.tab == 'agent') R(); }, 1500); }
 async function tcCheck(b) { const u = $('#tcu').value.trim(); if (!u) return; busy(b, async () => { try { const r = await haApi('/api/admin/tgcand', { method: 'POST', body: hubJ({ url: u }) }); toast(`${r.title}: ${r.kind}, ${r.members} ${r.kind == 'channel' ? 'pelanggan' : 'anggota'}, skor ${r.score}`, 6000); HTC = null; R(); } catch (e) { toast(e.message, 6000); } }); }
 async function tcRun(b) { busy(b, async () => { try { const r = await haApi('/api/admin/tgcand/run', { method: 'POST', body: '{}' }); toast(`Dicek ${r.checked || 0} grup, ${r.found || 0} prospek baru`, 6000); HTC = null; R(); } catch (e) { toast(e.message); } }); }
 async function tcSt(url, st, quiet) { try { await haApi('/api/admin/tgcand/st', { method: 'POST', body: hubJ({ url, st }) }); if (!quiet) { HTC = null; R(); } else setTimeout(() => { HTC = null; R(); }, 800); } catch (e) { toast(e.message); } }
@@ -204,22 +241,5 @@ function promoView() {
 ${it('group', '👋 Perkenalan di grup baru', 'Kirim sekali setelah bergabung (setelah membaca aturan grup).')}${it('intro', '🧾 Deskripsi lengkap HomeTech & semua aplikasi', 'Untuk postingan, channel, status WA, Facebook atau postingan sponsor.')}${it('lynk', '🛍️ Bio lynk.id', 'Tempel di deskripsi halaman lynk.id/mucus.')}${it('short', '✏️ Versi singkat', 'Untuk bio TikTok/Instagram/Telegram.')}</div>`;
 }
 
-// tandai "sudah gabung" walau browser langsung pindah ke aplikasi Telegram (keepalive agar permintaan tetap terkirim)
-function tcJoin(url) { try { fetch('/api/admin/tgcand/st', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + HT }, body: hubJ({ url, st: 'gabung' }) }); } catch (e) { } setTimeout(() => { HTC = null; if (MODE == 'ha' && HA.tab == 'agent') R(); }, 1500); }
-// bagikan teks promosi + gambar ke grup Telegram lewat menu Bagikan bawaan HP (pilih Telegram → pilih grup → kirim)
-const PROMO_IMG = { jtrading: '/promo/img/g-jt-layak.jpg', jpos: '/promo/img/og.jpg' };
-async function tcShare(prod, btn) {
-  const web = location.origin + '/promo/?src=tg', lynk = (HTG && HTG.cfg && HTG.cfg.lynk) || 'https://lynk.id/mucus';
-  const txt = prod == 'jtrading'
-    ? `📊 *JTRADING* — alat bantu analisa saham Indonesia & AS dari HomeTech.\n✅ Kartu Layak / Pantau / Hindari tiap hari\n🎯 Entry, target & stop-loss jelas\n🛡️ Mode Ketat: risiko 1–2% modal, lot dihitung otomatis\n🧠 Mesin belajar 4× sehari, persentase menang/kalah ditampilkan apa adanya\nDaftar gratis: https://trading-analisa.muchlis7771.workers.dev/daftar\nAplikasi HomeTech lain: ${web} · ${lynk}\n_Bukan ajakan beli/jual, trading saham berisiko._`
-    : `🧾 *J-POS dari HomeTech* — aplikasi kasir & stok untuk toko, warung, grosir, trader & distributor.\n✅ Tetap jalan tanpa internet, banyak kasir/sales\n✅ Stok, piutang, sales kanvas + GPS & rute kunjungan\n✅ Laporan laba rugi otomatis ke WhatsApp/Telegram\n🎁 Gratis coba 30 hari, paket mulai Rp25.000/bulan\nCoba sekarang: ${web}\nToko online: ${lynk}\nAda juga JCOFFE (kasir kafe), JParc (HP anak), JKam (CCTV HP bekas), JTRADING (analisa saham).`;
-  if (btn) btn.textContent = 'Menyiapkan…';
-  try {
-    let files = [];
-    try { const r = await fetch(PROMO_IMG[prod] || PROMO_IMG.jpos); if (r.ok) { const b = await r.blob(); files = [new File([b], 'hometech-promo.jpg', { type: b.type || 'image/jpeg' })]; } } catch (e) { }
-    if (navigator.share && files.length && navigator.canShare && navigator.canShare({ files, text: txt })) { await navigator.share({ files, text: txt }); }
-    else if (navigator.share) { await navigator.share({ text: txt }); }
-    else { wCopy(txt); window.open('https://t.me/share/url?url=' + encodeURIComponent(web) + '&text=' + encodeURIComponent(txt.replace(web, '')), '_blank'); }
-  } catch (e) { if (e && e.name != 'AbortError') { wCopy(txt); toast('Teks promosi disalin — tempel di grup', 4000); } }
-  if (btn) btn.textContent = '📣 Bagikan promo';
-}
+
+(function () { if ($('#tccss')) return; const st = document.createElement('style'); st.id = 'tccss'; st.textContent = '.tcfl{display:flex;gap:6px;overflow-x:auto;padding:4px 0}.tcfl button{flex:0 0 auto;width:84px;height:84px;padding:0;border:2px solid transparent;border-radius:10px;overflow:hidden;background:#0003;cursor:pointer}.tcfl button.on{border-color:#f5c451}.tcfl img{width:100%;height:100%;object-fit:cover;display:block}'; document.head.appendChild(st); })();
