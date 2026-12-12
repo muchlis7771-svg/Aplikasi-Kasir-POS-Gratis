@@ -97,7 +97,7 @@ function R() {
   const banner = S.locked ? `<div class="cd warn"><b>⛔ ${esc(S.locked)}</b><br><small>Hubungi pemilik aplikasi. Data di perangkat ini tetap aman.</small></div>` : S.reauth ? `<div class="cd info"><b>Sesi sinkron berakhir.</b> <button class="gh a" onclick="reauth()">Masuk ulang</button></div>` : '';
   const tabs = TABS[U.r].filter((k) => can(k)).slice(0, 4); // retail: Pesanan Meja tersembunyi → tab Outlet
   app.innerHTML = `<header><button class="av" onclick="acctMenu()">${S.logo ? `<img src="${esc(S.logo)}" alt="">` : esc((S.name || '?')[0].toUpperCase())}</button><div class="hn"><b>${esc(S.name)}</b><small>${esc(U.n)} · ${esc(ROLE[U.r])}</small></div><span class="sp"></span>${typeof notifBellH == 'function' ? notifBellH() : ''}<span id="sy" class="bd" onclick="sync().then(R)"></span></header>
-<aside class="sb"><div class="sbh"><b>J-POS</b><small>${esc(S.name)}</small></div>${pages().map((k) => `<button class="${V == k ? 'a' : ''}" onclick="go('${k}')"><i>${pIco(k)}</i><span>${esc(pgName(k))}</span>${k == 'chat' ? '<em id="nb-chat2"></em>' : ''}</button>`).join('')}<span class="sp"></span><button onclick="logout()"><i>${ico('out')}</i><span>Keluar</span></button></aside>
+<aside class="sb"><div class="sbh"><b>J-POS</b><small>${esc(S.name)}</small></div>${sbGroups().map(([g, ks]) => (g ? `<div class="sbg">${esc(g)}</div>` : '') + ks.map((k) => `<button class="${V == k ? 'a' : ''}" onclick="go('${k}')" title="${esc(pgName(k))}"><i>${pIco(k)}</i><span>${esc(pgName(k))}</span>${k == 'chat' ? '<em id="nb-chat2"></em>' : ''}</button>`).join('')).join('')}<span class="sp"></span><button onclick="logout()"><i>${ico('out')}</i><span>Keluar</span></button></aside>
 <main><div class="pt"><span style="--c:${pCol(V)}">${pIco(V)}</span><h2>${esc(pgName(V))}</h2></div>${banner}${expBanner()}${body}</main>
 <nav class="bn">${tabs.map((k) => `<button class="${V == k ? 'a' : ''}" onclick="go('${k}')"><i style="--c:${pCol(k)}">${pIco(k)}</i><span>${esc(pgName(k))}</span>${k == 'chat' ? '<em id="nb-chat"></em>' : k == 'onl' ? '<em id="nb-onl"></em>' : ''}</button>`).join('')}<button class="${tabs.includes(V) ? '' : 'a'}" onclick="menuSheet()"><i>${ico('menu')}</i><span>Menu</span><em id="nb-menu"></em></button></nav>`;
   updBadge(); if (typeof almSync == 'function') almSync(); if (typeof notifCheck == 'function') notifCheck();
@@ -113,6 +113,13 @@ const MENUGRP = [
   ['Tim & absensi', ['abs', 'shiftSet', 'gaji', 'usr', 'chat']],
   ['Pengaturan & lainnya', ['aud', 'perm', 'set']],
 ];
+// sidebar laptop/komputer dikelompokkan seperti menu HP
+function sbGroups() {
+  const ava = pages(), seen = new Set(), top = ava.filter((k) => k == 'dash'); top.forEach((k) => seen.add(k));
+  const G = MENUGRP.map(([nm, ks]) => [nm, ks.filter((k) => ava.includes(k) && !seen.has(k) && (seen.add(k), true))]).filter((g) => g[1].length);
+  const rest = ava.filter((k) => !seen.has(k));
+  return [['', top], ...G, ...(rest.length ? [['Lainnya', rest]] : [])].filter((g) => g[1].length);
+}
 function menuSheet() {
   const seen = new Set(), ava = pages();
   const grp = MENUGRP.map(([nm, ks]) => [nm, ks.filter((k) => { if (ava.includes(k) && !seen.has(k)) { seen.add(k); return true; } return false; })]).filter((g) => g[1].length);
@@ -121,8 +128,14 @@ function menuSheet() {
   const m = modal(`<div class="row" style="margin:0"><h3 style="margin:0">Semua menu</h3><button class="gh" id="mx">✕</button></div>${grp.map(([nm, ks]) => `<div class="mgrp"><small class="mgh">${esc(nm)}</small><div class="mg">${ks.map(btn).join('')}</div></div>`).join('')}<div class="wrap">${U.r == 'owner' && S.srv && S.plan != 'lifetime' ? '<button class="gh pri" onclick="renewOpen()">💳 Perpanjang paket</button>' : ''}${U.r == 'owner' && S.srv && S.plan != 'lifetime' ? '<button class="gh" onclick="activateOpen()">🔑 Aktivasi lisensi</button>' : ''}${['owner', 'admin'].includes(U.r) && S.srv ? '<button class="gh" onclick="tiketOpen()">🛟 Bantuan & komplain</button>' : ''}<button class="gh" onclick="changeMyPin()">🔑 Ubah PIN</button><button class="gh" onclick="sync().then(()=>{toast('Sinkron selesai');R()})">⟳ Sinkron</button>${isNative() && typeof otaCheck == 'function' ? '<button class="gh" onclick="otaCheck(1);toast(\'Mengecek pembaruan…\')">⬆️ Cek pembaruan</button>' : ''}<button class="gh d" onclick="$('.md.menu').close();logout()">Keluar</button></div>`, 'w');
   m.classList.add('menu'); $('#mx', m).onclick = () => m.close();
 }
+// pilihan tampilan: Otomatis mengikuti perangkat (HP / tablet / laptop / komputer + ukuran inci)
+function layPick() {
+  if (typeof devInfo != 'function') return '';
+  const d = devInfo(), nm = { phone: 'HP', tablet: 'Tablet', laptop: 'Laptop', desktop: 'Komputer' }[d.dv] || d.dv, ln = { m: 'tampilan HP', t: 'tampilan tablet', d: 'tampilan komputer' }[d.lay];
+  return `<div class="cd" style="margin:8px 0 0;padding:10px"><b>🖥️ Tampilan</b><small class="mu" style="display:block">Terdeteksi: <b>${nm} ±${d.inch}"</b> (${d.w}×${d.h}) → ${ln}</small><div class="lyopt">${[['', '✨', 'Otomatis'], ['m', '📱', 'HP'], ['t', '📲', 'Tablet'], ['d', '🖥️', 'Komputer']].map(([v, i, t]) => `<button class="${d.ov == v ? 'a' : ''}" onclick="setLay('${v}');this.closest('.md').close();acctMenu()"><i>${i}</i>${t}</button>`).join('')}</div></div>`;
+}
 function acctMenu() {
-  const m = modal(`<h3>${esc(U.n)}</h3><small class="mu">${esc(ROLE[U.r])} · ${esc(S.name)} (kode <b>${esc(SID)}</b>)</small>${row('Mode', S.srv ? 'Online + offline' : 'Lokal')}${S.exp ? row('Masa aktif', expTxt()) : ''}${row('Antrian belum terkirim', (S.eq || []).length)}<div class="wrap">${U.r == 'owner' && S.srv && S.plan != 'lifetime' ? '<button class="gh pri" id="a4">💳 Perpanjang paket</button>' : ''}${U.r == 'owner' && S.srv && S.plan != 'lifetime' ? '<button class="gh" id="a6">🔑 Aktivasi lisensi</button>' : ''}${['owner', 'admin'].includes(U.r) && S.srv ? '<button class="gh" id="a5">🛟 Bantuan & komplain</button>' : ''}<button class="gh" id="a1">🔑 Ubah PIN</button><button class="gh" id="a2">⚙️ Pengaturan</button>${isNative() && typeof otaCheck == 'function' ? '<button class="gh" id="a7">⬆️ Cek pembaruan</button>' : ''}<button class="gh d" id="a3">Keluar</button></div>`);
+  const m = modal(`<h3>${esc(U.n)}</h3><small class="mu">${esc(ROLE[U.r])} · ${esc(S.name)} (kode <b>${esc(SID)}</b>)</small>${row('Mode', S.srv ? 'Online + offline' : 'Lokal')}${S.exp ? row('Masa aktif', expTxt()) : ''}${row('Antrian belum terkirim', (S.eq || []).length)}${layPick()}<div class="wrap">${U.r == 'owner' && S.srv && S.plan != 'lifetime' ? '<button class="gh pri" id="a4">💳 Perpanjang paket</button>' : ''}${U.r == 'owner' && S.srv && S.plan != 'lifetime' ? '<button class="gh" id="a6">🔑 Aktivasi lisensi</button>' : ''}${['owner', 'admin'].includes(U.r) && S.srv ? '<button class="gh" id="a5">🛟 Bantuan & komplain</button>' : ''}<button class="gh" id="a1">🔑 Ubah PIN</button><button class="gh" id="a2">⚙️ Pengaturan</button>${isNative() && typeof otaCheck == 'function' ? '<button class="gh" id="a7">⬆️ Cek pembaruan</button>' : ''}<button class="gh d" id="a3">Keluar</button></div>`);
   const a4 = $('#a4', m), a5 = $('#a5', m), a6 = $('#a6', m), a7 = $('#a7', m); if (a4) a4.onclick = () => { m.close(); renewOpen(); }; if (a5) a5.onclick = () => { m.close(); tiketOpen(); }; if (a6) a6.onclick = () => { m.close(); activateOpen(); }; if (a7) a7.onclick = () => { m.close(); otaCheck(1); toast('Mengecek pembaruan…'); };
   $('#a1', m).onclick = () => { m.close(); changeMyPin(); }; $('#a2', m).onclick = () => { m.close(); go('set'); }; $('#a3', m).onclick = () => { m.close(); logout(); };
 }

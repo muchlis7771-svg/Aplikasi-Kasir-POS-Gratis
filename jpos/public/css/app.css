@@ -326,7 +326,7 @@ details.pkg{border:1px solid var(--bd);border-radius:14px;padding:10px 12px;back
 details.pkg[open]{border-color:var(--ac)}
 .cd details summary{cursor:pointer}
 .chip.g input{accent-color:var(--gr)}
-main>*{animation:rise .38s cubic-bezier(.2,.7,.2,1) both}main>*:nth-child(2){animation-delay:.04s}main>*:nth-child(3){animation-delay:.08s}main>*:nth-child(4){animation-delay:.12s}main>*:nth-child(n+5){animation-delay:.16s}
+main>*{animation:rise .38s cubic-bezier(.2,.7,.2,1) backwards}main>*:nth-child(2){animation-delay:.04s}main>*:nth-child(3){animation-delay:.08s}main>*:nth-child(4){animation-delay:.12s}main>*:nth-child(n+5){animation-delay:.16s}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){main>*{animation:none}}
 body:not(.buyer) .cd:active{transform:scale(.995)}
@@ -415,24 +415,42 @@ button.kpi:active{transform:translateY(-1px) scale(.98)}
 /* sidebar layar lebar */
 .sb{display:none}
 @media(min-width:760px){.kpis{grid-template-columns:repeat(4,1fr)}}
+/* desktop (laptop/komputer) — dipilih device.js; cadangan media query bila JS belum jalan */
+html[data-lay=d] body.in .sb{display:flex;flex-direction:column;gap:2px;position:fixed;left:0;top:0;bottom:0;width:240px;padding:18px 12px;background:var(--cd);border-right:1px solid var(--bd);z-index:6;overflow-y:auto}
+html[data-lay=d] .sbh{display:grid;padding:4px 12px 16px;margin-bottom:6px;border-bottom:1px solid var(--bd)}
+html[data-lay=d] .sbh b{font-size:22px;font-weight:900;background:linear-gradient(90deg,var(--ac),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-lay=d] .sb button{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;font-weight:600;color:var(--mu);text-align:left}
+html[data-lay=d] .sb button i{font-style:normal;font-size:18px;width:24px;text-align:center}
+html[data-lay=d] .sb button:hover{background:color-mix(in srgb,var(--ac) 8%,transparent);color:var(--tx)}
+html[data-lay=d] .sb button.a{background:linear-gradient(90deg,color-mix(in srgb,var(--ac) 18%,transparent),transparent);color:var(--ac)}
+html[data-lay=d] .sb em:empty{display:none}.sb .sp{flex:1}
+html[data-lay=d] body.in header,html[data-lay=d] body.in main{margin-left:240px}
+html[data-lay=d] body.in nav.bn{display:none}
+html[data-lay=d] body.in main{max-width:1280px;padding:0 28px 40px;margin-right:auto}
+html[data-lay=d] body.in main{margin-left:max(240px,calc(240px + (100vw - 240px - 1280px)/2))}
+html[data-lay=d] .dtop{grid-template-columns:1.25fr 1fr;align-items:stretch}
+html[data-lay=d] .dtop .kpis{grid-template-columns:1fr 1fr}
+html[data-lay=d] .dtop .kpi{padding:16px}.dtop .kpi b{font-size:18px}
+html[data-lay=d] .qt2 button{padding:16px 6px 14px}
+html[data-lay=d] .hero2 .hmain h2{font-size:44px}
 @media(min-width:1000px){
-  body.in .sb{display:flex;flex-direction:column;gap:2px;position:fixed;left:0;top:0;bottom:0;width:240px;padding:18px 12px;background:var(--cd);border-right:1px solid var(--bd);z-index:6;overflow-y:auto}
-  .sbh{display:grid;padding:4px 12px 16px;margin-bottom:6px;border-bottom:1px solid var(--bd)}
-  .sbh b{font-size:22px;font-weight:900;background:linear-gradient(90deg,var(--ac),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
-  .sb button{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;font-weight:600;color:var(--mu);text-align:left}
-  .sb button i{font-style:normal;font-size:18px;width:24px;text-align:center}
-  .sb button:hover{background:color-mix(in srgb,var(--ac) 8%,transparent);color:var(--tx)}
-  .sb button.a{background:linear-gradient(90deg,color-mix(in srgb,var(--ac) 18%,transparent),transparent);color:var(--ac)}
-  .sb em:empty{display:none}.sb .sp{flex:1}
-  body.in header,body.in main{margin-left:240px}
-  body.in nav.bn{display:none}
-  body.in main{max-width:1280px;padding:0 28px 40px;margin-right:auto}
-  body.in main{margin-left:max(240px,calc(240px + (100vw - 240px - 1280px)/2))}
-  .dtop{grid-template-columns:1.25fr 1fr;align-items:stretch}
-  .dtop .kpis{grid-template-columns:1fr 1fr}
-  .dtop .kpi{padding:16px}.dtop .kpi b{font-size:18px}
-  .qt2 button{padding:16px 6px 14px}
-  .hero2 .hmain h2{font-size:44px}
+  html:not([data-lay]) body.in .sb{display:flex;flex-direction:column;gap:2px;position:fixed;left:0;top:0;bottom:0;width:240px;padding:18px 12px;background:var(--cd);border-right:1px solid var(--bd);z-index:6;overflow-y:auto}
+  html:not([data-lay]) .sbh{display:grid;padding:4px 12px 16px;margin-bottom:6px;border-bottom:1px solid var(--bd)}
+  html:not([data-lay]) .sbh b{font-size:22px;font-weight:900;background:linear-gradient(90deg,var(--ac),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  html:not([data-lay]) .sb button{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;font-weight:600;color:var(--mu);text-align:left}
+  html:not([data-lay]) .sb button i{font-style:normal;font-size:18px;width:24px;text-align:center}
+  html:not([data-lay]) .sb button:hover{background:color-mix(in srgb,var(--ac) 8%,transparent);color:var(--tx)}
+  html:not([data-lay]) .sb button.a{background:linear-gradient(90deg,color-mix(in srgb,var(--ac) 18%,transparent),transparent);color:var(--ac)}
+  html:not([data-lay]) .sb em:empty{display:none}.sb .sp{flex:1}
+  html:not([data-lay]) body.in header,html:not([data-lay]) body.in main{margin-left:240px}
+  html:not([data-lay]) body.in nav.bn{display:none}
+  html:not([data-lay]) body.in main{max-width:1280px;padding:0 28px 40px;margin-right:auto}
+  html:not([data-lay]) body.in main{margin-left:max(240px,calc(240px + (100vw - 240px - 1280px)/2))}
+  html:not([data-lay]) .dtop{grid-template-columns:1.25fr 1fr;align-items:stretch}
+  html:not([data-lay]) .dtop .kpis{grid-template-columns:1fr 1fr}
+  html:not([data-lay]) .dtop .kpi{padding:16px}.dtop .kpi b{font-size:18px}
+  html:not([data-lay]) .qt2 button{padding:16px 6px 14px}
+  html:not([data-lay]) .hero2 .hmain h2{font-size:44px}
 }
 @media(min-width:1400px){.two{grid-template-columns:1fr 1fr}}
 @media(min-width:760px){.qt2{grid-template-columns:repeat(8,1fr)}}
@@ -834,3 +852,76 @@ nav.bn button.a i{box-shadow:inset 0 1.5px 0 #ffffff70,inset 0 -3px 6px color-mi
 /* ===== v2.1: grafik lebih modern & jelas ===== */
 .mlg{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:8px}.mlg span{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mu);font-weight:600}.mlg i{width:9px;height:9px;border-radius:50%;display:inline-block;box-shadow:0 0 0 3px currentColor33}.mlg b{color:var(--tx)}
 .chhd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:2px}.chhd b{font-size:20px;font-weight:800;letter-spacing:-.02em}.chhd small{color:var(--mu)}
+
+/* ===================== Tata letak otomatis per perangkat (js/device.js) =====================
+   html[data-lay=m] HP · html[data-lay=t] tablet · html[data-lay=d] laptop/komputer */
+html{-webkit-tap-highlight-color:transparent}
+/* ---------- HP: web-app HP, navigasi bawah mengambang, dialog jadi lembar bawah ---------- */
+html[data-lay=m] body.in main{padding:0 12px calc(104px + env(safe-area-inset-bottom,0))}
+html[data-lay=m] body.in header{padding-left:12px;padding-right:12px}
+html[data-lay=m] body.in nav.bn{left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom,0));padding:5px 4px;border:1px solid color-mix(in srgb,var(--bd) 85%,transparent);border-radius:24px;box-shadow:0 14px 34px -12px #0f172a59,0 2px 6px #0f172a12}
+html[data-lay=m] nav.bn button{min-height:52px;transition:transform .14s,color .14s,background .14s}
+html[data-lay=m] nav.bn button i{transition:transform .18s}
+html[data-lay=m] nav.bn button:active{transform:scale(.92)}
+html[data-lay=m] nav.bn button.a{background:color-mix(in srgb,var(--ac) 14%,transparent)}
+html[data-lay=m] nav.bn button.a i{transform:translateY(-1px) scale(1.07)}
+html[data-lay=m] .pt{margin:12px 2px 0}html[data-lay=m] .pt h2{font-size:20px}
+html[data-lay=m] .chatbub{bottom:calc(84px + env(safe-area-inset-bottom,0))}
+html[data-lay=m] .md{place-items:end center;padding:0}
+html[data-lay=m] .md>.dg{max-width:100%;width:100%;max-height:92vh;border-radius:24px 24px 0 0;margin:0;padding:10px 16px calc(18px + env(safe-area-inset-bottom,0));animation:sheetUp .22s cubic-bezier(.2,.8,.2,1)}
+html[data-lay=m] .md>.dg::before{content:"";display:block;width:42px;height:5px;border-radius:9px;background:var(--bd);margin:0 auto 6px;flex:none}
+@keyframes sheetUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+html[data-lay=m] :is(input,select,textarea){font-size:16px} /* cegah zoom otomatis saat mengetik */
+/* ---------- Tablet: tampilan HP yang lebih lega ---------- */
+html[data-lay=t] body{font-size:15px}
+html[data-lay=t] body.in header{padding-left:22px;padding-right:22px}
+html[data-lay=t] body.in main{max-width:1060px;padding:0 22px calc(116px + env(safe-area-inset-bottom,0))}
+html[data-lay=t] body.in nav.bn{left:50%;right:auto;transform:translateX(-50%);width:min(640px,calc(100% - 36px));max-width:none;bottom:calc(14px + env(safe-area-inset-bottom,0));padding:7px 6px;border:1px solid var(--bd);border-radius:26px;box-shadow:0 18px 44px -14px #0f172a59}
+html[data-lay=t] nav.bn button{min-height:56px;font-size:12px;transition:transform .14s,background .14s}
+html[data-lay=t] nav.bn button:active{transform:scale(.94)}
+html[data-lay=t] nav.bn button i{font-size:24px}
+html[data-lay=t] nav.bn button.a{background:color-mix(in srgb,var(--ac) 14%,transparent)}
+html[data-lay=t] .cartbar{left:max(18px,calc(50% - 320px))!important;right:max(18px,calc(50% - 320px))!important;bottom:calc(96px + env(safe-area-inset-bottom,0))!important}
+@media(max-width:899px){html[data-lay=t] #ct{left:max(0px,calc(50% - 380px));right:max(0px,calc(50% - 380px))}}
+@media(min-width:900px){html[data-lay=t] #ct{top:72px!important;max-height:calc(100vh - 168px)!important}}
+html[data-lay=t] .chatbub{bottom:calc(100px + env(safe-area-inset-bottom,0))}
+html[data-lay=t] .two{grid-template-columns:1fr 1fr}
+html[data-lay=t] .kp{grid-template-columns:repeat(4,1fr)}html[data-lay=t] .kpis{grid-template-columns:1fr 1fr}
+html[data-lay=t] .qk{grid-template-columns:repeat(6,1fr)}
+html[data-lay=t] .bgrid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+html[data-lay=t] .dtop{grid-template-columns:1fr}
+html[data-lay=t][data-or=l] .dtop{grid-template-columns:1.2fr 1fr;align-items:stretch}
+html[data-lay=t][data-or=l] .dtop .kpis{grid-template-columns:1fr 1fr}
+html[data-lay=t] .dg{max-width:560px}html[data-lay=t] .dg.w{max-width:860px}
+html[data-lay=t] .pt h2{font-size:23px}
+/* ---------- Laptop / komputer: sidebar berkelompok, grid lebar, hover ---------- */
+html[data-lay=d] .sbg{font-size:11px;font-weight:700;letter-spacing:.03em;color:var(--mu);padding:14px 12px 4px;opacity:.8}
+html[data-lay=d] .sbg:first-of-type{padding-top:4px}
+html[data-lay=d] .sb button{transition:background .12s,color .12s}
+html[data-lay=d] .sb button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-lay=d] .dtop{grid-template-columns:1fr}
+html[data-lay=d] .dtop .kpis{grid-template-columns:repeat(4,1fr)}
+@media(min-width:1560px){html[data-lay=d] .dtop{grid-template-columns:1.25fr 1fr}html[data-lay=d] .dtop .kpis{grid-template-columns:1fr 1fr}}
+html[data-lay=d] .kpi b{font-size:17px}
+html[data-lay=d] .bgrid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+html[data-lay=d] .two{grid-template-columns:1fr 1fr}
+html[data-lay=d] .dg{max-width:520px}html[data-lay=d] .dg.w{max-width:920px}
+html[data-lay=d] :is(.kpi,.qt2 button,.qk button){transition:transform .15s,box-shadow .15s}
+html[data-lay=d] :is(.kpi,.qt2 button,.qk button):hover{transform:translateY(-2px);box-shadow:0 12px 26px -14px #0f172a55}
+html[data-lay=d] tbody tr:hover{background:color-mix(in srgb,var(--ac) 5%,transparent)}
+html[data-lay=d] ::-webkit-scrollbar{width:10px;height:10px}
+html[data-lay=d] ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mu) 35%,transparent);border-radius:10px;border:2px solid transparent;background-clip:padding-box}
+html[data-lay=d] :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+/* laptop layar kecil (1000–1199 px): sidebar jadi rel ikon */
+@media(max-width:1199px){
+  html[data-lay=d] body.in .sb{width:76px;padding:14px 8px;align-items:stretch}
+  html[data-lay=d] .sb button{justify-content:center;padding:11px 0}
+  html[data-lay=d] .sb button span,html[data-lay=d] .sbh small,html[data-lay=d] .sbg{display:none}
+  html[data-lay=d] .sbh{padding:4px 0 12px;text-align:center}html[data-lay=d] .sbh b{font-size:15px}
+  html[data-lay=d] body.in header,html[data-lay=d] body.in main{margin-left:76px}
+  html[data-lay=d] body.in main{padding:0 20px 40px}
+}
+/* pilihan tampilan di Pengaturan */
+.lyopt{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+.lyopt button{border:1px solid var(--bd);border-radius:14px;padding:10px 4px;display:grid;justify-items:center;gap:4px;font-weight:600;font-size:12px;background:var(--cd)}
+.lyopt button i{font-style:normal;font-size:22px}.lyopt button.a{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,var(--cd));color:var(--ac)}
