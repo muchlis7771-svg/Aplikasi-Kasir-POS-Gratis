@@ -287,21 +287,21 @@ dialog#vd{border:1px solid #b6842a4a;border-radius:22px;background:#ffffff;color
     <div class="ok" id="okBox" hidden>
       <h3 class="gold">Pesanan terkirim ✓</h3>
       <p id="okTxt">Terima kasih! Tim kami segera menghubungi Anda lewat WhatsApp.</p>
-      <a class="btn g" id="okWa" target="_blank" rel="noopener" href="#">💬 Lanjut chat WhatsApp</a>
+      <a class="btn g" id="okWa" href="#">💬 Lanjut chat dengan CS</a>
     </div>
   </form>
 </div></section>
 
 <footer><div class="wrap">
-  <div><b class="gold" style="font-family:Georgia,serif;letter-spacing:.14em">J-POS</b> · Kasir, Stok &amp; Distribusi<br>Kontak: <a href="#" id="ftWa">0813-4064-173 (Mucus)</a><br><span style="font-size:12.5px">Aplikasi untuk Android, web, dan Windows · Versi terbaru: <span id="ftV">—</span></span></div>
+  <div><b class="gold" style="font-family:Georgia,serif;letter-spacing:.14em">J-POS</b> · Kasir, Stok &amp; Distribusi<br>Kontak: <a href="#" id="ftWa">💬 Chat CS HomeTech</a><br><span style="font-size:12.5px">Aplikasi untuk Android, web, dan Windows · Versi terbaru: <span id="ftV">—</span></span></div>
   <div><a href="#" id="privLink" target="_blank" rel="noopener">Kebijakan privasi</a> · <a href="admin.html" rel="nofollow">Admin</a> · © J-POS</div>
 </div></footer>
 
-<div id="mb"><button type="button" id="mbC">💬 Chat<b id="mbN" hidden>0</b></button><a class="p" href="#pesan">🛒 Pesan</a><a id="mbW" href="#" target="_blank" rel="noopener">WhatsApp</a></div>
+<div id="mb"><button type="button" id="mbC">💬 Chat<b id="mbN" hidden>0</b></button><a class="p" href="#pesan">🛒 Pesan</a><a id="mbW" href="/index.html?m=demo&src=jpos-page">▶ Coba demo</a></div>
 <dialog id="vd"><video id="vv" controls playsinline preload="none" poster="img/video-poster.jpg"></video><div class="rw"><a class="btn o s" id="vdl" href="video/J-POS-promo.mp4" download>⬇ Unduh video</a><button class="btn g s" id="vx" type="button">Tutup</button></div></dialog>
 <button id="chBtn" type="button" aria-label="Chat dengan Admin"><span class="ic">💬</span><b id="chN" hidden>0</b></button>
 <div id="chP" role="dialog" aria-label="Chat"><header><div><b>Chat J-POS</b><small>Admin membalas di sini · jam kerja</small></div><button id="chX" type="button" aria-label="Tutup">✕</button></header><div id="chM"></div><div id="chQ"></div><form id="chF"><input id="chI" maxlength="500" placeholder="Tulis pesan…" autocomplete="off"><button type="submit">Kirim</button></form></div>
-<a class="wa" id="waFab" href="#" target="_blank" rel="noopener">💬 Tanya via WhatsApp</a>
+<a class="wa" id="waFab" href="#" hidden style="display:none">Chat</a>
 
 <script src="config.js"></script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=tsOnload" defer></script>
@@ -322,7 +322,7 @@ function tsTryRender() {
   const ORD = ['biasa', 'standar', 'high'];
   let INFO = { pkg: {}, wa: '', trial: 30 }, BASE = '';
   const wa = () => String(INFO.wa || window.PROMO_WA || '').replace(/^0/, '62').replace(/\D/g, '') || window.PROMO_WA;
-  const waUrl = (t) => 'https://wa.me/' + wa() + '?text=' + encodeURIComponent(t);
+  const waUrl = (t) => '/promo/?chat=' + encodeURIComponent(t) + '#coba'; // semua percakapan lewat CS AI HomeTech
   async function api(path, opt) {
     let last;
     for (const b of window.PROMO_APIS) {
@@ -360,7 +360,7 @@ function tsTryRender() {
       if (r.wa) INFO.wa = r.wa;
       $('#formBody').hidden = true; $('#okBox').hidden = false; $('#okWa').href = waUrl(msg);
     } catch (x) { // server tidak terjangkau → arahkan langsung ke WhatsApp agar pesanan tidak hilang
-      $('#formBody').hidden = true; $('#okBox').hidden = false; $('#okTxt').textContent = 'Koneksi ke server sedang bermasalah. Tekan tombol di bawah untuk mengirim pesanan langsung lewat WhatsApp.'; $('#okWa').href = waUrl(msg);
+      $('#formBody').hidden = true; $('#okBox').hidden = false; $('#okTxt').textContent = 'Koneksi ke server sedang bermasalah. Tekan tombol di bawah untuk melanjutkan lewat chat CS.'; $('#okWa').href = waUrl(msg);
     }
   });
   fetch('apk/J-POS.apk', { method: 'HEAD' }).then((r) => { if (r.ok && /android|octet/i.test(r.headers.get('content-type') || '')) { $('#apkLink').hidden = false; $('#apkNote').hidden = false; } }).catch(() => { });
@@ -509,7 +509,7 @@ function tsTryRender() {
     reveal();
   }).catch(() => { });
   // ---- bar bawah (HP), animasi muncul ----
-  const origL2 = links; links = function () { origL2(); const w = $('#mbW'); if (w) w.href = $('#waFab').href; };
+  const origL2 = links; links = function () { origL2(); };
   links(); $('#mbC').onclick = () => $('#chBtn').click();
   new MutationObserver(() => { const n = $('#chN'); $('#mbN').hidden = n.hidden; $('#mbN').textContent = n.textContent; }).observe($('#chN'), { attributes: true, childList: true, subtree: true });
   const origA2 = applySite; applySite = function (S) { origA2(S); const sw = (S && S.show) || {}; if (sw.galeri === false) { $('#galeri').hidden = true; $('#galeri').dataset.off = 1; } if (sw.chat === false) $('#mbC').hidden = true; };
@@ -519,6 +519,10 @@ function tsTryRender() {
   }
   reveal(); setTimeout(reveal, 1500); new MutationObserver(reveal).observe($('#pk'), { childList: true });
 })();
+</script>
+<script>
+// semua tombol "WhatsApp" lama → buka chat CS AI HomeTech di halaman ini (tidak ke WA admin)
+document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href^="/promo/?chat="]'); if (!a) return; e.preventDefault(); var m = decodeURIComponent((a.getAttribute('href').split('chat=')[1] || '').split('#')[0]); var b = document.getElementById('chBtn'); if (b) b.click(); setTimeout(function () { var i = document.getElementById('chI'); if (i && !i.value) { i.value = m; i.focus(); } }, 500); }, true);
 </script>
 </body>
 </html>

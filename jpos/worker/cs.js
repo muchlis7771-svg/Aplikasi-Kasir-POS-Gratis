@@ -5,6 +5,7 @@
 // - Eskalasi: kasus sensitif/negosiasi → riwayat dirangkum AI, diteruskan ke Head Admin; AI diam selama manusia menangani.
 import { PRODS, aiRun } from './agent.js';
 import { GUIDE } from './life.js';
+import { lexSeed, lexFind } from './lex.js';
 export const CSSCHEMA = [
   "CREATE TABLE IF NOT EXISTS cs_esc(cid TEXT PRIMARY KEY,t INTEGER,reason TEXT,summary TEXT,phone TEXT,name TEXT,st TEXT DEFAULT 'baru',upd INTEGER)",
 ];
@@ -86,15 +87,16 @@ export async function csReply(env, C, pk, cid, txt, name, origin, appsInfo) {
   const hist = (await env.DB.prepare('SELECT who,txt,t FROM wchat WHERE cid=? ORDER BY id DESC LIMIT 14').bind(cid).all()).results.reverse();
   const esc0 = await env.DB.prepare('SELECT st,upd FROM cs_esc WHERE cid=?').bind(cid).first();
   const lastAdmin = hist.filter((m) => m.who == 'a').pop();
-  if (esc0 && esc0.st == 'baru') return ''; // sudah diteruskan, tunggu manusia
+  // walau sudah diteruskan ke tim, AI tetap menjawab — pelanggan tidak pernah dibiarkan menunggu tanpa balasan
   if (lastAdmin && now - lastAdmin.t < 30 * 6e4) return ''; // admin sedang aktif membalas
-  const wa = (C.wa || '').replace(/\D/g, ''), waUrl = wa ? 'https://wa.me/' + wa.replace(/^0/, '62') : '';
+  const waUrl = ''; // semua percakapan tetap di chat CS — tidak dialihkan ke WhatsApp admin
   if (S.esc && ESC_RX.test(txt)) {
     await escalate(env, cid, 'kata kunci: ' + (txt.match(ESC_RX) || [''])[0], hist, name);
-    return `Mohon maaf atas ketidaknyamanannya 🙏 Supaya ditangani dengan tepat, percakapan ini sudah saya teruskan ke tim kami lengkap dengan ringkasannya — Anda tidak perlu mengulang cerita. Admin akan membalas di chat ini secepatnya${waUrl ? `, atau hubungi langsung WhatsApp ${waUrl}` : ''}.`;
+    return `Mohon maaf atas ketidaknyamanannya 🙏 Supaya ditangani dengan tepat, percakapan ini sudah saya teruskan ke tim kami lengkap dengan ringkasannya — Anda tidak perlu mengulang cerita. Sambil menunggu, saya tetap di sini — silakan lanjut bertanya apa saja${waUrl ? `, atau hubungi langsung WhatsApp ${waUrl}` : ''}.`;
   }
   const est = csEstimate(hist.filter((m) => m.who == 'v').slice(-3).map((m) => m.txt).join(' ') + ' ' + txt, pk);
   let site = []; try { site = await siteKb(env, origin); } catch (e) { }
+  let lx = { hits: [], daerah: '' }; try { await lexSeed(env, C); lx = await lexFind(env, txt + ' ' + hist.filter((m) => m.who == 'u').slice(-3).map((m) => m.txt).join(' ')); } catch (e) { }
   const docs = retrieve([...S.kb, ...site], txt + ' ' + hist.slice(-4).map((m) => m.txt).join(' '), 7);
   const ctx = [
     'PRODUK HOMETECH:\n' + Object.entries(PRODS).map(([id, p]) => `- ${p.n}: ${p.d}`).join('\n'),
@@ -102,6 +104,8 @@ export async function csReply(env, C, pk, cid, txt, name, origin, appsInfo) {
     appsInfo ? 'VERSI APLIKASI:\n' + appsInfo : '',
     'DOKUMEN (SOP/FAQ, isi website HomeTech & situs tiap aplikasi):\n' + docs.map((d) => `# ${d.t}\n${clip(d.x, 1100)}`).join('\n'),
     est ? `ESTIMASI DARI SISTEM (pakai angka ini persis): paket ${est.n}, ${est.months} bulan${est.users ? ', ' + est.users + ' pengguna' : ''} = ${rp(est.per)}/bulan × ${est.months} = ${rp(est.total)}` : '',
+    lx.hits.length ? `KAMUS DAERAH (kata di pesan pelanggan${lx.daerah ? '; logat terdeteksi: ' + lx.daerah : ''}):\n` + lx.hits.map((h) => `- "${h.w}" = ${h.arti} (${h.daerah})`).join('\n') : '',
+    'COBA GRATIS TANPA DAFTAR: J-POS demo instan ' + origin + '/index.html?m=demo · semua pilihan coba di ' + origin + '/promo/#coba',
     'LINK: website ' + origin + '/promo/ · daftar / perpanjang SEMUA aplikasi (dipandu sampai selesai) ' + origin + '/promo/#daftar · formulir pesan ' + origin + '/promo/#pesan · toko online lynk.id ' + (C.lynk || 'https://lynk.id/mucus') + (waUrl ? ' · WhatsApp sales ' + waUrl : ''),
   ].filter(Boolean).join('\n\n');
   const sys = `Kamu ${S.persona}, customer service HomeTech (software house Indonesia) yang pintar, luwes dan cepat tanggap. Kamu menguasai SEMUA aplikasi HomeTech: J-POS, JCOFFE POS, J-DATA Report, JParc/JagaAnak, JKam, JVC, JTRADING, dan jasa projek custom.
@@ -115,6 +119,8 @@ BATASAN (wajib):
 1. Harga, promo, janji, tanggal & kebijakan HANYA dari KONTEKS. Angka biaya hanya dari HARGA PAKET, ESTIMASI DARI SISTEM, atau harga yang tertulis di DOKUMEN — jangan menghitung atau mengarang angka lain. Bila harga tidak ada, arahkan ke link resminya / tim.
 2. Bila info memang tidak ada, katakan jujur & tawarkan diteruskan ke tim ("eskalasi":true) — tetap beri link/arah yang relevan.
 3. Eskalasi (true) jika: marah/kecewa, refund, masalah pembayaran, data hilang, ancaman hukum, negosiasi harga/kontrak/diskon khusus, projek custom yang butuh penawaran, atau minta bicara dengan manusia.
+BAHASA DAERAH: pelanggan bisa menulis dengan bahasa daerah/logat (Jawa, Sunda, Makassar, Bugis, Manado, Gorontalo, Kaili-Palu, Tolaki-Kendari, Banjar-Kalimantan, Minang, Batak/Medan, Palembang, Aceh, Papua, Ambon, Kupang, bahasa gaul). Pahami artinya memakai KAMUS DAERAH di KONTEKS bila ada, dan pengetahuanmu sendiri. Balas dalam bahasa Indonesia santai yang mudah dipahami; bila logat daerah terdeteksi, selipkan 1–2 sapaan/partikel khas daerah itu secara wajar supaya akrab (mis. Makassar "iye, bisa ji ki", Manado "iyo, bisa dang", Jawa "nggih", Gorontalo "odu olo", Banjar "inggih pian", Papua "bisa kaka") — jangan seluruh balasan berbahasa daerah dan jangan mengejek logat.
+Jangan pernah mengarahkan pelanggan ke WhatsApp admin; semua dijawab di chat ini.
 Balas HANYA JSON satu baris: {"jawab":"<balasan untuk pelanggan>","eskalasi":false,"alasan":"<jika eskalasi>","produk":"<kode produk yang diminati atau kosong>"}
 KONTEKS:
 ${ctx}`;

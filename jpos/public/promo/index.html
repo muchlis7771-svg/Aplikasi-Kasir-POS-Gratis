@@ -186,14 +186,9 @@ html[data-lay=t] .gal :is(img,video),html[data-lay=d] .gal :is(img,video){aspect
 html[data-lay=t] .gal figcaption,html[data-lay=d] .gal figcaption{flex:1}
 html[data-lay=t] .gal{grid-template-columns:repeat(2,1fr)}
 html[data-lay=t][data-or=l] .gal,html[data-lay=d] .gal{grid-template-columns:repeat(3,1fr)}
-html.big[data-lay=d] .gal{grid-template-columns:repeat(5,1fr)}
 html[data-lay=d] .gal figure,html[data-lay=d] .app{transition:transform .18s,box-shadow .18s}
 html[data-lay=d] .gal figure:hover,html[data-lay=d] .app:hover{transform:translateY(-3px);box-shadow:0 18px 40px -22px #0b1f4d55}
 /* monitor besar: konten lebih lebar & huruf sedikit lebih besar */
-html.big .wrap{max-width:1360px}
-html.big body{font-size:17px}
-html.huge .wrap{max-width:1480px}
-html.huge body{zoom:1.08}
 /* HP & tablet: bilah navigasi bawah ala aplikasi */
 html[data-lay=m] .mbar,html[data-lay=t] .mbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;z-index:40;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0));background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:6px 4px;box-shadow:0 16px 36px -14px #0b1f4d66}
 html[data-lay=t] .mbar{left:50%;right:auto;transform:translateX(-50%);width:min(560px,calc(100% - 40px))}
@@ -207,13 +202,11 @@ html[data-lay=m] #chBtn,html[data-lay=t] #chBtn{display:none}
 html[data-lay=m] #chP,html[data-lay=t] #chP{bottom:calc(88px + env(safe-area-inset-bottom,0))}
 html[data-lay=m] #chP{left:8px;right:8px;width:auto;height:min(560px,calc(100vh - 130px))}
 /* HP: galeri digeser ke samping, fitur produk diringkas */
-html[data-lay=m] .gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin:0 -22px;padding:4px 22px 14px;scrollbar-width:none}
 html[data-lay=m] .gal::-webkit-scrollbar{display:none}
-html[data-lay=m] .gal figure{flex:0 0 80%;scroll-snap-align:center;display:flex;flex-direction:column}
 html[data-lay=m] .gal :is(img,video){aspect-ratio:1/1;height:auto;object-fit:cover;object-position:top center}
 html[data-lay=m] .gal figcaption{flex:1}
-.galhint{display:none;font-size:13px;color:var(--mu);margin:-4px 0 6px}html[data-lay=m] .galhint{display:block}
-.galdots{display:none;justify-content:center;gap:6px;margin-top:2px}html[data-lay=m] .galdots{display:flex}
+.galhint{display:none}
+.galdots{display:none}
 .galdots i{width:7px;height:7px;border-radius:9px;background:var(--line);transition:width .2s,background .2s}.galdots i.a{width:20px;background:var(--acc)}
 html[data-lay=m] .app ul li.more{display:none}html[data-lay=m] .app ul.open li.more{display:list-item}
 .fmore{display:none;all:unset;cursor:pointer;color:var(--acc);font-weight:700;font-size:14px;margin:-4px 0 10px}html[data-lay=m] .fmore{display:inline-block}
@@ -224,6 +217,73 @@ html[data-lay=m] .app{scroll-margin-top:80px}
 .lbx.on{display:grid}.lbx img{max-width:100%;max-height:calc(100vh - 90px);border-radius:12px;box-shadow:0 30px 80px #000}
 .lbx p{color:#cfd6e6;text-align:center;margin-top:10px;font-size:14px}.lbx button{position:absolute;top:14px;right:14px;all:unset;cursor:pointer;color:#fff;font-size:30px;line-height:1;padding:8px 14px;position:absolute}
 .dvnote{font-size:12px;color:var(--mu);margin-top:8px}
+
+/* ===== Skala mulus untuk SEMUA ukuran layar (bukan hanya beberapa titik) ===== */
+/* laptop & monitor: lebar konten & huruf tumbuh mengikuti lebar layar 1000px → 3840px */
+html[data-lay=d] .wrap{max-width:clamp(1080px,76vw,2700px);padding:0 clamp(22px,2vw,40px)}
+html[data-lay=d] body{font-size:clamp(15px,calc(10.5px + .36vw),26px)}
+html[data-lay=d] .sh{max-width:clamp(680px,48vw,1400px)}
+html[data-lay=d] .sh h2{font-size:clamp(30px,calc(14px + 1.45vw),76px)}
+html[data-lay=d] .hero h1{font-size:clamp(44px,calc(16px + 2.6vw),120px)}
+html[data-lay=d] .hero .lead{font-size:clamp(17px,calc(10px + .5vw),30px)}
+html[data-lay=d] section{padding:clamp(72px,6vw,130px) 0}
+html[data-lay=d] .apps{grid-template-columns:repeat(auto-fill,minmax(clamp(420px,30vw,560px),1fr))}
+html[data-lay=d] .gal{grid-template-columns:repeat(auto-fill,minmax(clamp(210px,15vw,320px),1fr))}
+html[data-lay=d] .vgrid{grid-template-columns:repeat(auto-fill,minmax(clamp(380px,28vw,520px),1fr))}
+html[data-lay=d] .btn{font-size:clamp(14.5px,calc(9px + .38vw),24px);padding:clamp(12px,.75vw,20px) clamp(20px,1.3vw,34px)}
+html[data-lay=d] .nav{height:clamp(62px,4.2vw,110px)}html[data-lay=d] .nv{font-size:clamp(14px,calc(8px + .4vw),24px)}html[data-lay=d] .brand{font-size:clamp(19px,calc(10px + .55vw),32px)}html[data-lay=d] .brand .lg{width:clamp(32px,2vw,52px);height:clamp(32px,2vw,52px)}html[data-lay=d] .term{font-size:clamp(13.5px,calc(8px + .33vw),22px)}
+/* tablet 7–13″: lega, 2–3 kolom */
+html[data-lay=t] body{font-size:clamp(15px,calc(11px + .45vw),17px)}
+html[data-lay=t] .wrap{padding:0 clamp(20px,3vw,34px)}
+html[data-lay=t] section{padding:64px 0}
+html[data-lay=t] .svc,html[data-lay=t] .why,html[data-lay=t] .tips{grid-template-columns:repeat(2,1fr)}
+html[data-lay=t][data-or=l] .svc,html[data-lay=t][data-or=l] .why{grid-template-columns:repeat(3,1fr)}
+html[data-lay=t] .proc,html[data-lay=t] .steps{grid-template-columns:repeat(2,1fr)}
+html[data-lay=t][data-or=l] .proc,html[data-lay=t][data-or=l] .steps{grid-template-columns:repeat(4,1fr)}
+html[data-lay=t] .apps,html[data-lay=t] .vgrid{grid-template-columns:repeat(2,1fr)}
+/* HP: tampilan ala desktop yang dipadatkan pas di layar HP — huruf ringkas, grid 2 kolom, header ramping */
+html[data-lay=m] body{font-size:clamp(13.5px,3.55vw,15px);line-height:1.55}
+html[data-lay=m] .wrap{padding:0 clamp(12px,3.6vw,18px)}
+html[data-lay=m] section{padding:clamp(34px,10vw,48px) 0}
+html[data-lay=m] .nav{height:54px;gap:10px}html[data-lay=m] .brand{font-size:17px}html[data-lay=m] .brand .lg{width:28px;height:28px}
+html[data-lay=m] .nact .btn{padding:8px 12px;font-size:13px;min-height:36px;border-radius:9px}
+html[data-lay=m] .btn{font-size:14px;padding:10px 15px}
+html[data-lay=m] .hero{padding:34px 0 38px}html[data-lay=m] .hero h1{font-size:clamp(26px,8.2vw,34px);letter-spacing:-.8px;margin-bottom:12px}
+html[data-lay=m] .hero .lead{font-size:clamp(14px,3.9vw,16px);margin-bottom:18px}
+html[data-lay=m] .pill{font-size:12px;margin-bottom:14px}
+html[data-lay=m] .hfacts{margin-top:20px;padding-top:16px;gap:8px 20px;font-size:12.5px}html[data-lay=m] .hfacts b{font-size:18px}
+html[data-lay=m] .hgrid{gap:22px}html[data-lay=m] .term{font-size:10.5px}
+html[data-lay=m] .sh{margin-bottom:20px}html[data-lay=m] .sh h2{font-size:clamp(21px,6.4vw,27px);letter-spacing:-.4px;margin-bottom:8px}html[data-lay=m] .sh p{font-size:clamp(13.5px,3.7vw,15px)}
+html[data-lay=m] .svc{grid-template-columns:1fr 1fr}
+html[data-lay=m] .svc>*{padding:14px!important}html[data-lay=m] .svc h3{font-size:14.5px;margin:6px 0 4px}html[data-lay=m] .svc p{font-size:12.5px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}html[data-lay=m] .svc .chip,html[data-lay=m] .svc .tags{display:none}
+html[data-lay=m] .why,html[data-lay=m] .tips,html[data-lay=m] .proc,html[data-lay=m] .steps{grid-template-columns:1fr 1fr;gap:12px}
+html[data-lay=m] .why h3,html[data-lay=m] .proc h3,html[data-lay=m] .steps h3{font-size:14px}html[data-lay=m] .why p,html[data-lay=m] .proc p,html[data-lay=m] .steps p{font-size:12.5px}
+html[data-lay=m] .apps{gap:12px}html[data-lay=m] .app{padding:16px!important}html[data-lay=m] .app h3{font-size:16px}html[data-lay=m] .app .sub,html[data-lay=m] .app .fit{font-size:13px}html[data-lay=m] .app ul{font-size:13.5px}
+html[data-lay=m] .vgrid{grid-template-columns:1fr 1fr;gap:10px}html[data-lay=m] .vb{padding:10px!important}html[data-lay=m] .vb h3{font-size:13.5px}html[data-lay=m] .vb p{display:none}html[data-lay=m] .vb .tg{font-size:11px}html[data-lay=m] .vb .btn{padding:7px 10px;font-size:12px}
+html[data-lay=m] .gal{display:grid;grid-template-columns:1fr 1fr;gap:10px}html[data-lay=m] .gal figcaption{font-size:11.5px;padding:8px 9px}
+html[data-lay=m] .pj{gap:20px}
+html[data-lay=m] .mbar{padding:4px 3px;border-radius:18px}html[data-lay=m] .mbar a,html[data-lay=m] .mbar button{font-size:10.5px;padding:5px 2px}html[data-lay=m] .mbar svg{width:20px;height:20px}
+html[data-lay=m] body{padding-bottom:calc(74px + env(safe-area-inset-bottom,0))}
+/* HP sangat kecil (≤360px) & HP dimiringkan */
+html[data-lay=m][data-or=l] .svc,html[data-lay=m][data-or=l] .why,html[data-lay=m][data-or=l] .gal,html[data-lay=m][data-or=l] .vgrid{grid-template-columns:repeat(3,1fr)}
+html[data-lay=m][data-or=l] .apps{grid-template-columns:1fr 1fr}
+
+/* Coba gratis */
+.coba{background:linear-gradient(180deg,#eef3ff, var(--bg))}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(150px,14vw,230px),1fr));gap:clamp(10px,1vw,16px)}
+.cb{display:grid;gap:3px;text-decoration:none;background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:clamp(12px,1.2vw,20px);transition:transform .15s,box-shadow .15s,border-color .15s}
+.cb:hover,.cb:focus-visible{transform:translateY(-3px);border-color:var(--acc);box-shadow:0 16px 34px -20px #1f4fd8aa}.cb:active{transform:scale(.98)}
+.cb .ce{font-size:clamp(26px,2.2vw,36px);line-height:1}.cb b{font-size:1em;margin-top:4px}.cb small{color:var(--mu);font-size:.86em}.cb em{font-style:normal;color:var(--acc);font-weight:700;font-size:.88em;margin-top:4px}
+.cb[data-try=jpos]{border-color:#1f4fd8;box-shadow:0 0 0 3px #1f4fd81a}.cb[data-try=jpos] em{color:#fff;background:var(--acc);border-radius:8px;padding:3px 8px;justify-self:start}
+.cnote{margin-top:16px;color:var(--mu);font-size:.95em}.lnkb{all:unset;cursor:pointer;color:var(--acc);font-weight:700;text-decoration:underline}
+.nudge{position:fixed;z-index:45;right:16px;bottom:86px;width:min(340px,calc(100% - 24px));background:var(--sf);border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:0 24px 50px -18px #0b1f4d77;display:grid;gap:4px;animation:ndIn .3s cubic-bezier(.2,.8,.2,1)}
+.nudge[hidden]{display:none}.nudge small{color:var(--mu)}.nudge .na{display:flex;gap:8px;margin-top:8px}.nudge .nx{all:unset;cursor:pointer;position:absolute;top:6px;right:10px;font-size:22px;color:var(--mu)}
+html[data-lay=m] .nudge,html[data-lay=t] .nudge{left:12px;right:12px;width:auto;bottom:calc(84px + env(safe-area-inset-bottom,0))}
+@keyframes ndIn{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
+html[data-lay=d] .cgrid{grid-template-columns:repeat(4,1fr)}html[data-lay=t] .cgrid{grid-template-columns:repeat(3,1fr)}html[data-lay=t][data-or=l] .cgrid{grid-template-columns:repeat(4,1fr)}
+@media(min-width:1280px){html[data-lay=d] .cgrid{grid-template-columns:repeat(7,1fr)}}
+html[data-lay=m] .cgrid{grid-template-columns:1fr 1fr;gap:9px}html[data-lay=m] .cb{padding:11px;border-radius:14px}html[data-lay=m] .cb b{font-size:13.5px}html[data-lay=m] .cb small{font-size:11.5px}html[data-lay=m] .cb em{font-size:12px}
+html[data-lay=m][data-or=l] .cgrid{grid-template-columns:repeat(4,1fr)}
 </style>
 </head>
 <body>
@@ -264,7 +324,7 @@ html[data-lay=m] .app{scroll-margin-top:80px}
     <span class="pill"><i></i>Software house · Android, web &amp; cloud</span>
     <h1>Software yang dipakai usaha setiap hari.</h1>
     <p class="lead">HomeTech merancang dan membangun aplikasi Android, website, aplikasi desktop, bot Telegram, sampai server backend-nya. Kami mengerjakan projek custom untuk usaha Anda — dan menjalankan tujuh produk sendiri yang sudah dipakai toko, kafe, dan distributor.</p>
-    <div class="hcta"><a class="btn w" href="#projek">Ceritakan projek Anda</a><a class="btn gh" href="#aplikasi">Lihat produk kami</a><button type="button" class="btn gh" id="emBtn2">Masuk / Daftar akun</button></div>
+    <div class="hcta"><a class="btn w" href="#coba">▶ Coba gratis sekarang</a><a class="btn gh" href="#projek">Ceritakan projek Anda</a><a class="btn gh" href="#aplikasi">Lihat produk kami</a><button type="button" class="btn gh" id="emBtn2">Masuk / Daftar akun</button></div>
     <div class="hfacts"><div><b>7</b>produk aktif</div><div><b>Online + offline</b>tetap jalan tanpa internet</div><div><b>Gratis</b>konsultasi awal</div></div>
   </div>
   <div class="term" aria-label="Ilustrasi daftar produk HomeTech yang sedang berjalan" role="img">
@@ -284,6 +344,12 @@ html[data-lay=m] .app{scroll-margin-top:80px}
   </div>
 </div></div>
 
+<section id="coba" class="coba"><div class="wrap">
+  <div class="sh"><div class="k">Coba gratis · tanpa daftar</div><h2>Langsung coba aplikasinya sekarang</h2><p>Pilih jenis usaha Anda — aplikasinya terbuka dengan data contoh. Tidak perlu daftar, tidak perlu kartu, tidak perlu pasang apa pun.</p></div>
+  <div class="cgrid"><a class="cb" data-try="jpos" href="/index.html?m=demo&src=web"><span class="ce">🏪</span><b>Toko, warung, grosir</b><small>J-POS · kasir & stok</small><em>Demo instan →</em></a><a class="cb" data-try="jcoffe" href="https://warkop-rafli.muchlis7771.workers.dev/promo" target="_blank" rel="noopener"><span class="ce">☕</span><b>Kafe, warkop, kedai</b><small>JCOFFE POS</small><em>Lihat demo →</em></a><a class="cb" data-try="jdata" href="#app-jdata"><span class="ce">🚚</span><b>Distributor & sales</b><small>J-DATA Report</small><em>Unduh (Android) →</em></a><a class="cb" data-try="jparc" href="https://jagaanak.muchlis7771.workers.dev/#daftar" target="_blank" rel="noopener"><span class="ce">👨‍👩‍👧</span><b>Orang tua</b><small>JParc · HP anak aman</small><em>Coba gratis →</em></a><a class="cb" data-try="jkam" href="https://jkam-api.muchlis7771.workers.dev/?app=owner" target="_blank" rel="noopener"><span class="ce">🎙️</span><b>Toko, kantor, layanan</b><small>JKam · rekam suara 24 jam</small><em>Trial di web →</em></a><a class="cb" data-try="jvc" href="https://jvc.muchlis7771.workers.dev/" target="_blank" rel="noopener"><span class="ce">🎥</span><b>Kreator & live</b><small>JVC · live & video call</small><em>Buka di web →</em></a><a class="cb" data-try="jtrading" href="https://trading-analisa.muchlis7771.workers.dev/daftar" target="_blank" rel="noopener"><span class="ce">📈</span><b>Trader saham</b><small>JTRADING · analisa saham</small><em>Daftar gratis →</em></a></div>
+  <p class="cnote">Cocok? Daftar gratis 30 hari langsung dari dalam aplikasi — data contoh bisa dihapus kapan saja. Bingung pilih yang mana? <button type="button" class="lnkb" data-chat="Saya bingung pilih aplikasi yang cocok untuk usaha saya">Tanya CS kami</button></p>
+</div></section>
+<div class="nudge" id="nudge" hidden><button type="button" class="nx" aria-label="Tutup">×</button><b id="ndT">👋 Mau lihat J-POS langsung?</b><small id="ndS">Demo 1 ketukan, tanpa daftar — lengkap dengan data contoh.</small><div class="na"><a class="btn p s" id="ndGo" href="/index.html?m=demo&src=nudge">▶ Coba demo</a><a class="btn o s" href="#coba" id="ndOther">Aplikasi lain</a></div></div>
 <section id="layanan"><div class="wrap">
   <div class="sh"><div class="k">Layanan</div><h2>Dari ide sampai aplikasi yang siap dipakai tim Anda</h2><p>Kami mengerjakan seluruh lapisan: tampilan yang dipakai karyawan, server yang menyimpan data, sampai integrasi ke WhatsApp, Telegram dan printer kasir.</p></div>
   <div class="svc">
@@ -397,7 +463,7 @@ html[data-lay=m] .app{scroll-margin-top:80px}
 <section id="proses" class="alt"><div class="wrap">
   <div class="sh"><div class="k">Cara kerja projek custom</div><h2>Jelas sejak hari pertama</h2><p>Anda tahu apa yang dikerjakan, berapa biayanya, dan kapan selesai — sebelum satu baris kode ditulis.</p></div>
   <div class="proc">
-    <div class="ps"><h3>Konsultasi</h3><p>Ceritakan alur kerja usaha Anda lewat formulir atau WhatsApp. Gratis, tanpa komitmen.</p></div>
+    <div class="ps"><h3>Konsultasi</h3><p>Ceritakan alur kerja usaha Anda lewat formulir atau chat CS. Gratis, tanpa komitmen.</p></div>
     <div class="ps"><h3>Rancangan &amp; penawaran</h3><p>Kami susun daftar fitur, contoh tampilan, estimasi waktu dan biaya untuk Anda setujui.</p></div>
     <div class="ps"><h3>Pengembangan &amp; uji</h3><p>Aplikasi dibangun bertahap. Anda bisa mencoba versi awal di HP sendiri dan memberi masukan.</p></div>
     <div class="ps"><h3>Rilis &amp; pendampingan</h3><p>Aplikasi dipasang ke tim Anda, lengkap dengan panduan. Pembaruan dan perbaikan tetap kami tangani.</p></div>
@@ -427,7 +493,7 @@ html[data-lay=m] .app{scroll-margin-top:80px}
   <div class="tips">
     <div><b>Update versi baru:</b> pasang menimpa versi lama — data tidak hilang.</div>
     <div><b>Aman:</b> unduh hanya dari halaman resmi ini. Peringatan Android itu normal untuk aplikasi di luar Play Store.</div>
-    <div><b>Gagal instal?</b> Pastikan ruang HP cukup dan Android minimal versi 7, atau chat kami.</div>
+    <div><b>Gagal instal?</b> Pastikan ruang HP cukup dan Android minimal versi 7, atau tanya CS di chat.</div>
   </div>
 </div></section>
 
@@ -435,7 +501,7 @@ html[data-lay=m] .app{scroll-margin-top:80px}
   <div class="pjl">
     <div class="k">Projek custom</div>
     <h2>Punya alur kerja yang belum ada aplikasinya?</h2>
-    <p>Ceritakan kebutuhannya. Kami balas lewat WhatsApp dengan pertanyaan lanjutan, lalu rancangan fitur, waktu dan biaya.</p>
+    <p>Ceritakan kebutuhannya. Tim kami menghubungi Anda dengan pertanyaan lanjutan, lalu rancangan fitur, waktu dan biaya.</p>
     <ul>
       <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span><b>Aplikasi Android</b> untuk kasir, sales, gudang atau absensi</span></li>
       <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span><b>Website</b> company profile, toko online atau dashboard internal</span></li>
@@ -455,11 +521,11 @@ html[data-lay=m] .app{scroll-margin-top:80px}
     <div id="pjTs" class="tsw" style="margin-top:14px"></div>
     <div class="err" id="pjE" role="alert"></div>
     <button class="btn p" style="width:100%;margin-top:4px" type="submit" id="pjSub">Kirim permintaan</button>
-    <p class="note">Mengirim bukan berarti langsung dikerjakan — detail, waktu dan biaya dibahas dulu lewat WhatsApp.</p>
+    <p class="note">Mengirim bukan berarti langsung dikerjakan — detail, waktu dan biaya dibahas dulu bersama Anda.</p>
   </form>
   <div class="pjform pjok" id="pjOk" style="display:none">
     <div class="okc"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#0f9d6b" stroke-width="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div><h3>Permintaan terkirim</h3><p style="color:var(--mu);margin:0 0 18px">Tim HomeTech akan menghubungi Anda lewat WhatsApp untuk membahas projek ini.</p>
-    <a class="btn p" id="pjWa" href="#" target="_blank" rel="noopener" style="width:100%">Lanjut ngobrol di WhatsApp</a>
+    <a class="btn p" id="pjWa" href="#" data-chat="Halo, saya baru mengirim permintaan projek." style="width:100%">Lanjut ngobrol dengan CS</a>
   </div>
   </div>
 </div></section>
@@ -474,16 +540,16 @@ html[data-lay=m] .app{scroll-margin-top:80px}
   <details class="q"><summary>Bisa dipakai di beberapa HP?</summary><p>Satu akun/lisensi dipakai di satu perangkat. Jika ganti HP, hubungi kami untuk memindahkan lisensi.</p></details>
   <details class="q"><summary>Apakah data saya aman?</summary><p>Akses dilindungi login. Data penjualan dan RO di J-DATA Report tersimpan di HP Anda sendiri, bukan di server kami.</p></details>
   <details class="q"><summary>Kenapa muncul peringatan saat memasang APK?</summary><p>Aplikasi dipasang di luar Play Store, jadi Android meminta izin tambahan. Pasang hanya dari halaman resmi ini.</p></details>
-  <details class="q"><summary>Bagaimana cara membayar dan berlangganan?</summary><p>Hubungi kami lewat WhatsApp untuk pilihan paket dan cara pembayaran. Lisensi aktif setelah pembayaran dikonfirmasi.</p></details>
+  <details class="q"><summary>Bagaimana cara membayar dan berlangganan?</summary><p>Pilih paket lewat formulir Daftar &amp; Perpanjang di atas, atau tanya CS kami di chat. Lisensi aktif setelah pembayaran dikonfirmasi.</p></details>
   </div>
 </div></section>
 
-<section style="padding-top:0"><div class="wrap"><div class="band"><div><h2>Siap membicarakan aplikasi untuk usaha Anda?</h2><p>Konsultasi gratis lewat WhatsApp atau formulir projek.</p></div><a class="btn w" href="#projek">Mulai konsultasi</a></div></div></section>
+<section style="padding-top:0"><div class="wrap"><div class="band"><div><h2>Siap membicarakan aplikasi untuk usaha Anda?</h2><p>Konsultasi gratis lewat chat CS atau formulir projek.</p></div><a class="btn w" href="#projek">Mulai konsultasi</a></div></div></section>
 </main>
 
 <footer><div class="wrap ft">
   <div><b style="color:var(--ink);font-size:16px">HomeTech</b><br>Software house · Aplikasi Android, website, desktop &amp; bot<br><span>© <span id="yr"></span> HomeTech. Semua hak dilindungi.</span></div>
-  <nav aria-label="Tautan footer"><a id="wa" href="#" target="_blank" rel="noopener">WhatsApp</a><a href="jpos.html">Detail J-POS</a><a href="https://lynk.id/mucus" target="_blank" rel="noopener">Toko lynk.id</a><a href="#projek">Projek custom</a><a href="#aplikasi">Produk</a><a href="/privasi">Kebijakan privasi</a></nav>
+  <nav aria-label="Tautan footer"><a id="wa" href="#" data-chat="">Chat CS</a><a href="jpos.html">Detail J-POS</a><a href="https://lynk.id/mucus" target="_blank" rel="noopener">Toko lynk.id</a><a href="#projek">Projek custom</a><a href="#aplikasi">Produk</a><a href="/privasi">Kebijakan privasi</a></nav>
 </div></footer>
 
 <dialog id="dlg">
@@ -535,7 +601,7 @@ const tsReset = (id) => { try { if (window.turnstile && TS_WIDGETS[id] != null) 
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   $('#yr').textContent = new Date().getFullYear();
   fetch('/api/info').then((r) => r.json()).then((j) => { if (j && j.ts) { TS_SITE = j.ts; tsTryRender(); } }).catch(() => { });
-  const wa = window.PROMO_WA || '6281340641730'; $('#wa').href = 'https://wa.me/' + wa + '?text=' + encodeURIComponent('Halo HomeTech, saya mau tanya soal aplikasi.');
+  const wa = window.PROMO_WA || '6281340641730';
   // kunjungan halaman (statistik Head Admin)
   try { fetch('/api/site/hit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ src: (new URLSearchParams(location.search).get('src') || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) }) }).catch(function () { }); } catch (e) { }
 
@@ -579,9 +645,8 @@ const tsReset = (id) => { try { if (window.turnstile && TS_WIDGETS[id] != null) 
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) { er.textContent = j.e || 'Permintaan belum terkirim, coba lagi.'; B.disabled = false; B.textContent = 'Kirim permintaan'; tsReset('pjTs'); return; }
       const wa = j.wa || window.PROMO_WA || '6281340641730';
-      $('#pjWa').href = 'https://wa.me/' + String(wa).replace(/^0/, '62').replace(/\D/g, '') + '?text=' + encodeURIComponent(msg);
       pjF.style.display = 'none'; $('#pjOk').style.display = '';
-    } catch (x) { er.textContent = 'Koneksi bermasalah. Coba lagi atau hubungi langsung lewat WhatsApp.'; B.disabled = false; B.textContent = 'Kirim permintaan'; tsReset('pjTs'); }
+    } catch (x) { er.textContent = 'Koneksi bermasalah. Coba lagi atau tanya CS lewat chat.'; B.disabled = false; B.textContent = 'Kirim permintaan'; tsReset('pjTs'); }
   });
 
   // chat ke Head Admin
@@ -650,18 +715,16 @@ const tsReset = (id) => { try { if (window.turnstile && TS_WIDGETS[id] != null) 
   }
 })();
 </script>
-<nav class="mbar" aria-label="Navigasi cepat"><a href="#top" data-s="top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</a><a href="#aplikasi" data-s="aplikasi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Produk</a><a href="#daftar" data-s="daftar" class="pri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Daftar</a><a href="/index.html?m=login"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Masuk</a><button type="button" id="mbChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2V15a2 2 0 0 1-2 2H9l-4.5 3.5V17H6a2 2 0 0 1-2-2z"/></svg>Tanya<b id="mbN" hidden>0</b></button></nav><div class="lbx" id="lbx" role="dialog" aria-label="Gambar"><button type="button" aria-label="Tutup">×</button><div><img alt=""><p></p></div></div>
+<nav class="mbar" aria-label="Navigasi cepat"><a href="#top" data-s="top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</a><a href="#aplikasi" data-s="aplikasi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Produk</a><a href="#coba" data-s="coba" class="pri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Coba</a><a href="/index.html?m=login"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Masuk</a><button type="button" id="mbChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2V15a2 2 0 0 1-2 2H9l-4.5 3.5V17H6a2 2 0 0 1-2-2z"/></svg>Tanya<b id="mbN" hidden>0</b></button></nav><div class="lbx" id="lbx" role="dialog" aria-label="Gambar"><button type="button" aria-label="Tutup">×</button><div><img alt=""><p></p></div></div>
 <script>
 /* interaksi per perangkat untuk website HomeTech */
 (function () {
   var H = document.documentElement, $ = function (q, r) { return (r || document).querySelector(q); }, $$ = function (q, r) { return [].slice.call((r || document).querySelectorAll(q)); };
-  function big() { var w = window.vwE ? vwE() : innerWidth; H.classList.toggle('big', H.dataset.lay == 'd' && w >= 1600); H.classList.toggle('huge', H.dataset.lay == 'd' && w >= 2200); }
-  big(); addEventListener('resize', function () { setTimeout(big, 200); });
-  if (!document.getElementById('top')) { var a = document.createElement('a'); a.id = 'top'; document.body.prepend(a); }
+    if (!document.getElementById('top')) { var a = document.createElement('a'); a.id = 'top'; document.body.prepend(a); }
   // tombol Tanya → buka chat yang sudah ada; angka pesan baru ikut tampil
   var cb = $('#chBtn'), mb = $('#mbChat'); if (cb && mb) { mb.onclick = function () { cb.click(); }; var cn = $('#chN'), mn = $('#mbN'); if (cn && mn) new MutationObserver(function () { mn.hidden = cn.hidden; mn.textContent = cn.textContent; }).observe(cn, { attributes: true, childList: true }); }
   // tandai bagian yang sedang dilihat
-  if ('IntersectionObserver' in window) { var L = $$('.mbar a[data-s]'), io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) L.forEach(function (a) { a.classList.toggle('a', a.dataset.s == e.target.id && !a.classList.contains('pri')); }); }); }, { rootMargin: '-45% 0px -50% 0px' }); ['aplikasi', 'daftar'].forEach(function (id) { var el = document.getElementById(id); if (el) io.observe(el); }); var hero = $('.hero'); if (hero) { hero.id = hero.id || 'top-hero'; new IntersectionObserver(function (es) { if (es[0].isIntersecting) L.forEach(function (a) { a.classList.toggle('a', a.dataset.s == 'top'); }); }, { rootMargin: '-45% 0px -50% 0px' }).observe(hero); } }
+  if ('IntersectionObserver' in window) { var L = $$('.mbar a[data-s]'), io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) L.forEach(function (a) { a.classList.toggle('a', a.dataset.s == e.target.id && !a.classList.contains('pri')); }); }); }, { rootMargin: '-45% 0px -50% 0px' }); ['coba', 'aplikasi'].forEach(function (id) { var el = document.getElementById(id); if (el) io.observe(el); }); var hero = $('.hero'); if (hero) { hero.id = hero.id || 'top-hero'; new IntersectionObserver(function (es) { if (es[0].isIntersecting) L.forEach(function (a) { a.classList.toggle('a', a.dataset.s == 'top'); }); }, { rootMargin: '-45% 0px -50% 0px' }).observe(hero); } }
   // fitur produk diringkas di HP: 3 poin pertama + tombol "lihat semua"
   $$('.app ul').forEach(function (ul) { var li = $$('li', ul); if (li.length <= 3) return; li.slice(3).forEach(function (x) { x.classList.add('more'); }); var b = document.createElement('button'); b.type = 'button'; b.className = 'fmore'; b.textContent = '+ ' + (li.length - 3) + ' fitur lainnya'; b.onclick = function () { var o = ul.classList.toggle('open'); b.textContent = o ? '− Ringkas' : '+ ' + (li.length - 3) + ' fitur lainnya'; }; ul.after(b); });
   // galeri: petunjuk geser + titik penanda di HP, penampil layar penuh di semua perangkat
@@ -674,6 +737,24 @@ const tsReset = (id) => { try { if (window.turnstile && TS_WIDGETS[id] != null) 
   }
   // catatan kecil di footer: perangkat yang terdeteksi
   var ft = $('footer .wrap') || $('footer'); if (ft && window.devInfo) { var d = devInfo(), nm = { phone: 'HP', tablet: 'tablet', laptop: 'laptop', desktop: 'monitor' }[d.dv]; var p = document.createElement('p'); p.className = 'dvnote'; p.textContent = 'Tampilan otomatis disesuaikan untuk ' + nm + ' ±' + d.inch + '″'; ft.appendChild(p); }
+})();
+</script>
+<script>
+(function () {
+  var $ = function (q) { return document.querySelector(q); }, $$ = function (q) { return [].slice.call(document.querySelectorAll(q)); };
+  function openChat(msg) { var p = $('#chP'); if (p && !p.classList.contains('on')) $('#chBtn').click(); if (msg) setTimeout(function () { var i = $('#chI'); if (i && !i.value) { i.value = msg; i.focus(); } }, 500); }
+  window.htChat = openChat; var qc = new URLSearchParams(location.search).get('chat'); if (qc) setTimeout(function () { openChat(qc); }, 900);
+  $$('[data-chat]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); openChat(a.getAttribute('data-chat')); }); });
+  var src = new URLSearchParams(location.search).get('src') || '', dv = (document.documentElement.dataset.dv || '');
+  function track(app, how) { try { var d = JSON.stringify({ app: app, how: how, src: src, dv: dv, inch: document.documentElement.dataset.inch }); if (navigator.sendBeacon) navigator.sendBeacon('/api/hs/try', new Blob([d], { type: 'application/json' })); else fetch('/api/hs/try', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: d, keepalive: true }); } catch (e) { } try { sessionStorage.setItem('ht_tried', '1'); } catch (e) { } }
+  $$('[data-try]').forEach(function (a) { a.addEventListener('click', function (e) { var k = a.dataset.try; track(k, 'kartu'); if (k == 'jdata') { e.preventDefault(); var b = document.querySelector('[data-dl="jdata"]'); if (b) { document.getElementById('app-jdata').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { b.click(); }, 500); } } }); });
+  // ajakan halus: muncul sekali per kunjungan setelah 20 detik atau setengah halaman, bila belum mencoba
+  var nd = $('#nudge'), shown = false, REC = { tg: 'jpos', jtrading: 'jtrading', saham: 'jtrading', kafe: 'jcoffe', jcoffe: 'jcoffe', parc: 'jparc' }, rec = REC[src] || 'jpos';
+  if (rec != 'jpos') { var c = document.querySelector('.cb[data-try="' + rec + '"]'); if (c) { $('#ndT').textContent = '👋 Mau coba ' + c.querySelector('small').textContent.split(' · ')[0] + ' langsung?'; $('#ndS').textContent = c.querySelector('em').textContent.replace(' →', '') + ' — gratis, tanpa ribet.'; $('#ndGo').href = c.href; if (c.target) $('#ndGo').target = '_blank'; } }
+  function show() { if (shown) return; try { if (sessionStorage.getItem('ht_tried') || sessionStorage.getItem('ht_nd')) return; } catch (e) { } var co = document.getElementById('coba').getBoundingClientRect(); if (co.top < innerHeight && co.bottom > 0) return; shown = true; nd.hidden = false; }
+  setTimeout(show, 20000); addEventListener('scroll', function () { if (scrollY > (document.body.scrollHeight - innerHeight) * .5) show(); }, { passive: true });
+  nd.querySelector('.nx').onclick = function () { nd.hidden = true; try { sessionStorage.setItem('ht_nd', '1'); } catch (e) { } };
+  $('#ndGo').addEventListener('click', function () { track(rec, 'ajakan'); nd.hidden = true; }); $('#ndOther').addEventListener('click', function () { nd.hidden = true; try { sessionStorage.setItem('ht_nd', '1'); } catch (e) { } });
 })();
 </script>
 </body>
