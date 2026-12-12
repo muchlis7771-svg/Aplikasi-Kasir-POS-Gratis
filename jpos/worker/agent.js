@@ -26,7 +26,8 @@ export const PRODS = {
   jtrading: { n: 'JTRADING', d: 'aplikasi analisa saham & trading (sinyal, screener, analisa teknikal)', k: ['saham', 'trading', 'trader saham', 'screener', 'analisa teknikal', 'idx', 'crypto', 'forex', 'sinyal'] },
   custom: { n: 'Projek custom HomeTech', d: 'jasa pembuatan aplikasi Android, website, bot Telegram dan sistem backend', k: ['jasa pembuatan aplikasi', 'bikin aplikasi', 'buat aplikasi', 'jasa website', 'bikin website', 'developer', 'programmer', 'software house', 'bot telegram', 'freelance'] },
 };
-const QDEF = ['rekomendasi aplikasi kasir android', 'cari aplikasi kasir toko', 'aplikasi sales kanvas distributor', 'aplikasi stok gudang gratis', 'aplikasi kasir warkop', 'aplikasi kontrol hp anak', 'hp bekas jadi cctv', 'aplikasi analisa saham', 'jasa pembuatan aplikasi android', 'aplikasi laporan penjualan salesman'];
+// kata kunci berbentuk PERTANYAAN di forum/Q&A publik (orang yang sedang mencari), bukan artikel "10 aplikasi terbaik"
+const QDEF = ['"ada yang tau aplikasi kasir"', '"rekomendasi aplikasi kasir" site:kaskus.co.id', '"aplikasi kasir" site:id.quora.com', '"cari aplikasi kasir" toko', '"aplikasi stok barang" butuh rekomendasi', '"aplikasi sales" distributor rekomendasi', '"aplikasi kasir" warkop OR cafe rekomendasi', '"aplikasi kontrol hp anak" rekomendasi', '"hp bekas jadi cctv" aplikasi', '"aplikasi analisa saham" rekomendasi', '"jasa pembuatan aplikasi" butuh', '"aplikasi laporan penjualan" sales rekomendasi'];
 const POS = [['butuh', 25], ['cari ', 20], ['nyari', 20], ['mencari', 20], ['rekomendasi', 25], ['rekomen', 20], ['saran', 15], ['ada yang tau', 20], ['ada yang tahu', 20], ['ada yg tau', 20], ['ada yg tahu', 20], ['yg bagus', 15], ['gmn', 10], ['brp', 10], ['aplikasi apa', 25], ['app apa', 20], ['pakai apa', 20], ['pake apa', 20], ['minta info', 15], ['bagus gak', 15], ['bagus ga', 15], ['mau beli', 20], ['berapa harga', 15], ['gimana cara', 10], ['bingung', 15], ['ribet', 10], ['help', 10], ['tolong', 10], ['recommend', 20], ['looking for', 20], ['?', 10]];
 const NEG = [['jual ', -15], ['dijual', -20], ['promo', -15], ['diskon', -15], ['gratis ongkir', -25], ['kami menyediakan', -35], ['hubungi kami', -30], ['open order', -25], ['lowongan', -30], ['loker', -30], ['berita', -10]];
 const low = (s) => ' ' + String(s || '').toLowerCase() + ' ';
@@ -91,7 +92,7 @@ async function srcSite(env, C, cfgSet) {
 }
 export function agentCfg(C) {
   let q = QDEF; try { if (C.agent_q) q = JSON.parse(C.agent_q); } catch (e) { }
-  return { on: C.agent_on !== '0', every: Math.max(1, Math.min(24, +C.agent_every || 2)), min: Math.max(0, Math.min(100, +(C.agent_min == null ? 45 : C.agent_min))), q, web: C.agent_web !== '0', reddit: C.agent_reddit !== '0', last: +C.agent_last || 0, qi: +C.agent_qi || 0 };
+  return { on: C.agent_on !== '0', every: Math.max(1, Math.min(24, +C.agent_every || 2)), min: Math.max(0, Math.min(100, +(C.agent_min == null ? 45 : C.agent_min))), q, web: C.agent_web !== '0', reddit: C.agent_reddit === '1', last: +C.agent_last || 0, qi: +C.agent_qi || 0 };
 }
 // satu putaran perburuan; dipanggil cron (berkala) atau tombol "Jalankan sekarang"
 export async function agentRun(env, C, cfgSet, origin, how) {
@@ -126,6 +127,7 @@ export async function agentRun(env, C, cfgSet, origin, how) {
   for (const it of cand) {
     if (seenU.has(it.url)) continue; seenU.add(it.url); seen++;
     if (it.t && now - it.t > 60 * DAY) continue; // terlalu lama
+    if (/\b(\d{1,2}|sepuluh|lima)\s+(rekomendasi\s+)?(aplikasi|software)|terbaik\s+20\d\d|\|\s*\w+\s*blog|- \w+ blog/i.test(it.txt)) continue; // artikel/listicle SEO, bukan orang yang sedang mencari
     const r = ruleScore(it.txt); if (r.score < 30) continue; // saring cepat sebelum memakai AI
     it.h = await hashOf(it.url); if (await exists(it.h)) continue;
     const j = aiBudget-- > 0 ? await aiJudge(env, it.txt, { src: it.src, name: '' }, origin) : { ...r, summary: clip(it.txt, 140), draft: tplDraft(r.prod, origin), ai: 0 };
