@@ -81,15 +81,19 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS cfg(k TEXT PRIMARY KEY,v TEXT)',
   'CREATE TABLE IF NOT EXISTS geocache(k TEXT PRIMARY KEY,addr TEXT NOT NULL,t INTEGER)',
 ];
-let READY = null;
-function ready(env) {
-  if (!READY) READY = (async () => {
+// Catatan: JANGAN menyimpan Promise di variabel global — Promise milik request yang sudah selesai tidak akan pernah
+// selesai di request lain ("promise was created by a request that has since ended"). Simpan flag boolean saja;
+// kalau dua request bersamaan sama-sama menjalankan skema, aman karena semua perintah memakai IF NOT EXISTS.
+let READY = false;
+async function ready(env) {
+  if (READY) return;
+  await (async () => {
     await env.DB.batch([...SCHEMA, ...MSCHEMA, ...SSCHEMA, ...RSCHEMA, ...MSCH2, ...HSCHEMA, ...TGSCHEMA, ...ASCHEMA, ...CSSCHEMA, ...LSCHEMA, ...GSCHEMA].map((q) => env.DB.prepare(q)));
     for (const c of [...SALTER, ...RALTER, ...LALTER]) { try { await env.DB.prepare('ALTER TABLE ' + c).run(); } catch (e) { } }
     for (const c of ['phone TEXT', 'exp INTEGER', "plan TEXT DEFAULT 'trial'", 'note TEXT', "tier TEXT DEFAULT 'high'", 'perm TEXT', 'ref_by TEXT']) { try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN ' + c).run(); } catch (e) { } }
     for (const c of ['sess TEXT']) { try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN ' + c).run(); } catch (e) { } }
-  })().catch((e) => { READY = null; throw e; });
-  return READY;
+  })();
+  READY = true;
 }
 
 let CFG = null, CFGT = 0;
