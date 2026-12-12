@@ -1,3 +1,4 @@
+import { csReply } from './cs.js';
 // ============ PUSAT (HEAD ADMIN): PERPANJANGAN OTOMATIS & KOMPLAIN ============
 // Perpanjangan: pemilik toko memilih paket & lama → tagihan dengan KODE UNIK (nominal + 1–999 rupiah).
 // Begitu transfer masuk ke rekening Head Admin, layanan cek mutasi (Moota / sejenis) memanggil webhook → nominal cocok
@@ -500,10 +501,13 @@ export async function webPublic(x) {
     const cid = String(b.cid || ''), txt = wClean(b.text, 500); if (b.website) return J({ ok: 1 });
     if (!CID.test(cid) || !txt) return J({ e: 'Pesan kosong' }, 400);
     if (await limited(env, 'chs:' + ip, 40, 36e5) || await limited(env, 'chc:' + cid, 30, 36e5)) return J({ e: 'Terlalu banyak pesan. Coba lagi nanti atau hubungi lewat WhatsApp.' }, 429);
-    const now = Date.now(), first = !(await env.DB.prepare('SELECT 1 x FROM wchat WHERE cid=? LIMIT 1').bind(cid).first()), rep = botReply(txt, first, pkgAll);
-    const st = [env.DB.prepare('INSERT INTO wchat(cid,who,name,txt,t,rd) VALUES(?,?,?,?,?,0)').bind(cid, 'v', wClean(b.name, 40), txt, now)];
-    if (rep) st.push(env.DB.prepare("INSERT INTO wchat(cid,who,name,txt,t,rd) VALUES(?,'b','',?,?,1)").bind(cid, rep, now + 1));
-    await env.DB.batch(st); return J({ ok: 1 });
+    const now = Date.now(), first = !(await env.DB.prepare('SELECT 1 x FROM wchat WHERE cid=? LIMIT 1').bind(cid).first());
+    await env.DB.prepare('INSERT INTO wchat(cid,who,name,txt,t,rd) VALUES(?,?,?,?,?,0)').bind(cid, 'v', wClean(b.name, 40), txt, now).run();
+    // AI customer service (Workers AI, berbasis data bisnis); null = AI mati/gagal → balasan otomatis lama
+    let rep = x.C ? await csReply(env, x.C, pkgAll(), cid, txt, wClean(b.name, 40), x.origin || '', '') : null;
+    if (rep === null) rep = botReply(txt, first, pkgAll);
+    if (rep) await env.DB.prepare("INSERT INTO wchat(cid,who,name,txt,t,rd) VALUES(?,'b','',?,?,1)").bind(cid, rep, Date.now()).run();
+    return J({ ok: 1 });
   }
   if (p == '/api/chat/poll' && M == 'GET') {
     const cid = u.searchParams.get('cid') || ''; if (!CID.test(cid)) return J({ m: [] });

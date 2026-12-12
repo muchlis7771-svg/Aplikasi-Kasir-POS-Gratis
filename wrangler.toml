@@ -31,3 +31,8 @@ database_name = "jpos"
 # Laporan harian otomatis ke WA & email pemilik toko (dicek tiap jam, dikirim sesuai jam pilihan pemilik)
 [triggers]
 crons = ["5 * * * *"]
+
+# Workers AI (tanpa API key) — dipakai AI Customer Service chat website & AI Agent Pemburu Leads di Head Admin.
+# Kalau tidak tersedia, kedua fitur otomatis kembali ke balasan/penilaian berbasis aturan.
+[ai]
+binding = "AI"
