@@ -202,6 +202,7 @@ function tcView() {
 <label>Teks promosi (otomatis, boleh diedit)<textarea id="tct" rows="7" oninput="HTCTXT['${selProd}']=this.value">${esc(HTCTXT[selProd])}</textarea></label>
 <small class="mu">Cara kirim:</small><div class="seg" style="margin:4px 0">${[['teks', '💬 1 pesan (aman Mode Lambat)'], ['flyer', '🖼️ Flyer + teks (2 pesan)']].map((x) => `<button class="${HTCM == x[0] ? 'a' : ''}" onclick="HTCM='${x[0]}';R()">${x[1]}</button>`).join('')}</div>
 <small class="mu" style="display:block">${HTCM == 'teks' ? '1 pesan berisi teks + link website; gambar promosi muncul otomatis dari pratinjau link. Bisa dikirim ke grup ber-Mode Lambat.' : 'Telegram mengirim gambar & teks sebagai 2 pesan — grup ber-Mode Lambat (🐢) menolaknya, kirim ke grup itu dengan mode 1 pesan.'}</small>
+<small class="mu" style="display:block">Masih muncul "Mode Lambat" di Telegram? Grup itu hanya menerima 1 pesan per beberapa menit — pakai tombol <b>📋 Salin teks & buka grup</b> di grupnya (tempel → kirim), lalu tandai 🐢.</small>
 ${HTCM == 'flyer' && sel.some((g) => g.slow) ? '<small class="o" style="display:block">⚠️ Ada grup 🐢 Mode Lambat di pilihan — ganti ke mode 1 pesan atau hapus centangnya.</small>' : ''}
 ${HTCM == 'flyer' ? `<small class="mu">Flyer:</small><div class="tcfl">${FLYERS.map(([u, t]) => `<button class="${img == u ? 'on' : ''}" onclick="HTCIMG='${u}';R()" title="${esc(t)}"><img src="${u}" alt="${esc(t)}"></button>`).join('')}</div>` : ''}
 ${mixed ? '<small class="o" style="display:block">⚠️ Pilihan campur grup UMKM & saham — sebaiknya bagikan per jenis supaya promosinya cocok.</small>' : ''}
@@ -212,7 +213,7 @@ ${sel.length ? `<small class="mu" style="display:block;margin-top:4px">Di Telegr
 ${HTC.err ? `<small class="rd">${esc(HTC.err)}</small>` : ''}
 ${L.map((g) => `<div class="hubl"><div class="row" style="margin:0;align-items:flex-start"><label class="ck" style="margin:0;gap:8px;display:flex;align-items:center"><input type="checkbox" ${HTCSEL.has(g.url) ? 'checked' : ''} onchange="tcSel('${esc(g.url)}',this.checked)"><span><span class="chip ${g.score >= 70 ? 'g' : g.score >= 45 ? 'o' : ''}">${g.score}</span> <b>${esc(g.title)}</b></span></label><span class="chip">${g.kind == 'grup' ? '👥 Grup' : g.kind == 'channel' ? '📢 Channel' : '?'}</span></div>
 <small class="mu">${(g.members || 0).toLocaleString('id-ID')} ${g.kind == 'channel' ? 'pelanggan' : 'anggota'}${g.online ? ' · ' + g.online + ' online' : ''}${g.prod ? ' · cocok: ' + (TCP[g.prod] || g.prod) : ''}${g.slow ? ' · 🐢 Mode Lambat' : ''}${g.shared_n ? ` · <b class="gr">📣 dibagikan ${g.shared_n}× · ${dstr(g.shared_t)} ${hm(g.shared_t)}</b>` : ' · belum dibagikan'}</small>${g.descr ? `<small style="display:block">${esc(g.descr.slice(0, 140))}</small>` : ''}
-<div class="wrap" style="margin-top:4px">${g.st == 'gabung' ? `<span class="chip g">✓ Sudah gabung</span><a class="gh" target="_blank" rel="noopener" href="${esc(g.url)}">Buka ↗</a>` : `<a class="gh pri" target="_blank" rel="noopener" href="${esc(g.url)}" onclick="tcJoin('${esc(g.url)}')">Gabung ↗</a>`}<button class="gh" onclick="tcSlow('${esc(g.url)}',${g.slow ? 0 : 1})">${g.slow ? '🐢 Bukan mode lambat' : '🐢 Tandai Mode Lambat'}</button><button class="gh d" onclick="tcSt('${esc(g.url)}','abaikan')">Abaikan</button></div></div>`).join('') || '<small class="mu" style="display:block;margin-top:6px">Tidak ada grup di filter ini.</small>'}
+<div class="wrap" style="margin-top:4px">${g.st == 'gabung' ? `<span class="chip g">✓ Sudah gabung</span><a class="gh" target="_blank" rel="noopener" href="${esc(g.url)}">Buka ↗</a>` : `<a class="gh pri" target="_blank" rel="noopener" href="${esc(g.url)}" onclick="tcJoin('${esc(g.url)}')">Gabung ↗</a>`}<button class="gh ${g.slow ? 'pri' : ''}" onclick="tcOne('${esc(g.url)}')">📋 Salin teks & buka grup</button><button class="gh" onclick="tcSlow('${esc(g.url)}',${g.slow ? 0 : 1})">${g.slow ? '🐢 Bukan mode lambat' : '🐢 Tandai Mode Lambat'}</button><button class="gh d" onclick="tcSt('${esc(g.url)}','abaikan')">Abaikan</button></div></div>`).join('') || '<small class="mu" style="display:block;margin-top:6px">Tidak ada grup di filter ini.</small>'}
 <small class="mu" style="display:block;margin-top:6px">Gabung dulu ke grupnya (tombol Gabung) sebelum membagikan. Bagikan wajar: 3–5 grup per hari & jangan ulang ke grup yang sama dalam beberapa hari, supaya tidak dikeluarkan admin.</small></div>`;
 }
 function tcSel(url, on) { if (on) HTCSEL.add(url); else HTCSEL.delete(url); R(); }
@@ -235,6 +236,14 @@ async function tcCheck(b) { const u = $('#tcu').value.trim(); if (!u) return; bu
 async function tcRun(b) { busy(b, async () => { try { const r = await haApi('/api/admin/tgcand/run', { method: 'POST', body: '{}' }); toast(`Dicek ${r.checked || 0} grup, ${r.found || 0} prospek baru`, 6000); HTC = null; R(); } catch (e) { toast(e.message); } }); }
 async function tcSt(url, st, quiet) { try { await haApi('/api/admin/tgcand/st', { method: 'POST', body: hubJ({ url, st }) }); if (!quiet) { HTC = null; R(); } else setTimeout(() => { HTC = null; R(); }, 800); } catch (e) { toast(e.message); } }
 
+// kirim ke satu grup tanpa menu Bagikan: teks disalin, grup dibuka, tinggal tempel & kirim — pasti 1 pesan (aman Mode Lambat)
+function tcOne(url) {
+  const g = (HTC.list || []).find((x) => x.url == url) || {}, prod = g.prod == 'jtrading' ? 'jtrading' : (HTCP || 'jpos'), txt = (HTCTXT[prod] != null ? HTCTXT[prod] : tcPromoText(prod));
+  wCopy(txt); toast('Teks promosi disalin — di grup: tekan lama kolom ketik → Tempel → Kirim', 6000);
+  try { fetch('/api/admin/tgcand/shared', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + HT }, body: hubJ({ urls: [url] }) }); } catch (e) { }
+  window.open(url, '_blank');
+  setTimeout(() => { HTC = null; if (MODE == 'ha' && HA.tab == 'agent') R(); }, 2500);
+}
 async function tcSlow(url, on) { try { await haApi('/api/admin/tgcand/slow', { method: 'POST', body: hubJ({ url, on: !!on }) }); HTC = null; R(); } catch (e) { toast(e.message); } }
 async function tcOn(on) { try { await haApi('/api/admin/tgcand/on', { method: 'POST', body: hubJ({ on }) }); HTC = null; R(); toast(on ? 'Pencarian grup otomatis berjalan terus' : 'Pencarian grup otomatis dihentikan'); } catch (e) { toast(e.message); } }
 
