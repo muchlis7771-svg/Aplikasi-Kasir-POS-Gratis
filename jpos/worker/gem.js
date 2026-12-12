@@ -8,7 +8,8 @@ export const VOICES = { cewek: 'Kore', cowok: 'Puck', kartun: 'Leda', berat: 'Ch
 let OKTTS = null, OKCHAT = null;
 export const gemKey = (env, C) => env.GEMINI_API_KEY || (C && C.gemini_key) || '';
 async function call(key, model, body, ms) {
-  const r = await fetch(API + model + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms || 25000) });
+  let r = await fetch(API + model + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms || 25000) });
+  if (r.status == 400 || r.status == 401 || r.status == 403) { const r2 = await fetch(API + model + ':generateContent?key=' + encodeURIComponent(key), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms || 25000) }); if (r2.ok || r2.status == 429) r = r2; }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error((j.error && j.error.message || 'HTTP ' + r.status).slice(0, 200)); e.code = r.status; throw e; }
   return j;
@@ -40,7 +41,7 @@ export async function gemAdmin(x) {
   const { env, p, M, b, J, C, cfgSet } = x; if (!p.startsWith('/api/admin/gemini')) return null;
   if (p == '/api/admin/gemini' && M == 'GET') { const k = gemKey(env, C); const d1 = Date.now() - 864e5; let tts = 0; try { tts = (await env.DB.prepare("SELECT COUNT(*) n FROM vid_log WHERE ev='tts' AND t>?").bind(d1).first()).n; } catch (e) { } return J({ on: !!k, src: env.GEMINI_API_KEY ? 'secret' : C.gemini_key ? 'admin' : '', mask: k ? k.slice(0, 4) + '…' + k.slice(-4) : '', cs: C.gem_cs !== '0', tts: C.gem_tts !== '0', ttsMax: +C.gem_tts_max || 10, tts24: tts, lastErr: C.gem_err || '' }); }
   if (p == '/api/admin/gemini' && M == 'POST') {
-    if (b.key != null) { const k = String(b.key).trim(); if (k && !/^[A-Za-z0-9_\-]{20,80}$/.test(k)) return J({ error: 'Format API key tidak dikenali — salin persis dari Google AI Studio' }, 400); await cfgSet(env, 'gemini_key', k); }
+    if (b.key != null) { const k = String(b.key).trim(); if (k && !/^[A-Za-z0-9_.\-]{20,400}$/.test(k)) return J({ error: 'Format API key tidak dikenali — salin persis dari Google AI Studio (tanpa spasi)' }, 400); await cfgSet(env, 'gemini_key', k); }
     if (b.cs != null) await cfgSet(env, 'gem_cs', b.cs ? '1' : '0'); if (b.tts != null) await cfgSet(env, 'gem_tts', b.tts ? '1' : '0'); if (b.ttsMax != null) await cfgSet(env, 'gem_tts_max', String(Math.max(0, Math.min(1000, +b.ttsMax || 0))));
     return J({ ok: 1 });
   }
