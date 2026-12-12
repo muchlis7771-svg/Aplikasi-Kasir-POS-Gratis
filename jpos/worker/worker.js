@@ -6,7 +6,7 @@ import { RSCHEMA, RALTER, rptCfg, cleanCfg, dayRange, buildDaily, sendOut, cronD
 import { TGSCHEMA, tgHook, tgLinkCode, tgSetWebhook } from './tg.js';
 import { ASCHEMA, agentAdmin, agentCron } from './agent.js';
 import { CSSCHEMA, csAdmin } from './cs.js';
-import { LSCHEMA, lifePublic, lifeHook, lifeAdmin, lifeCron } from './life.js';
+import { LSCHEMA, LALTER, lifePublic, lifeHook, lifeAdmin, lifeCron, lifeTg, lifeApp, hubIntake } from './life.js';
 import { backupDaily, backupList, backupGet, backupPreReset } from './backup.js';
 // J-POS API v4 — Cloudflare Worker + D1 (SQLite)
 // Multi-tenant: 1 toko = 1 tenant. Data bisnis = LOG KEJADIAN (tabel ev) yang diputar ulang tiap perangkat (offline-first).
@@ -83,7 +83,7 @@ let READY = null;
 function ready(env) {
   if (!READY) READY = (async () => {
     await env.DB.batch([...SCHEMA, ...MSCHEMA, ...SSCHEMA, ...RSCHEMA, ...MSCH2, ...HSCHEMA, ...TGSCHEMA, ...ASCHEMA, ...CSSCHEMA, ...LSCHEMA].map((q) => env.DB.prepare(q)));
-    for (const c of [...SALTER, ...RALTER]) { try { await env.DB.prepare('ALTER TABLE ' + c).run(); } catch (e) { } }
+    for (const c of [...SALTER, ...RALTER, ...LALTER]) { try { await env.DB.prepare('ALTER TABLE ' + c).run(); } catch (e) { } }
     for (const c of ['phone TEXT', 'exp INTEGER', "plan TEXT DEFAULT 'trial'", 'note TEXT', "tier TEXT DEFAULT 'high'", 'perm TEXT', 'ref_by TEXT']) { try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN ' + c).run(); } catch (e) { } }
     for (const c of ['sess TEXT']) { try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN ' + c).run(); } catch (e) { } }
   })().catch((e) => { READY = null; throw e; });
@@ -203,6 +203,7 @@ export default {
       if (p == '/api/dl/lead' && M == 'POST') return dlLead(env, b, ip, J, limited, await cfgAll(env)); // pengunduh APK mengisi nama & WA (HomeTech)
       if (p == '/api/pesan' && M == 'POST') return leadPost(env, b, ip, J, await cfgAll(env), pkgAll, limited); // pemesanan dari website promo
       if (p.startsWith('/api/hs/')) { const r = await lifePublic({ env, p, M, b, u, ip, J, limited, pkgAll, C: await cfgAll(env), origin: u.origin }); if (r) return r; } // wizard daftar/perpanjang website HomeTech
+      if ((p == '/api/hub/users' || p == '/api/hub/event') && M == 'POST') return hubIntake(env, req, p, b, J, await cfgAll(env)); // aplikasi HomeTech lain kirim data pengguna
       if (p.startsWith('/api/wa/hook/') && M == 'POST') return lifeHook(env, req, p, J, await cfgAll(env), pkgAll); // WA masuk (Fonnte) → AI follow-up
       if (p == '/api/projek' && M == 'POST') return projPost(env, b, ip, J, limited, await cfgAll(env)); // permintaan projek custom (app/web/bot) dari website HomeTech
       if (p.startsWith('/api/chat/') || p == '/api/ulasan') { const r = await webPublic({ env, p, M, b, u, ip, J, limited, pkgAll, C: await cfgAll(env), origin: u.origin }); if (r) return r; }
@@ -213,6 +214,7 @@ export default {
       if (p == '/api/tg/hook' && M == 'POST') { // webhook bot BERSAMA (Head Admin) — dipakai toko tanpa bot sendiri
         const C0 = await cfgAll(env); const sec = req.headers.get('X-Telegram-Bot-Api-Secret-Token');
         if (C0.tg_sec && sec !== C0.tg_sec) return J({ ok: 1 }); // token rahasia tidak cocok → diabaikan diam-diam
+        try { if (await lifeTg(env, C0, pkgAll, b)) return J({ ok: 1 }); } catch (e) { console.error('lifeTg', e && e.message); } // balasan pelanggan yang sedang dipandu AI
         return tgHook(env, b, C0.tg_tok, J);
       }
       if (p.startsWith('/api/tg/hook/') && M == 'POST') { // webhook bot SENDIRI milik 1 toko (High · Distributor)
@@ -709,11 +711,12 @@ export default {
           key = 'dm:' + [sid, o].sort().join(':'); peer = { id: o, name: s.name };
         } else return J({ e: 'Ruang tidak valid' }, 400);
         if (M == 'POST') {
-          if (EXP) return RO();
+          if (EXP && rm != 'tk') return RO(); // toko yang masa aktifnya habis tetap bisa chat HomeTech (urusan perpanjang)
           const tx = String(b.text || '').trim().slice(0, 500);
           if (!tx) return J({ e: 'Pesan kosong' }, 400);
           if (await limited(env, 'chat:' + sid + ':' + uname, 20, 3e4)) return J({ e: 'Terlalu cepat, tunggu sebentar' }, 429);
           await env.DB.prepare('INSERT INTO chat(room,sid,sn,un,tx,t) VALUES(?,?,?,?,?,?)').bind(key, sid, me.sn, uname, tx, Date.now()).run();
+          if (rm == 'tk' && ctx) ctx.waitUntil(cfgAll(env).then((C2) => lifeApp(env, C2, pkgAll, sid, tx)).catch((e) => console.error('lifeApp', e && e.message)));
           return J({ ok: 1 });
         }
         const since = +u.searchParams.get('since') || 0;
