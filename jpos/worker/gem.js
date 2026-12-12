@@ -3,7 +3,7 @@
 // Kunci disimpan sebagai secret Cloudflare GEMINI_API_KEY (paling aman) atau diisi dari Head Admin (tabel cfg, tidak pernah dikirim balik ke browser).
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const TTS_MODELS = ['gemini-3.8-flash-tts-preview', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
-const CHAT_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
+const CHAT_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
 export const VOICES = { cewek: 'Kore', cowok: 'Puck', kartun: 'Leda', berat: 'Charon', ceria: 'Aoede', tegas: 'Fenrir' };
 let OKTTS = null, OKCHAT = null;
 export const gemKey = (env, C) => env.GEMINI_API_KEY || (C && C.gemini_key) || '';
@@ -13,6 +13,20 @@ async function call(key, model, body, ms) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error((j.error && j.error.message || 'HTTP ' + r.status).slice(0, 200)); e.code = r.status; throw e; }
   return j;
+}
+// "balapan bertahap": model pertama jalan, bila belum menjawab dalam `gap` ms model berikutnya ikut dijalankan; jawaban tercepat dipakai
+function hedge(key, list, cached, body, ms, setOk, gap) {
+  const order = cached ? [cached, ...list.filter((m) => m != cached)] : list.slice();
+  return new Promise((ok, no) => {
+    let i = 0, live = 0, done = false, last = null, tmr = null;
+    const next = () => {
+      if (done || i >= order.length) { if (!live && !done) { done = true; no(last || new Error('Gemini tidak tersedia')); } return; }
+      const m = order[i++]; live++; clearTimeout(tmr); tmr = setTimeout(next, gap);
+      call(key, m, body, ms).then((j) => { const t = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join(''); if (!t.trim()) throw new Error('Gemini kosong'); return t; })
+        .then((t) => { live--; if (!done) { done = true; clearTimeout(tmr); setOk(m); ok(t); } }, (e) => { live--; last = e; next(); });
+    };
+    next();
+  });
 }
 async function tryModels(key, list, cached, body, ms, setOk) {
   const order = cached ? [cached, ...list.filter((m) => m != cached)] : list; let last = null;
@@ -33,9 +47,8 @@ export async function gemChat(env, C, messages, maxTokens, temp) {
   const key = gemKey(env, C); if (!key) throw new Error('nokey');
   const sys = messages.filter((m) => m.role == 'system').map((m) => m.content).join('\n\n');
   const contents = messages.filter((m) => m.role != 'system').map((m) => ({ role: m.role == 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content) }] }));
-  const j = await tryModels(key, CHAT_MODELS, OKCHAT, { systemInstruction: sys ? { parts: [{ text: sys }] } : undefined, contents, generationConfig: { maxOutputTokens: maxTokens || 600, temperature: temp == null ? .4 : temp } }, 20000, (m) => (OKCHAT = m));
-  const t = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('');
-  if (!t.trim()) throw new Error('Gemini kosong'); return t;
+  // token jawaban dilebihkan: model "berpikir" memakai sebagian token sebelum menjawab
+  return await hedge(key, CHAT_MODELS, OKCHAT, { systemInstruction: sys ? { parts: [{ text: sys }] } : undefined, contents, generationConfig: { maxOutputTokens: Math.max(400, (maxTokens || 600) * 2), temperature: temp == null ? .4 : temp } }, 12000, (m) => (OKCHAT = m), 4000);
 }
 export async function gemAdmin(x) {
   const { env, p, M, b, J, C, cfgSet } = x; if (!p.startsWith('/api/admin/gemini')) return null;
@@ -60,8 +73,10 @@ export async function gemAdmin(x) {
     // 2) tes chat & suara bersamaan, maksimal ±18 detik agar tidak melewati batas waktu browser
     const lim = (pr) => Promise.race([pr, new Promise((_, rj) => setTimeout(() => rj(new Error('Google lambat merespons — coba tes lagi sebentar')), 18000))]);
     await Promise.all([
-      lim(gemChat(env, C2, [{ role: 'user', content: 'Jawab satu kalimat: halo, kamu siap jadi CS HomeTech?' }], 60)).then((t) => { out.chat = t.slice(0, 160); out.chatModel = OKCHAT; }, (e) => { out.chatErr = e.message; }),
-      lim(gemTTS(env, C2, 'Halo, ini suara AI HomeTech.', 'cewek')).then((a) => { out.tts = 'ok'; out.ttsModel = a.model; out.ttsKB = Math.round(a.pcm.length * .75 / 1024); }, (e) => { out.ttsErr = e.message; })
+      lim(gemChat(env, C2, [{ role: 'user', content: 'Jawab satu kalimat: halo, kamu siap jadi CS HomeTech?' }], 80)).then((t) => { out.chat = t.slice(0, 160); out.chatModel = OKCHAT; }, (e) => { out.chatErr = e.message; }),
+      (C2.gem_tts_ok || '').slice(0, 10) == new Date().toISOString().slice(0, 10) && !b.tts
+        ? Promise.resolve().then(() => { out.tts = 'ok'; out.ttsSkip = 1; out.ttsModel = (C2.gem_tts_ok || '').slice(11); })
+        : lim(gemTTS(env, C2, 'Halo, ini suara AI HomeTech.', 'cewek')).then(async (a) => { out.tts = 'ok'; out.ttsModel = a.model; out.ttsKB = Math.round(a.pcm.length * .75 / 1024); await cfgSet(env, 'gem_tts_ok', new Date().toISOString().slice(0, 10) + ' ' + a.model); }, (e) => { out.ttsErr = /quota|exhaust|429/i.test(e.message) ? 'Jatah suara gratis Google hari ini sudah habis (dipakai tes berulang). Normal kembali besok — AI CS tidak terpengaruh.' : e.message; })
     ]);
     return J(out);
   }
