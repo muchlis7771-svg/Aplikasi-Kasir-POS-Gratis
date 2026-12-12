@@ -345,6 +345,13 @@ html[data-lay=m] .fvdemo{order:-1}html[data-lay=m] .fvl{grid-template-columns:1f
 html[data-lay=m] .fvphone{width:140px}html[data-lay=m] .fvphoto img{width:78px}
 html[data-lay=m] .topbn{font-size:12px;padding:7px 10px}
 @media (prefers-reduced-motion:reduce){.topbn,.fvscr img,.fvshine,.fvcap,.fvwave i,.fvarrow,.fvbtn{animation:none}}
+
+/* panel chat lebih ringkas supaya tidak menutupi layar */
+#chP{width:min(340px,calc(100vw - 24px))!important;height:min(460px,calc(100vh - 190px))!important;border-radius:18px}
+#chP .chh{padding:10px 14px}#chP .chh b{font-size:14.5px}#chP .chh small{font-size:11.5px}
+#chM{padding:10px}.cm{font-size:13.5px!important;padding:8px 11px!important}
+#chP form input{font-size:15px}
+html[data-lay=m] #chP,html[data-lay=t] #chP{left:auto!important;right:12px!important;width:min(330px,calc(100vw - 24px))!important;height:min(400px,56vh)!important}
 </style>
 </head>
 <body>
@@ -737,7 +744,7 @@ const tsReset = (id) => { try { if (window.turnstile && TS_WIDGETS[id] != null) 
     try { const j = await fetch('/api/chat/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid, text: t, name: ls.g('ht_name') || '' }) }).then((r) => r.json()); if (!j || !j.ok) bubble('b', (j && j.e) || 'Pesan belum terkirim. Coba lagi atau hubungi lewat WhatsApp.'); } catch (x) { bubble('b', 'Koneksi bermasalah. Anda bisa menghubungi kami lewat WhatsApp.'); }
     setTimeout(poll, 1200);
   }
-  $('#chBtn').onclick = async () => { open = !open; $('#chP').classList.toggle('on', open); if (open) { $('#chN').hidden = true; $('#chN').textContent = '0'; await hist(); $('#chI').focus(); poll(); } };
+  $('#chBtn').onclick = async () => { open = !open; $('#chP').classList.toggle('on', open); if (open) { $('#chN').hidden = true; $('#chN').textContent = '0'; await hist(); $('#chI').focus({ preventScroll: true }); poll(); } };
   $('#chX').onclick = () => { open = false; $('#chP').classList.remove('on'); poll(); };
   $('#chF').addEventListener('submit', (e) => { e.preventDefault(); const i = $('#chI'), t = i.value; i.value = ''; if (!ls.g('ht_name')) { const m = /(?:nama (?:saya|aku)|saya|aku)\s+([A-Za-zÀ-ÿ' ]{2,30})/i.exec(t); if (m) ls.s('ht_name', m[1].trim()); } send(t); });
   poll();
@@ -831,6 +838,10 @@ const tsReset = (id) => { try { if (window.turnstile && TS_WIDGETS[id] != null) 
   nd.querySelector('.nx').onclick = function () { nd.hidden = true; try { sessionStorage.setItem('ht_nd', '1'); } catch (e) { } };
   $('#ndGo').addEventListener('click', function () { track(rec, 'ajakan'); nd.hidden = true; }); $('#ndOther').addEventListener('click', function () { nd.hidden = true; try { sessionStorage.setItem('ht_nd', '1'); } catch (e) { } });
 })();
+</script>
+<script>
+// panel chat: tutup otomatis bila mengetuk di luar panel (tanpa harus menekan ✕)
+document.addEventListener('pointerdown', function (e) { var p = document.getElementById('chP'), b = document.getElementById('chBtn'); if (!p || !p.classList.contains('on')) return; if (p.contains(e.target) || (b && b.contains(e.target)) || (e.target.closest && e.target.closest('.chfab,#mbC,[data-chat]'))) return; var x = document.getElementById('chX'); if (x) x.click(); else if (b) b.click(); }, true);
 </script>
 </body>
 </html>

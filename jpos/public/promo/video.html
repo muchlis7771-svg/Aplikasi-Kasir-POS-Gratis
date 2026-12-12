@@ -55,6 +55,10 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
 .chk{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:#d6dcec;margin-top:10px;background:#1c1a35;border:1px solid #3b3470;border-radius:12px;padding:10px}
 .chk input{margin-top:3px;width:18px;height:18px;accent-color:var(--acc);flex:none}
 .out{display:none;gap:8px;margin-top:10px}.out.on{display:grid;grid-template-columns:1fr 1fr}
+.d3b{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid #4a3f90;background:linear-gradient(135deg,#1d1a44,#16203f);border-radius:14px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.d3b .d3i{font-size:26px}.d3b b{display:block;font-size:14px}.d3b small{color:var(--mu);font-size:11.5px;line-height:1.35;display:block}
+.d3sw{margin-left:auto;flex:none;width:44px;height:26px;border-radius:99px;background:#2a3350;position:relative;transition:background .2s}.d3sw:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s}
+.d3b.on{border-color:#8b5cf6;box-shadow:0 0 0 2px #8b5cf640}.d3b.on .d3sw{background:#22c55e}.d3b.on .d3sw:after{left:21px}.d3b.busy .d3sw{background:#f59e0b}
 .prem{margin-top:12px;border:1px dashed #4a3f90;border-radius:14px;padding:11px 12px;font-size:12.5px;color:#c7c0f5;background:#17143099}
 .prem b{color:#fff}
 .vrec{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.dot{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:bl 1s infinite}@keyframes bl{50%{opacity:.2}}
@@ -83,6 +87,7 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
       <div class="seg" id="style"></div>
       <p class="note">💡 Mau kartun/anime AI yang lebih mirip film animasi? Buat dulu gambarnya gratis di aplikasi <b>Gemini</b> atau <b>Meta AI</b> (ketik: "ubah foto ini jadi gaya kartun 3D"), simpan, lalu unggah gambar itu di langkah ① — kami jadikan videonya.</p>
       <h3>④ Gerak kamera</h3>
+      <button type="button" class="d3b" id="d3Btn"><span class="d3i">🧊</span><span><b>Hidupkan 3D (AI gratis)</b><small id="d3St">AI membaca jarak depan–belakang foto, kamera bergerak seperti video sungguhan · ±27 MB sekali unduh</small></span><span class="d3sw" id="d3Sw"></span></button>
       <div class="seg" id="move"></div>
       <h3>⑤ Efek</h3>
       <div class="seg" id="fx"></div>
@@ -150,7 +155,7 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
   function load(f) {
     if (!/^image\//.test(f.type)) return toast('Pilih file gambar (JPG/PNG)');
     const url = URL.createObjectURL(f), im = new Image();
-    im.onload = () => { S.img = im; drop.querySelector('b').textContent = '✓ Foto siap — ketuk untuk ganti'; drop.querySelector('.ic').innerHTML = `<img src="${url}" style="height:64px;border-radius:10px;margin:0 auto">`; $('#ph').hidden = true; $('#vid').hidden = true; cv.hidden = false; $('#playBtn').disabled = false; $('#mkBtn').disabled = false; bake(); drawStill(); track('foto'); };
+    im.onload = () => { S.img = im; S.url = url; DEP = null; if (S.d3) depthRun(); drop.querySelector('b').textContent = '✓ Foto siap — ketuk untuk ganti'; drop.querySelector('.ic').innerHTML = `<img src="${url}" style="height:64px;border-radius:10px;margin:0 auto">`; $('#ph').hidden = true; $('#vid').hidden = true; cv.hidden = false; $('#playBtn').disabled = false; $('#mkBtn').disabled = false; bake(); drawStill(); track('foto'); };
     im.onerror = () => toast('Foto tidak bisa dibaca, coba foto lain'); im.src = url;
   }
   // ---------- gaya: foto diolah sekali ----------
@@ -206,6 +211,46 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
     }
     x.putImageData(d, 0, 0);
   }
+
+  // ---------- 3D AI: peta kedalaman (Depth Anything V2 Small, Apache-2.0) dihitung di browser, lalu paralaks WebGL ----------
+  let DEP = null, DPIPE = null, GLR = null;
+  async function depthRun() {
+    if (!S.img) return; const b = $('#d3Btn'), st = $('#d3St'); b.classList.add('busy');
+    try {
+      if (!DPIPE) {
+        st.textContent = 'Menyiapkan AI 3D… (unduh sekali, berikutnya instan)';
+        const T = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1');
+        T.env.allowLocalModels = false;
+        DPIPE = await T.pipeline('depth-estimation', 'onnx-community/depth-anything-v2-small', { dtype: 'q8', device: 'wasm', progress_callback: (e) => { if (e.status == 'progress' && e.file && /onnx/.test(e.file)) st.textContent = `Mengunduh AI 3D… ${Math.round(e.progress || 0)}%`; } });
+        DPIPE._T = T;
+      }
+      st.textContent = 'AI membaca kedalaman foto…';
+      const c = document.createElement('canvas'), k = Math.min(1, 640 / Math.max(S.img.width, S.img.height)); c.width = Math.round(S.img.width * k); c.height = Math.round(S.img.height * k); c.getContext('2d').drawImage(S.img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', .9), out = await DPIPE(url), dc = out.depth.toCanvas();
+      // haluskan supaya tepi tidak robek saat bergerak
+      const sm = document.createElement('canvas'); sm.width = dc.width; sm.height = dc.height; const z = sm.getContext('2d'); z.filter = 'blur(3px)'; z.drawImage(dc, 0, 0); DEP = sm;
+      GLR = null; b.classList.remove('busy'); b.classList.add('on'); st.textContent = '✓ 3D aktif — tekan Putar pratinjau'; track('3d'); drawStill();
+    } catch (e) { console.warn(e); b.classList.remove('busy', 'on'); S.d3 = false; st.textContent = 'AI 3D belum bisa jalan di browser ini (' + String(e && e.message || e).slice(0, 60) + '). Gerak biasa tetap bisa dipakai.'; }
+  }
+  $('#d3Btn').onclick = () => { if ($('#d3Btn').classList.contains('busy')) return; S.d3 = !S.d3; if (!S.d3) { $('#d3Btn').classList.remove('on'); $('#d3St').textContent = 'Mati — gerak 2D biasa'; drawStill(); return; } if (!S.img) { toast('Unggah foto dulu di langkah ①'); S.d3 = false; return; } if (DEP) { $('#d3Btn').classList.add('on'); $('#d3St').textContent = '✓ 3D aktif'; drawStill(); } else depthRun(); };
+  function gl3d() {
+    if (GLR && GLR.src === ST) return GLR;
+    const c = document.createElement('canvas'); c.width = ST.width; c.height = ST.height; const gl = c.getContext('webgl', { preserveDrawingBuffer: true, premultipliedAlpha: false }); if (!gl) return null;
+    const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); return o; }, pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;uniform sampler2D im,dp;uniform vec2 off;uniform float zk,fc;varying vec2 v;void main(){vec2 c=vec2(.5,.45);vec2 uv=v;for(int i=0;i<3;i++){float d=texture2D(dp,uv).r;uv=c+(v-c)/(1.+zk*d)-off*(d-fc);}gl_FragColor=texture2D(im,clamp(uv,0.002,.998));}'));
+    gl.linkProgram(pr); gl.useProgram(pr);
+    const bf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const tex = (u, img) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); };
+    tex(0, ST); tex(1, DEP); gl.uniform1i(gl.getUniformLocation(pr, 'im'), 0); gl.uniform1i(gl.getUniformLocation(pr, 'dp'), 1);
+    GLR = { c, gl, src: ST, uo: gl.getUniformLocation(pr, 'off'), uz: gl.getUniformLocation(pr, 'zk'), uf: gl.getUniformLocation(pr, 'fc') }; gl.viewport(0, 0, c.width, c.height); return GLR;
+  }
+  function render3d(t, p, beat) {
+    const R = gl3d(); if (!R) return null; const e = ease(p); let ox = 0, oy = 0, zk = 0;
+    switch (S.move) { case 'dolly': zk = .2 * e; oy = -.01 * e; break; case 'pan': ox = (e - .5) * .09; break; case 'closeup': zk = .32 * e; oy = -.025 * e; break; case 'orbit': ox = Math.sin(t * 1.25) * .035; oy = Math.cos(t * 1.25) * .016; break; case 'beat': zk = .07 * beat; ox = Math.sin(t * 1.6) * .012; break; case 'kenburns': zk = .12 * p; ox = (p - .5) * .05; oy = (p - .5) * -.03; break; case 'putar': ox = Math.sin(t * 1.1) * .05; break; }
+    if (S.voice) zk += AMP * .06;
+    R.gl.uniform2f(R.uo, ox, oy); R.gl.uniform1f(R.uz, zk); R.gl.uniform1f(R.uf, .4); R.gl.drawArrays(R.gl.TRIANGLE_STRIP, 0, 4); return R.c;
+  }
   // ---------- partikel ----------
   let PT = [];
   function seed() { PT = []; const n = 70; for (let i = 0; i < n; i++) PT.push({ x: Math.random(), y: Math.random(), r: Math.random(), s: .3 + Math.random(), ph: Math.random() * 6.28, c: ['#ff4d6d', '#ffd166', '#06d6a0', '#4cc9f0', '#b388ff'][i % 5] }); }
@@ -231,12 +276,13 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
       case 'kenburns': s = 1.06 + .16 * p; tx = (p - .5) * .08 * W; ty = (p - .5) * -.06 * H; break;
       case 'putar': sx = Math.cos(Math.sin(t * 1.1) * .5); s = 1.06; break;
     }
-    if (S.voice) { s += AMP * .05; ty -= AMP * .012 * H; }
+    let SRC = ST; if (S.d3 && DEP) { const r3 = render3d(t, p, beat); if (r3) { SRC = r3; s = 1.04; tx = 0; ty = 0; rot = 0; sx = 1; } }
+    if (S.voice && SRC === ST) { s += AMP * .05; ty -= AMP * .012 * H; }
     const intro = clamp(t / .7, 0, 1), dw = iw * base * s, dh = ih * base * s;
     g.save(); g.translate(W / 2 + tx, (prod ? H * .47 : H / 2) + ty); g.rotate(rot); g.scale(sx * (prod ? .9 + .1 * ease(intro) : 1), 1); g.globalAlpha = prod ? ease(intro) : 1;
     if (prod) { g.shadowColor = '#000a'; g.shadowBlur = 50; g.shadowOffsetY = 26; }
     const rr = prod ? 26 : 0; g.beginPath(); if (g.roundRect) g.roundRect(-dw / 2, -dh / 2, dw, dh, rr); else g.rect(-dw / 2, -dh / 2, dw, dh); g.closePath();
-    if (prod) { g.fillStyle = '#000'; g.fill(); g.shadowColor = 'transparent'; } g.save(); g.clip(); g.drawImage(ST, -dw / 2, -dh / 2, dw, dh);
+    if (prod) { g.fillStyle = '#000'; g.fill(); g.shadowColor = 'transparent'; } g.save(); g.clip(); g.drawImage(SRC, -dw / 2, -dh / 2, dw, dh);
     if (S.fx.has('kilau')) { const k = ((t * .45) % 1.6) - .3, gr = g.createLinearGradient(-dw / 2 + k * dw * 1.4 - dw * .3, -dh / 2, -dw / 2 + k * dw * 1.4, dh / 2); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, 'rgba(255,255,255,.38)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.globalCompositeOperation = 'overlay'; g.fillStyle = gr; g.fillRect(-dw / 2, -dh / 2, dw, dh); g.globalCompositeOperation = 'source-over'; }
     g.restore(); g.restore();
     if (prod) { const gl = g.createRadialGradient(W / 2, H * .44, 10, W / 2, H * .44, W * .7); gl.addColorStop(0, 'rgba(255,255,255,.07)'); gl.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gl; g.fillRect(0, 0, W, H); }

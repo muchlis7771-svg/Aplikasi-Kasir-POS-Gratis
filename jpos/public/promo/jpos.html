@@ -481,7 +481,7 @@ function tsTryRender() {
     try { const r = await api('/api/chat/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid, text: t, name: ls.g('jp_name') || '' }) }); if (r.__s >= 400 || !r.ok) bubble('b', r.e || 'Pesan belum terkirim. Coba lagi atau hubungi lewat WhatsApp.'); } catch (x) { bubble('b', 'Koneksi bermasalah. Anda bisa menghubungi kami lewat WhatsApp.'); }
     setTimeout(poll, 1200);
   }
-  $('#chBtn').onclick = async () => { open = !open; $('#chP').classList.toggle('on', open); if (open) { $('#chN').hidden = true; $('#chN').textContent = '0'; await hist(); $('#chI').focus(); poll(); } };
+  $('#chBtn').onclick = async () => { open = !open; $('#chP').classList.toggle('on', open); if (open) { $('#chN').hidden = true; $('#chN').textContent = '0'; await hist(); $('#chI').focus({ preventScroll: true }); poll(); } };
   $('#chX').onclick = () => { open = false; $('#chP').classList.remove('on'); poll(); };
   $('#chF').addEventListener('submit', (e) => { e.preventDefault(); const i = $('#chI'), t = i.value; i.value = ''; if (!ls.g('jp_name')) { const m = /(?:nama (?:saya|aku)|saya|aku)\s+([A-Za-zÀ-ÿ' ]{2,30})/i.exec(t); if (m) ls.s('jp_name', m[1].trim()); } send(t); });
   if (ls.g('jp_started')) setTimeout(poll, 3000);
@@ -523,6 +523,10 @@ function tsTryRender() {
 <script>
 // semua tombol "WhatsApp" lama → buka chat CS AI HomeTech di halaman ini (tidak ke WA admin)
 document.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('a[href^="/promo/?chat="]'); if (!a) return; e.preventDefault(); var m = decodeURIComponent((a.getAttribute('href').split('chat=')[1] || '').split('#')[0]); var b = document.getElementById('chBtn'); if (b) b.click(); setTimeout(function () { var i = document.getElementById('chI'); if (i && !i.value) { i.value = m; i.focus(); } }, 500); }, true);
+</script>
+<script>
+// panel chat: tutup otomatis bila mengetuk di luar panel (tanpa harus menekan ✕)
+document.addEventListener('pointerdown', function (e) { var p = document.getElementById('chP'), b = document.getElementById('chBtn'); if (!p || !p.classList.contains('on')) return; if (p.contains(e.target) || (b && b.contains(e.target)) || (e.target.closest && e.target.closest('.chfab,#mbC,[data-chat]'))) return; var x = document.getElementById('chX'); if (x) x.click(); else if (b) b.click(); }, true);
 </script>
 </body>
 </html>

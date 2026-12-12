@@ -100,7 +100,7 @@ export async function csReply(env, C, pk, cid, txt, name, origin, appsInfo) {
   const docs = retrieve([...S.kb, ...site], txt + ' ' + hist.slice(-4).map((m) => m.txt).join(' '), 7);
   const ctx = [
     'PRODUK HOMETECH:\n' + Object.entries(PRODS).map(([id, p]) => `- ${p.n}: ${p.d}`).join('\n'),
-    'HARGA PAKET J-POS (resmi, per toko):\n' + priceTable(pk),
+    'HARGA PAKET J-POS (resmi, per toko — HANYA berlaku untuk aplikasi J-POS, BUKAN JCOFFE/J-DATA/JParc/JKam/JVC/JTRADING):\n' + priceTable(pk),
     appsInfo ? 'VERSI APLIKASI:\n' + appsInfo : '',
     'DOKUMEN (SOP/FAQ, isi website HomeTech & situs tiap aplikasi):\n' + docs.map((d) => `# ${d.t}\n${clip(d.x, 1100)}`).join('\n'),
     est ? `ESTIMASI DARI SISTEM (pakai angka ini persis): paket ${est.n}, ${est.months} bulan${est.users ? ', ' + est.users + ' pengguna' : ''} = ${rp(est.per)}/bulan × ${est.months} = ${rp(est.total)}` : '',
@@ -116,7 +116,7 @@ CARA BERPIKIR:
 - Untuk cara daftar/login/unduh/perpanjang: beri langkah singkat + link persis dari KONTEKS.
 - Bandingkan & rekomendasikan aplikasi/paket paling cocok dengan usaha pelanggan, lalu ajak coba gratis atau isi formulir / WhatsApp.
 BATASAN (wajib):
-1. Harga, promo, janji, tanggal & kebijakan HANYA dari KONTEKS. Angka biaya hanya dari HARGA PAKET, ESTIMASI DARI SISTEM, atau harga yang tertulis di DOKUMEN — jangan menghitung atau mengarang angka lain. Bila harga tidak ada, arahkan ke link resminya / tim.
+1. Harga, promo, janji, tanggal & kebijakan HANYA dari KONTEKS. Paket Kios/Medium/High dsb. di HARGA PAKET J-POS hanya untuk J-POS — JANGAN dipakai untuk aplikasi lain. Harga aplikasi lain hanya bila tertulis di DOKUMEN untuk aplikasi itu; bila tidak ada, jangan sebut angka sama sekali — katakan harga terbaru ada di halaman aplikasinya & tawarkan coba gratis dulu (link dari KONTEKS). Angka biaya hanya dari HARGA PAKET, ESTIMASI DARI SISTEM, atau harga yang tertulis di DOKUMEN — jangan menghitung atau mengarang angka lain. Bila harga tidak ada, arahkan ke link resminya / tim.
 2. Bila info memang tidak ada, katakan jujur & tawarkan diteruskan ke tim ("eskalasi":true) — tetap beri link/arah yang relevan.
 3. Eskalasi (true) jika: marah/kecewa, refund, masalah pembayaran, data hilang, ancaman hukum, negosiasi harga/kontrak/diskon khusus, projek custom yang butuh penawaran, atau minta bicara dengan manusia.
 BAHASA DAERAH: pelanggan bisa menulis dengan bahasa daerah/logat (Jawa, Sunda, Makassar, Bugis, Manado, Gorontalo, Kaili-Palu, Tolaki-Kendari, Banjar-Kalimantan, Minang, Batak/Medan, Palembang, Aceh, Papua, Ambon, Kupang, bahasa gaul). Pahami artinya memakai KAMUS DAERAH di KONTEKS bila ada, dan pengetahuanmu sendiri. Balas dalam bahasa Indonesia santai yang mudah dipahami; bila logat daerah terdeteksi, selipkan 1–2 sapaan/partikel khas daerah itu secara wajar supaya akrab (mis. Makassar "iye, bisa ji ki", Manado "iyo, bisa dang", Jawa "nggih", Gorontalo "odu olo", Banjar "inggih pian", Papua "bisa kaka") — jangan seluruh balasan berbahasa daerah dan jangan mengejek logat.
@@ -135,6 +135,9 @@ ${ctx}`;
     const rpv = (x) => { const m = String(x).toLowerCase().match(/rp\s?([\d.,]+)\s*(rb|ribu|k|jt|juta)?/); if (!m) return ''; let v = +m[1].replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.'); if (m[2]) v *= /jt|juta/.test(m[2]) ? 1e6 : 1e3; return String(Math.round(v)); };
     const okNums = new Set((ctx.match(/Rp\s?[\d.,]+\s*(?:rb|ribu|k|jt|juta)?/gi) || []).map(rpv));
     const bad = (ans.match(/Rp\s?[\d.,]+\s*(?:rb|ribu|k|jt|juta)?/gi) || []).some((x) => !okNums.has(rpv(x)));
+    // harga paket J-POS tidak boleh dipakai untuk aplikasi lain
+    const otherApp = /jcoffe|j-?data|jparc|jaga ?anak|jkam|jvc|jtrading/i.test(txt + ' ' + ans) && !/j-?pos/i.test(txt), pkNames = Object.values(pk).map((p) => p.n).filter(Boolean);
+    if (otherApp && (pkNames.some((n) => ans.includes(n)) || /Rp\s?\d/.test(ans))) { const m = (txt + ' ' + ans).match(/jcoffe|j-?data|jparc|jaga ?anak|jkam|jvc|jtrading/i)[0], g = { jcoffe: 'https://warkop-rafli.muchlis7771.workers.dev/promo', jdata: origin + '/promo/#app-jdata', jparc: 'https://jagaanak.muchlis7771.workers.dev/', jagaanak: 'https://jagaanak.muchlis7771.workers.dev/', jkam: 'https://jkam-api.muchlis7771.workers.dev/?app=owner', jvc: 'https://jvc.muchlis7771.workers.dev/', jtrading: 'https://trading-analisa.muchlis7771.workers.dev/' }[m.toLowerCase().replace(/[- ]/g, '')] || origin + '/promo/#coba'; if (!/Rp\s?\d/.test((docs || []).filter((d) => new RegExp(m, 'i').test(d.t + d.x)).map((d) => d.x).join(' '))) ans = `Harga terbaru ${m.toUpperCase()} ada di halaman resminya: ${g} — dan Anda bisa coba gratis dulu sebelum berlangganan 😊 Mau saya bantu pilih paket yang pas untuk usaha Anda?`; }
     if (bad || !ans) { ans = est ? `Estimasinya: paket ${est.n} ${est.months} bulan = ${rp(est.total)} (${rp(est.per)}/bulan). Mau saya bantu proses pemesanannya? Boleh tulis nama & nomor WhatsApp Anda 🙏` : 'Untuk harga resmi paket J-POS:\n' + priceTable(pk) + '\nMau saya bantu pilihkan yang paling pas? Ceritakan jenis usaha & jumlah pengguna 🙏'; }
     if (j && j.eskalasi && S.esc) { await escalate(env, cid, j.alasan || 'AI meminta bantuan manusia', [...hist, { who: 'b', txt: ans, t: now }], name); ans += '\n\n(Percakapan ini sudah saya teruskan ke tim kami beserta ringkasannya, admin akan melanjutkan di sini.)'; }
     try { await env.DB.prepare("DELETE FROM cfg WHERE k='cs_err'").run(); } catch (e3) { }

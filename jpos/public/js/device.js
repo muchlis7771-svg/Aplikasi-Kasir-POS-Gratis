@@ -45,23 +45,27 @@
   // supaya tampilan HP tetap rapi. CSS media query diemulasikan lewat kelas ge-N / le-N (lihat scripts/zoomcss.py — jalankan lagi bila menambah @media baru: python3 scripts/zoomcss.py public/css/app.css public/promo/index.html public/promo/jpos.html).
   var BPS = [380, 480, 520, 560, 600, 620, 760, 860, 899, 900, 940, 1000, 1199, 1400, 1560];
   function fixZoom() {
-    H.style.zoom = ''; var vw = window.innerWidth, real = D.rw || screen.width;
-    if ((D.dv == 'phone' || D.dv == 'tablet') && real > 200 && vw > real * 1.15) { var z = Math.round(vw / real * 100) / 100; H.style.zoom = z; H.classList.add('zm'); return vw / z; }
+    // jangan pernah mengosongkan zoom dulu: itu membuat tinggi halaman berubah sesaat & posisi gulir melompat ke atas
+    var vw = window.innerWidth, real = D.rw || screen.width, z = '';
+    if ((D.dv == 'phone' || D.dv == 'tablet') && real > 200 && vw > real * 1.15) z = String(Math.round(vw / real * 100) / 100);
+    if (H.style.zoom !== z) H.style.zoom = z;
+    if (z) { H.classList.add('zm'); return vw / +z; }
     H.classList.remove('zm'); return vw;
   }
-  function bpClass(ew) { var c = H.className.replace(/\b(ge|le)-\d+\b/g, '').trim(); if (H.classList.contains('zm')) BPS.forEach(function (n) { c += ' ' + (ew >= n ? 'ge-' : '') + (ew >= n ? n : '') + (ew <= n ? ' le-' + n : ''); }); H.className = c.replace(/\s+/g, ' ').trim(); }
+  function bpClass(ew) { var c = H.className.replace(/\b(ge|le)-\d+\b/g, '').trim(); if (H.classList.contains('zm')) BPS.forEach(function (n) { c += ' ' + (ew >= n ? 'ge-' : '') + (ew >= n ? n : '') + (ew <= n ? ' le-' + n : ''); }); c = c.replace(/\s+/g, ' ').trim(); if (H.className !== c) H.className = c; }
   var D = detect(), last = '', EW = 0;
   function apply() {
     EW = fixZoom(); bpClass(EW);
     var lay = layFor(D), o = H.getAttribute('data-lay');
-    H.setAttribute('data-dv', D.dv); H.setAttribute('data-inch', D.inch); H.setAttribute('data-touch', D.touch ? '1' : '0'); H.setAttribute('data-lay', lay);
-    H.setAttribute('data-or', (screen.width > screen.height || window.innerWidth > window.innerHeight * 1.05) ? 'l' : 'p');
+    var set = function (k, v) { v = String(v); if (H.getAttribute(k) !== v) H.setAttribute(k, v); };
+    set('data-dv', D.dv); set('data-inch', D.inch); set('data-touch', D.touch ? '1' : '0'); set('data-lay', lay);
+    set('data-or', screen.width > screen.height ? 'l' : 'p');
     if (o && o != lay && last && typeof window.R == 'function') { try { window.R(); } catch (e) { } }
     last = lay;
   }
   apply();
-  var tm; function later() { clearTimeout(tm); tm = setTimeout(function () { D = detect(); apply(); }, 120); }
-  window.addEventListener('resize', later); window.addEventListener('orientationchange', later);
+  var tm, lastW = window.innerWidth; function later() { clearTimeout(tm); tm = setTimeout(function () { D = detect(); apply(); }, 120); }
+  window.addEventListener('resize', function () { if (Math.abs(window.innerWidth - lastW) < 2) return; lastW = window.innerWidth; later(); }); window.addEventListener('orientationchange', later);
   // skala zoom browser baru pasti setelah halaman tersusun → periksa ulang sekali
   document.addEventListener('DOMContentLoaded', later); window.addEventListener('load', function () { later(); setTimeout(later, 600); });
   // dipakai halaman Pengaturan
