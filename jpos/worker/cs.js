@@ -42,7 +42,7 @@ export async function siteKb(env, origin, force) {
   let cached = null; try { const r = await env.DB.prepare("SELECT v FROM cfg WHERE k='cs_site'").first(); if (r) cached = JSON.parse(r.v); } catch (e) { }
   if (!force && cached && Date.now() - cached.t < 6 * 36e5) { SITE = cached; return cached.docs; }
   const docs = [], own = async (path, src) => { try { if (!env.ASSETS) return; const r = await env.ASSETS.fetch(new Request((origin || 'https://x') + path)); if (r.ok) docs.push(...chunkHtml(await r.text(), src)); } catch (e) { } };
-  await own('/promo/index.html', 'Website HomeTech'); await own('/promo/jpos.html', 'Halaman J-POS');
+  await own('/promo/index.html', 'Website HomeTech'); await own('/promo/jpos.html', 'Halaman J-POS'); await own('/promo/video.html', 'Fitur gratis Foto ke Video');
   // halaman depan tiap projek di luar worker ini (JCOFFE, JParc, JKam, JVC, JTRADING) — judul, deskripsi & isi singkat
   await Promise.all(Object.entries(GUIDE).filter(([, g]) => /^https?:/.test(g.reg)).map(async ([id, g]) => {
     try { const u = new URL(g.reg), r = await fetch(u.origin + '/', { headers: { 'User-Agent': 'HomeTechCS/1.0' }, signal: AbortSignal.timeout(5000) }); if (!r.ok) return; const h = await r.text(), nm = (PRODS[id] || {}).n || id, m = metaOf(h), t = strip(h.replace(/<head[\s\S]*?<\/head>/i, '')).slice(0, 1500); docs.push({ t: 'Aplikasi ' + nm + ' (situs resmi)', x: (m ? m + '\n' : '') + t, site: 1 }); } catch (e) { }
