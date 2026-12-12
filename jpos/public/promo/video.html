@@ -81,6 +81,7 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
       <div class="chk" id="consentBox" hidden><input type="checkbox" id="consent"><span>Foto ini milik saya atau saya punya izin dari orang di foto. Saya tidak memakai foto tokoh publik/orang lain tanpa izin, dan video tidak untuk menipu atau menghina.</span></div>
       <h3>③ Gaya visual</h3>
       <div class="seg" id="style"></div>
+      <p class="note">💡 Mau kartun/anime AI yang lebih mirip film animasi? Buat dulu gambarnya gratis di aplikasi <b>Gemini</b> atau <b>Meta AI</b> (ketik: "ubah foto ini jadi gaya kartun 3D"), simpan, lalu unggah gambar itu di langkah ① — kami jadikan videonya.</p>
       <h3>④ Gerak kamera</h3>
       <div class="seg" id="move"></div>
       <h3>⑤ Efek</h3>
@@ -155,11 +156,11 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
   // ---------- gaya: foto diolah sekali ----------
   let ST = null, BG = null, GRAIN = null;
   function bake() {
-    if (!S.img) return; const im = S.img, W = cv.width, H = cv.height, sc = Math.min(1, 1400 / Math.max(im.width, im.height));
+    if (!S.img) return; const im = S.img, W = cv.width, H = cv.height, heavy = S.style == 'kartun' || S.style == 'anime', sc = Math.min(1, (heavy ? 760 : 1400) / Math.max(im.width, im.height));
     const c = document.createElement('canvas'); c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc); const x = c.getContext('2d');
-    const F = { asli: 'none', sinematik: 'contrast(1.12) saturate(1.12)', mewah: 'contrast(1.1) saturate(.85) sepia(.28) brightness(1.03)', kartun: 'saturate(1.5) contrast(1.15)', anime: 'saturate(1.45) brightness(1.06) contrast(1.05)', neon: 'contrast(1.25) saturate(1.6) brightness(.95)', bw: 'grayscale(1) contrast(1.3)', pastel: 'saturate(.75) brightness(1.12) contrast(.92)' }[S.style];
+    const F = { asli: 'none', sinematik: 'contrast(1.12) saturate(1.12)', mewah: 'contrast(1.1) saturate(.85) sepia(.28) brightness(1.03)', kartun: 'saturate(1.35) contrast(1.08) brightness(1.04)', anime: 'saturate(1.3) brightness(1.07) contrast(1.04)', neon: 'contrast(1.25) saturate(1.6) brightness(.95)', bw: 'grayscale(1) contrast(1.3)', pastel: 'saturate(.75) brightness(1.12) contrast(.92)' }[S.style];
     x.filter = F; x.drawImage(im, 0, 0, c.width, c.height); x.filter = 'none';
-    if (S.style == 'kartun') toon(x, c.width, c.height);
+    if (heavy) toon(x, c.width, c.height, S.style == 'anime');
     if (S.style == 'sinematik') { x.globalCompositeOperation = 'soft-light'; const gr = x.createLinearGradient(0, 0, c.width, c.height); gr.addColorStop(0, '#0d6e8a'); gr.addColorStop(1, '#ff8a3d'); x.fillStyle = gr; x.globalAlpha = .55; x.fillRect(0, 0, c.width, c.height); }
     if (S.style == 'mewah') { x.globalCompositeOperation = 'soft-light'; const gr = x.createRadialGradient(c.width * .5, c.height * .35, 10, c.width * .5, c.height * .5, c.width); gr.addColorStop(0, '#ffe6a0'); gr.addColorStop(1, '#5a3b00'); x.fillStyle = gr; x.globalAlpha = .7; x.fillRect(0, 0, c.width, c.height); }
     if (S.style == 'neon') { x.globalCompositeOperation = 'color'; const gr = x.createLinearGradient(0, 0, c.width, 0); gr.addColorStop(0, '#ff2bd6'); gr.addColorStop(1, '#2bd9ff'); x.fillStyle = gr; x.globalAlpha = .35; x.fillRect(0, 0, c.width, c.height); }
@@ -171,7 +172,40 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
     y.filter = 'blur(8px) brightness(.55) saturate(1.2)'; y.drawImage(c, (b.width - c.width * s2) / 2, (b.height - c.height * s2) / 2, c.width * s2, c.height * s2); BG = b;
     if (!GRAIN) { GRAIN = document.createElement('canvas'); GRAIN.width = GRAIN.height = 256; const z = GRAIN.getContext('2d'), d = z.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 22; } z.putImageData(d, 0, 0); }
   }
-  function toon(x, w, h) { const d = x.getImageData(0, 0, w, h), p = d.data, L = new Uint8ClampedArray(w * h); for (let i = 0, j = 0; i < p.length; i += 4, j++) { for (let k = 0; k < 3; k++) p[i + k] = Math.round(p[i + k] / 48) * 48 + 16; L[j] = (p[i] * 3 + p[i + 1] * 6 + p[i + 2]) / 10; } for (let yy = 1; yy < h - 1; yy++) for (let xx = 1; xx < w - 1; xx++) { const j = yy * w + xx, gx = L[j + 1] - L[j - 1], gy = L[j + w] - L[j - w]; if (gx * gx + gy * gy > 1600) { const i = j * 4; p[i] = p[i + 1] = p[i + 2] = 20; } } x.putImageData(d, 0, 0); }
+  // ---------- kartun: Kuwahara (halus tapi tepi tetap tajam) + warna rata (k-means) + garis tinta (DoG) ----------
+  function kuwahara(src, w, h, r) {
+    const n = (w + 1) * (h + 1), S = [new Float64Array(n), new Float64Array(n), new Float64Array(n)], Q = new Float64Array(n), out = new Uint8ClampedArray(src.length);
+    for (let y = 1; y <= h; y++) { let a0 = 0, a1 = 0, a2 = 0, aq = 0; for (let x = 1; x <= w; x++) { const i = ((y - 1) * w + x - 1) * 4, R = src[i], G = src[i + 1], B = src[i + 2], L = R * .3 + G * .59 + B * .11; a0 += R; a1 += G; a2 += B; aq += L * L; const k = y * (w + 1) + x, u = k - (w + 1); S[0][k] = S[0][u] + a0; S[1][k] = S[1][u] + a1; S[2][k] = S[2][u] + a2; Q[k] = Q[u] + aq; } }
+    const box = (A, x0, y0, x1, y1) => A[y1 * (w + 1) + x1] - A[y0 * (w + 1) + x1] - A[y1 * (w + 1) + x0] + A[y0 * (w + 1) + x0];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let best = 1e18, br = 0, bg = 0, bb = 0;
+      for (let q = 0; q < 4; q++) { const x0 = Math.max(0, q & 1 ? x : x - r), x1 = Math.min(w, (q & 1 ? x + r : x) + 1), y0 = Math.max(0, q & 2 ? y : y - r), y1 = Math.min(h, (q & 2 ? y + r : y) + 1), cnt = (x1 - x0) * (y1 - y0);
+        const mr = box(S[0], x0, y0, x1, y1) / cnt, mg = box(S[1], x0, y0, x1, y1) / cnt, mb = box(S[2], x0, y0, x1, y1) / cnt, ml = mr * .3 + mg * .59 + mb * .11, v = box(Q, x0, y0, x1, y1) / cnt - ml * ml;
+        if (v < best) { best = v; br = mr; bg = mg; bb = mb; } }
+      const o = (y * w + x) * 4; out[o] = br; out[o + 1] = bg; out[o + 2] = bb; out[o + 3] = 255;
+    }
+    return out;
+  }
+  function kmeans(p, k) {
+    const C = [], N = p.length / 4; for (let i = 0; i < k; i++) { const j = Math.floor((i + .5) / k * N) * 4; C.push([p[j], p[j + 1], p[j + 2]]); }
+    for (let it = 0; it < 7; it++) { const sum = C.map(() => [0, 0, 0, 0]); for (let s = 0; s < 3000; s++) { const j = Math.floor(Math.random() * N) * 4; let bi = 0, bd = 1e9; for (let c = 0; c < k; c++) { const d = (p[j] - C[c][0]) ** 2 + (p[j + 1] - C[c][1]) ** 2 + (p[j + 2] - C[c][2]) ** 2; if (d < bd) { bd = d; bi = c; } } const t = sum[bi]; t[0] += p[j]; t[1] += p[j + 1]; t[2] += p[j + 2]; t[3]++; } sum.forEach((t, c) => { if (t[3]) C[c] = [t[0] / t[3], t[1] / t[3], t[2] / t[3]]; }); }
+    return C;
+  }
+  function toon(x, w, h, anime) {
+    const d = x.getImageData(0, 0, w, h), k0 = kuwahara(kuwahara(d.data, w, h, anime ? 3 : 4), w, h, 2);
+    const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h; const t = tmp.getContext('2d'); t.putImageData(new ImageData(k0, w, h), 0, 0);
+    const blurOf = (r, gray) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const z = c.getContext('2d'); z.filter = (gray ? 'grayscale(1) ' : '') + `blur(${r}px)`; z.drawImage(tmp, 0, 0); return z.getImageData(0, 0, w, h).data; };
+    const sm = blurOf(.9), b1 = blurOf(1, 1), b2 = blurOf(2.3, 1), o = d.data, thr = anime ? -9 : -5.5;
+    // cel-shading: warna (hue) asli dipertahankan, kecerahan dibuat bertingkat seperti kartun
+    const LV = [.16, .34, .52, .7, .86, .97], q = (v) => { let b = LV[0], bd = 9; for (const l of LV) { const dd = Math.abs(v - l); if (dd < bd) { bd = dd; b = l; } } return v * .25 + b * .75; };
+    for (let i = 0; i < o.length; i += 4) {
+      let r = sm[i] / 255, g2 = sm[i + 1] / 255, b = sm[i + 2] / 255;
+      if (!anime) { const mx = Math.max(r, g2, b), mn = Math.min(r, g2, b), v = mx; if (mx > 0) { const nv = q(v), sat = mx ? (mx - mn) / mx : 0, ns = Math.min(1, sat * 1.18), f = nv / mx; r *= f; g2 *= f; b *= f; const m2 = nv * (1 - ns); const sc2 = sat > 0 ? (nv - m2) / (nv - mn * f) : 0; if (sat > 0) { r = nv - (nv - r) * sc2; g2 = nv - (nv - g2) * sc2; b = nv - (nv - b) * sc2; } } }
+      const dog = b1[i] - b2[i]; if (dog < thr) { const k2 = Math.max(.1, 1 + (dog - thr) / 12); r *= k2; g2 *= k2; b *= k2; }
+      o[i] = r * 255; o[i + 1] = g2 * 255; o[i + 2] = b * 255;
+    }
+    x.putImageData(d, 0, 0);
+  }
   // ---------- partikel ----------
   let PT = [];
   function seed() { PT = []; const n = 70; for (let i = 0; i < n; i++) PT.push({ x: Math.random(), y: Math.random(), r: Math.random(), s: .3 + Math.random(), ph: Math.random() * 6.28, c: ['#ff4d6d', '#ffd166', '#06d6a0', '#4cc9f0', '#b388ff'][i % 5] }); }
