@@ -193,8 +193,10 @@ function tcView() {
   if (HTCTXT[selProd] == null) HTCTXT[selProd] = tcPromoText(selProd);
   const img = HTCIMG || (selProd == 'jtrading' ? '/promo/img/g-jt-layak.jpg' : '/promo/img/og.jpg'), mixed = sel.length && sel.some((g) => g.prod == 'jtrading') && sel.some((g) => g.prod != 'jtrading');
   return `<div style="margin-top:12px;border-top:1px solid var(--ln,#334155);padding-top:10px"><b>🔎 Grup prospek</b> <span class="chip ${HTC.on ? 'g' : ''}">${HTC.on ? 'Mencari terus tiap jam' : 'Berhenti'}</span> <small class="mu">${HTC.last ? 'terakhir ' + dstr(HTC.last) + ' ' + hm(HTC.last) : ''}</small>
-<div class="lfchs">${[['🔎 Ditemukan', n.total || 0], ['🔥 Prospek kuat', n.hot || 0], ['✅ Sudah gabung', n.gabung || 0], ['📣 Sudah dibagikan', n.shared || 0], ['🤖 Dipantau bot', HTC.bot || 0]].map(([k, v]) => `<div class="lfch on"><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+<div class="lfchs">${[['🔎 Ditemukan', n.total || 0], ['🔥 Prospek kuat', n.hot || 0], ['✅ Sudah gabung (dikonfirmasi)', n.gabung || 0], ['📣 Sudah dibagikan', n.shared || 0], ['🤖 Dipantau bot', HTC.bot || 0]].map(([k, v]) => `<div class="lfch on"><small>${k}</small><b>${v}</b></div>`).join('')}</div>
 <div class="row" style="margin-top:6px"><input id="tcu" placeholder="Tempel link grup t.me/… untuk dicek"><button class="gh" onclick="tcCheck(this)">Cek</button></div>
+<button class="gh pri" style="margin-top:8px;width:100%" onclick="tcNext()">👥 Gabung beruntun — buka grup terbaik yang belum digabung (${(HTC.list || []).filter((g) => g.st != 'gabung' && g.kind == 'grup').length})</button>
+<small class="mu" style="display:block">Telegram membuka grupnya → tekan <b>GABUNG</b> → kembali ke sini → konfirmasi → grup berikutnya terbuka. ±5 detik per grup.</small>
 <div class="wrap" style="margin-top:6px"><button class="gh" onclick="tcRun(this)">🔎 Cari grup sekarang</button><button class="gh ${HTC.on ? 'd' : ''}" onclick="tcOn(${!HTC.on})">${HTC.on ? '⏸ Hentikan pencarian otomatis' : '▶ Jalankan pencarian otomatis'}</button></div>
 <div class="cd" style="margin:10px 0;padding:10px"><b>📣 Bagikan promo ke grup terpilih</b>
 <small class="mu" style="display:block">Centang grup di bawah → periksa teks & flyer → tekan Bagikan. Menu Bagikan HP terbuka: pilih <b>Telegram</b>, centang grup-grup yang sama di Telegram, lalu Kirim — satu kali kirim ke banyak grup.</small>
@@ -231,7 +233,23 @@ async function tcShareSel(btn) {
   if (shared) { try { await haApi('/api/admin/tgcand/shared', { method: 'POST', body: hubJ({ urls: sel.map((g) => g.url) }) }); toast(`📣 Dicatat: dibagikan ke ${sel.length} grup`, 4000); HTCSEL.clear(); HTC = null; } catch (e) { toast(e.message); } }
   R();
 }
-function tcJoin(url) { try { fetch('/api/admin/tgcand/st', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + HT }, body: hubJ({ url, st: 'gabung' }) }); } catch (e) { } setTimeout(() => { HTC = null; if (MODE == 'ha' && HA.tab == 'agent') R(); }, 1500); }
+// Bergabung tetap ditekan sendiri di Telegram (aturan Telegram); status "Sudah gabung" hanya dicatat setelah Anda konfirmasi.
+function tcJoin(url) { try { sessionStorage.setItem('tcPend', url); } catch (e) { } }
+function tcNext() {
+  const L = (HTC.list || []).filter((g) => g.st != 'gabung' && g.kind == 'grup').sort((a, b) => b.score - a.score);
+  if (!L.length) { toast('Semua grup prospek sudah Anda gabungi 👍', 4000); return; }
+  const g = L[0]; tcJoin(g.url); window.open(g.url, '_blank');
+}
+function tcAsk() {
+  let url = ''; try { url = sessionStorage.getItem('tcPend') || ''; sessionStorage.removeItem('tcPend'); } catch (e) { }
+  if (!url || !HTC) return; const g = (HTC.list || []).find((x) => x.url == url); if (!g) return;
+  const left = (HTC.list || []).filter((x) => x.st != 'gabung' && x.kind == 'grup' && x.url != url).length;
+  const m = modal(`<h3>Sudah bergabung?</h3><p style="margin:0"><b>${esc(g.title)}</b></p><small class="mu">Tekan <b>Ya</b> hanya bila tombol GABUNG di Telegram sudah ditekan dan grupnya muncul di daftar obrolan.</small>
+<div class="wrap" style="margin-top:10px"><button class="gh pri" id="tcy">✅ Ya, sudah gabung</button><button class="gh" id="tcn">Belum</button></div>${left ? `<button class="gh" style="margin-top:6px;width:100%" id="tcx">✅ Ya & buka grup berikutnya (${left} lagi)</button>` : ''}`);
+  const done = async (next) => { m.close(); try { await haApi('/api/admin/tgcand/st', { method: 'POST', body: hubJ({ url, st: 'gabung' }) }); g.st = 'gabung'; toast('✓ Dicatat: sudah gabung', 2500); } catch (e) { toast(e.message); } if (next) tcNext(); R(); };
+  m.querySelector('#tcy').onclick = () => done(false); m.querySelector('#tcn').onclick = () => m.close(); const x = m.querySelector('#tcx'); if (x) x.onclick = () => done(true);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState == 'visible') setTimeout(tcAsk, 400); });
 async function tcCheck(b) { const u = $('#tcu').value.trim(); if (!u) return; busy(b, async () => { try { const r = await haApi('/api/admin/tgcand', { method: 'POST', body: hubJ({ url: u }) }); toast(`${r.title}: ${r.kind}, ${r.members} ${r.kind == 'channel' ? 'pelanggan' : 'anggota'}, skor ${r.score}`, 6000); HTC = null; R(); } catch (e) { toast(e.message, 6000); } }); }
 async function tcRun(b) { busy(b, async () => { try { const r = await haApi('/api/admin/tgcand/run', { method: 'POST', body: '{}' }); toast(`Dicek ${r.checked || 0} grup, ${r.found || 0} prospek baru`, 6000); HTC = null; R(); } catch (e) { toast(e.message); } }); }
 async function tcSt(url, st, quiet) { try { await haApi('/api/admin/tgcand/st', { method: 'POST', body: hubJ({ url, st }) }); if (!quiet) { HTC = null; R(); } else setTimeout(() => { HTC = null; R(); }, 800); } catch (e) { toast(e.message); } }
