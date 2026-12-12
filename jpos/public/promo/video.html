@@ -80,6 +80,7 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
     <div class="panel" id="ctl">
       <h3>① Foto Anda</h3>
       <div class="drop" id="drop"><div class="ic">🖼️</div><b>Ketuk untuk pilih foto</b><small>atau tarik foto ke sini · JPG/PNG · foto jelas & tidak buram hasilnya paling bagus</small><input type="file" id="file" accept="image/*" hidden></div>
+      <p class="note" id="faceSt">😀 Foto wajah? AI otomatis membaca wajah: mulut bergerak mengikuti suara, mata berkedip, kepala & alis bergerak sesuai kata, plus stiker gerakan (mis. "tiga" → 🤟3).</p>
       <h3>② Jenis video</h3>
       <div class="seg two" id="mode"><button data-v="produk" class="a">🛍️ Iklan produk<small>gaya iklan TV</small></button><button data-v="tren">🤳 Wajah / karakter<small>video tren & bicara</small></button></div>
       <div class="chk" id="consentBox" hidden><input type="checkbox" id="consent"><span>Foto ini milik saya atau saya punya izin dari orang di foto. Saya tidak memakai foto tokoh publik/orang lain tanpa izin, dan video tidak untuk menipu atau menghina.</span></div>
@@ -162,7 +163,7 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
   function load(f) {
     if (!/^image\//.test(f.type)) return toast('Pilih file gambar (JPG/PNG)');
     const url = URL.createObjectURL(f), im = new Image();
-    im.onload = () => { S.img = im; S.url = url; DEP = null; if (S.d3) depthRun(); drop.querySelector('b').textContent = '✓ Foto siap — ketuk untuk ganti'; drop.querySelector('.ic').innerHTML = `<img src="${url}" style="height:64px;border-radius:10px;margin:0 auto">`; $('#ph').hidden = true; $('#vid').hidden = true; cv.hidden = false; $('#playBtn').disabled = false; $('#mkBtn').disabled = false; bake(); drawStill(); track('foto'); };
+    im.onload = () => { S.img = im; S.url = url; DEP = null; FACE = null; MOUTH = 0; if (S.d3) depthRun(); setTimeout(faceRun, 50); drop.querySelector('b').textContent = '✓ Foto siap — ketuk untuk ganti'; drop.querySelector('.ic').innerHTML = `<img src="${url}" style="height:64px;border-radius:10px;margin:0 auto">`; $('#ph').hidden = true; $('#vid').hidden = true; cv.hidden = false; $('#playBtn').disabled = false; $('#mkBtn').disabled = false; bake(); drawStill(); track('foto'); };
     im.onerror = () => toast('Foto tidak bisa dibaca, coba foto lain'); im.src = url;
   }
   // ---------- gaya: foto diolah sekali ----------
@@ -220,6 +221,93 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
   }
 
   // ---------- 3D AI: peta kedalaman (Depth Anything V2 Small, Apache-2.0) dihitung di browser, lalu paralaks WebGL ----------
+  // ---------- gerak-gerik & mimik dari isi teks: kata kunci → gerakan kepala, alis, dan stiker tangan/ekspresi pada detik kata itu diucapkan ----------
+  const NUMW = { satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, delapan: 8, sembilan: 9, sepuluh: 10 }, HANDN = ['', '☝️', '✌️', '🤟', '🖖', '🖐️', '🖐️☝️', '🖐️✌️', '🖐️🤟', '🖐️🖖', '🙌'];
+  const GKEY = [[/^(halo|hai|hallo|helo|assalamualaikum|selamat)$/, '👋', 'nod'], [/^(terima|makasih|thanks|trims)$/, '🙏', 'nod'], [/^(gratis|free|bonus|hadiah)$/, '🎁', 'up'], [/^(murah|hemat|diskon|promo|potongan|cashback)$/, '💸', 'up'], [/^(mantap|keren|bagus|top|enak|lezat|terbaik|berkualitas|recommended)$/, '👍', 'nod'], [/^(cepat|kilat|instan|langsung)$/, '⚡', 'up'], [/^(baru|new|terbaru)$/, '✨', 'up'], [/^(ayo|yuk|buruan|sekarang|pesan|order|beli|klik|follow|daftar)$/, '👉', 'point'], [/^(suka|cinta|sayang|love|favorit)$/, '❤️', 'tilt'], [/^(wow|luar|gila|amazing|mantul)$/, '😍', 'up'], [/^(haha|wkwk|lucu|ngakak)$/, '😂', 'tilt'], [/^(aman|terpercaya|garansi|resmi)$/, '🛡️', 'nod'], [/^(untung|cuan|laris|omzet)$/, '📈', 'up'], [/^(hp|android|aplikasi|online)$/, '📱', 'nod'], [/^(kasir|toko|usaha|jualan)$/, '🏪', 'nod']];
+  function gestOf(word) {
+    const w = word.toLowerCase().replace(/[^a-z0-9]/g, ''); if (!w) return null;
+    const n = NUMW[w] || (/^(10|[1-9])$/.test(w) ? +w : 0); if (n) return { emo: HANDN[n], num: n, kind: 'num' };
+    for (const [re, emo, kind] of GKEY) if (re.test(w)) return { emo, kind };
+    return null;
+  }
+  let GC = { key: '', list: [] };
+  function gestNow(t, D, endT) {
+    const lines = ($('#cap').value.split('\n').map((x) => x.trim()).filter(Boolean)); const L = lines.length ? lines : (S.voice ? voiceText() : []); if (!L.length) return null;
+    const key = L.join('|'); if (GC.key != key) { GC = { key, list: L.map((ln) => { const out = []; let pos = 0; ln.split(/\s+/).forEach((wd) => { const g0 = gestOf(wd); if (g0) out.push(Object.assign({ at: (pos + wd.length * .3) / Math.max(1, ln.length) }, g0)); pos += wd.length + 1; }); if (/\?\s*$/.test(ln)) out.push({ at: .55, emo: '🤔', kind: 'brow' }); else if (/!\s*$/.test(ln)) out.push({ at: .6, emo: '', kind: 'brow' }); return out; }) }; }
+    const CA = capAt(t, L, D, endT); if (!CA) return null; const fr = CA.lt / CA.len; let best = null;
+    GC.list[CA.i].forEach((g0) => { const age = (fr - g0.at) * CA.len; if (age >= -.05 && age < 1.25 && (!best || g0.at > best.at)) best = Object.assign({ age: Math.max(0, age) }, g0); });
+    return best;
+  }
+  function drawGest(G, fx, fy, fw) {
+    if (!G || !G.emo) return; const W = cv.width, H = cv.height, a = G.age, pop = a < .25 ? 1 - Math.pow(1 - a / .25, 3) * 1.0 + Math.sin(a / .25 * Math.PI) * .18 : 1, fade = clamp((1.25 - a) / .25, 0, 1);
+    const side = fx < W / 2 ? 1 : -1, x = clamp(fx + side * fw * 1.05, W * .16, W * .84), y = clamp(fy + fw * .35, H * .16, H * .7), R = Math.min(W, H) * .1;
+    g.save(); g.globalAlpha = fade; g.translate(x, y - (1 - fade) * 20); g.scale(pop, pop); g.rotate(Math.sin(a * 6) * .06);
+    g.fillStyle = 'rgba(255,255,255,.93)'; g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 18; g.beginPath(); g.arc(0, 0, R, 0, 7); g.fill(); g.shadowColor = 'transparent';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${G.emo.length > 3 ? R * .7 : R * 1.05}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.fillText(G.emo, 0, G.num ? -R * .12 : R * .05);
+    if (G.num) { g.font = `900 ${R * .62}px "Plus Jakarta Sans",sans-serif`; g.fillStyle = '#6d28d9'; g.fillText(String(G.num), R * .62, R * .62); }
+    g.restore();
+  }
+  // ---------- foto bicara: AI membaca wajah (MediaPipe, gratis, jalan di HP) lalu mulut & mata digerakkan mengikuti suara ----------
+  let FACE = null, FLM = null, TK = null, TKX = null, MOUTH = 0, BROW = 0;
+  async function faceRun() {
+    FACE = null; if (!S.img) return; const im = S.img, st = $('#faceSt');
+    try {
+      if (st) st.textContent = '🔎 Membaca wajah di foto…';
+      if (!FLM) {
+        const V = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+        const fs = await V.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+        FLM = await V.FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task', delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 1 });
+      }
+      const c = document.createElement('canvas'), sc = Math.min(1, 1280 / Math.max(im.width, im.height)); c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      const r = FLM.detect(c), L = r && r.faceLandmarks && r.faceLandmarks[0];
+      if (S.img !== im) return;
+      if (!L) { if (st) st.textContent = 'Tidak ada wajah terdeteksi — video memakai gerak kamera biasa'; drawStill(); return; }
+      const P = (i) => [L[i].x, L[i].y];
+      FACE = { lc: P(61), rc: P(291), up: P(13), lo: P(14), ulo: P(0), llo: P(17), chin: P(152), nose: P(1), eL: [P(159), P(145), P(33), P(133)], eR: [P(386), P(374), P(362), P(263)], ar: im.width / im.height };
+      $('#consentBox').hidden = false;
+      if (st) st.textContent = '😀 Wajah terdeteksi — mulut bergerak mengikuti suara & mata berkedip. Pilih suara di langkah ③';
+      track('wajah'); toast('😀 Wajah terdeteksi — mulut akan bergerak mengikuti suara', 3500); drawStill();
+    } catch (e) { FACE = null; if (st) st.textContent = 'Pembaca wajah gagal dimuat (' + String(e.message || e).slice(0, 60) + ') — video tetap bisa dibuat'; }
+  }
+  // gambar segitiga sumber → segitiga tujuan (warp affine)
+  function tri(x, img, s0, s1, s2, d0, d1, d2) {
+    const ax = d0[0], ay = d0[1], cx0 = (d0[0] + d1[0] + d2[0]) / 3, cy0 = (d0[1] + d1[1] + d2[1]) / 3, gr = (p) => { const dx = p[0] - cx0, dy = p[1] - cy0, l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 1.8, p[1] + dy / l * 1.8]; };
+    const e0 = gr(d0), e1 = gr(d1), e2 = gr(d2);
+    const den = (s1[0] - s0[0]) * (s2[1] - s0[1]) - (s2[0] - s0[0]) * (s1[1] - s0[1]); if (Math.abs(den) < 1e-6) return;
+    const a = ((d1[0] - ax) * (s2[1] - s0[1]) - (d2[0] - ax) * (s1[1] - s0[1])) / den, b = ((d1[1] - ay) * (s2[1] - s0[1]) - (d2[1] - ay) * (s1[1] - s0[1])) / den;
+    const c = ((d2[0] - ax) * (s1[0] - s0[0]) - (d1[0] - ax) * (s2[0] - s0[0])) / den, d = ((d2[1] - ay) * (s1[0] - s0[0]) - (d1[1] - ay) * (s2[0] - s0[0])) / den;
+    x.save(); x.beginPath(); x.moveTo(e0[0], e0[1]); x.lineTo(e1[0], e1[1]); x.lineTo(e2[0], e2[1]); x.closePath(); x.clip();
+    x.transform(a, b, c, d, ax - a * s0[0] - c * s0[1], ay - b * s0[0] - d * s0[1]); x.drawImage(img, 0, 0); x.restore();
+  }
+  function talk(t, amp) {
+    if (!FACE || !ST) return ST; const w = ST.width, h = ST.height;
+    if (!TK || TK.width != w || TK.height != h) { TK = document.createElement('canvas'); TK.width = w; TK.height = h; TKX = TK.getContext('2d'); }
+    const x = TKX, F = FACE, P = (q) => [q[0] * w, q[1] * h]; x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(ST, 0, 0);
+    const lc = P(F.lc), rc = P(F.rc), up = P(F.up), lo = P(F.lo), chin = P(F.chin);
+    // sumbu wajah (ikut kemiringan kepala)
+    const ux = (rc[0] - lc[0]), uy = (rc[1] - lc[1]), mw = Math.hypot(ux, uy) || 1, U = [ux / mw, uy / mw], N = [-U[1], U[0]];
+    const C = [(lc[0] + rc[0] + up[0] + lo[0]) / 4, (lc[1] + rc[1] + up[1] + lo[1]) / 4], jaw = Math.max(mw * .6, (chin[0] - C[0]) * N[0] + (chin[1] - C[1]) * N[1]);
+    const W2 = (u, v) => [C[0] + U[0] * u + N[0] * v, C[1] + U[1] * u + N[1] * v];
+    // bukaan mulut dari suara, dengan sedikit variasi bentuk agar tidak monoton
+    const target = Math.min(1, amp * 2.6); MOUTH += (target - MOUTH) * (target > MOUTH ? .55 : .35);
+    const open = MOUTH * mw * .32 * (.85 + .15 * Math.sin(t * 17)), hw = mw / 2;
+    // mata berkedip
+    const bl = (() => { const k = (t + .7) % 3.4; return k < .16 ? Math.sin(k / .16 * Math.PI) : 0; })();
+    if (bl > .02) [F.eL, F.eR].forEach((E) => { const a = P(E[0]), b = P(E[1]), c1 = P(E[2]), c2 = P(E[3]), ew = Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) * 1.25, eh = Math.max(4, Math.hypot(b[0] - a[0], b[1] - a[1])), mx = (c1[0] + c2[0]) / 2, my = (a[1] + b[1]) / 2;
+      const sy = a[1] - eh * 1.4, dh = (eh * 1.4) + eh * 1.2 * bl; x.save(); x.beginPath(); x.ellipse(mx, my, ew / 2, eh * 1.6, Math.atan2(c2[1] - c1[1], c2[0] - c1[0]), 0, 7); x.clip(); x.drawImage(ST, mx - ew / 2, sy, ew, eh * 1.4, mx - ew / 2, sy, ew, dh); x.restore(); });
+    if (BROW > .03) [F.eL, F.eR].forEach((E) => { const a = P(E[0]), c1 = P(E[2]), c2 = P(E[3]), ew = Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) * 1.5, mx = (c1[0] + c2[0]) / 2, top = a[1] - ew * .75, bh = ew * .55, lift = ew * .1 * BROW;
+      x.save(); x.beginPath(); x.ellipse(mx, top + bh / 2, ew * .62, bh * .85, 0, 0, 7); x.clip(); x.drawImage(ST, mx - ew / 2, top, ew, bh + lift, mx - ew / 2, top - lift, ew, bh + lift); x.restore(); });
+    if (open < .6) return TK;
+    // rongga mulut (gelap + kilau gigi atas)
+    const lens = (k) => { x.beginPath(); for (let i = 0; i <= 16; i++) { const u = -hw + i / 16 * mw, q = W2(u, 0); i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); } for (let i = 16; i >= 0; i--) { const u = -hw + i / 16 * mw, f = Math.pow(Math.max(0, 1 - (u / hw) ** 2), .9), q = W2(u, open * f * k); x.lineTo(q[0], q[1]); } x.closePath(); };
+    x.save(); lens(1.02); x.fillStyle = '#2b0d0e'; x.fill(); x.clip(); const tq = W2(0, 0); x.translate(tq[0], tq[1]); x.rotate(Math.atan2(U[1], U[0])); x.fillStyle = 'rgba(245,240,232,.85)'; x.fillRect(-hw * .62, -1, hw * 1.24, Math.min(open * .32, mw * .07)); const gq = x.createLinearGradient(0, 0, 0, open); gq.addColorStop(.4, 'rgba(0,0,0,0)'); gq.addColorStop(1, 'rgba(120,40,45,.55)'); x.fillStyle = gq; x.fillRect(-hw, 0, mw, open); x.restore();
+    // bibir bawah, dagu & leher turun mengikuti rahang (grid segitiga)
+    const disp = (u, v) => { if (v <= 0) return 0; const spread = hw * (1.05 + .9 * Math.min(1, v / jaw)), hx = Math.max(0, 1 - (u / spread) ** 2), vy = v <= jaw ? 1 : Math.max(0, 1 - (v - jaw) / (jaw * .7)); return open * Math.pow(hx, .9) * (vy * vy * (3 - 2 * vy)); };
+    const nu = 12, nv = 10, u0 = -mw * 1.15, u1 = mw * 1.15, v1 = jaw * 1.75, Sg = [], Dg = [];
+    for (let j = 0; j <= nv; j++) { const v = (j / nv) * v1; for (let i = 0; i <= nu; i++) { const u = u0 + (u1 - u0) * i / nu; Sg.push(W2(u, v)); Dg.push(W2(u, v + disp(u, v))); } }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1; tri(x, ST, Sg[a], Sg[b], Sg[d], Dg[a], Dg[b], Dg[d]); tri(x, ST, Sg[a], Sg[d], Sg[c], Dg[a], Dg[d], Dg[c]); }
+    return TK;
+  }
   let DEP = null, DPIPE = null, GLR = null;
   async function depthRun() {
     if (!S.img) return; const b = $('#d3Btn'), st = $('#d3St'); b.classList.add('busy');
@@ -283,8 +371,10 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
       case 'kenburns': s = 1.06 + .16 * p; tx = (p - .5) * .08 * W; ty = (p - .5) * -.06 * H; break;
       case 'putar': sx = Math.cos(Math.sin(t * 1.1) * .5); s = 1.06; break;
     }
+    const GZ = gestNow(t, D, endT); if (GZ) { const a = GZ.age, k = Math.max(0, 1 - a / 1.1); if (GZ.kind == 'nod' || GZ.kind == 'num') ty += Math.sin(a * Math.PI * 3) * H * .007 * k; if (GZ.kind == 'tilt') rot += Math.sin(a * Math.PI) * .035 * k; if (GZ.kind == 'up' || GZ.kind == 'brow') { s += .03 * Math.sin(Math.min(1, a / .5) * Math.PI / 2) * k; ty -= H * .006 * k; } if (GZ.kind == 'point') tx += Math.sin(a * Math.PI * 2) * W * .008 * k; }
+    BROW = GZ && (GZ.kind == 'brow' || GZ.kind == 'up' || GZ.kind == 'num') ? Math.sin(Math.min(1, GZ.age / .25) * Math.PI / 2) * Math.max(0, 1 - GZ.age / 1.2) : 0;
     let SRC = ST; if (S.d3 && DEP) { const r3 = render3d(t, p, beat); if (r3) { SRC = r3; s = 1.04; tx = 0; ty = 0; rot = 0; sx = 1; } }
-    if (S.voice && SRC === ST) { s += AMP * .05; ty -= AMP * .012 * H; }
+    if (FACE && SRC === ST) { SRC = talk(t, S.voice ? AMP : 0); if (S.voice) s += AMP * .015; } else if (S.voice && SRC === ST) { s += AMP * .05; ty -= AMP * .012 * H; }
     const intro = clamp(t / .7, 0, 1), dw = iw * base * s, dh = ih * base * s;
     g.save(); g.translate(W / 2 + tx, (prod ? H * .47 : H / 2) + ty); g.rotate(rot); g.scale(sx * (prod ? .9 + .1 * ease(intro) : 1), 1); g.globalAlpha = prod ? ease(intro) : 1;
     if (prod) { g.shadowColor = '#000a'; g.shadowBlur = 50; g.shadowOffsetY = 26; }
@@ -292,6 +382,7 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
     if (prod) { g.fillStyle = '#000'; g.fill(); g.shadowColor = 'transparent'; } g.save(); g.clip(); g.drawImage(SRC, -dw / 2, -dh / 2, dw, dh);
     if (S.fx.has('kilau')) { const k = ((t * .45) % 1.6) - .3, gr = g.createLinearGradient(-dw / 2 + k * dw * 1.4 - dw * .3, -dh / 2, -dw / 2 + k * dw * 1.4, dh / 2); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, 'rgba(255,255,255,.38)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.globalCompositeOperation = 'overlay'; g.fillStyle = gr; g.fillRect(-dw / 2, -dh / 2, dw, dh); g.globalCompositeOperation = 'source-over'; }
     g.restore(); g.restore();
+    if (GZ && GZ.emo) { let fx = W * .5, fy = H * .4, fw = W * .2; if (FACE) { const cxF = (FACE ? FACE.nose[0] : .5) * iw, cyF = (FACE ? FACE.nose[1] : .4) * ih; fx = W / 2 + tx + (cxF - iw / 2) * base * s; fy = (prod ? H * .47 : H / 2) + ty + (cyF - ih / 2) * base * s; fw = Math.abs(FACE.rc[0] - FACE.lc[0]) * iw * base * s * 2.2; } drawGest(GZ, fx, fy, fw); }
     if (prod) { const gl = g.createRadialGradient(W / 2, H * .44, 10, W / 2, H * .44, W * .7); gl.addColorStop(0, 'rgba(255,255,255,.07)'); gl.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gl; g.fillRect(0, 0, W, H); }
     // efek
     g.globalAlpha = 1;
@@ -320,6 +411,7 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
     // tanda kecil
     g.globalAlpha = .85; g.font = `700 ${Math.round(Math.min(W, H) * .026)}px "Plus Jakarta Sans",sans-serif`; g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.fillStyle = 'rgba(0,0,0,.45)'; const wm = 'Dibuat dengan AI · HomeTech', mw = g.measureText(wm).width; g.fillRect(W - mw - 26, H - 46, mw + 16, 30); g.fillStyle = '#fff'; g.fillText(wm, W - 18, H - 24); g.globalAlpha = 1;
   }
+  if (/[?&]dbg/.test(location.search)) window.VDBG = { S, frame: (t, amp) => { AMP = amp; MOUTH = Math.min(1, amp * 2.6); frame(t); }, face: () => FACE };
   function drawStill() { if (!S.img || playing) return; frame(Math.min(2.2, S.dur / 3)); }
   ['t1', 't2', 't3', 'cap', 'pname'].forEach((id) => $('#' + id).addEventListener('input', () => drawStill()));
   // ---------- musik (dibuat langsung, bebas hak cipta) ----------
@@ -419,7 +511,7 @@ html[data-lay=m] .cvw canvas,html[data-lay=m] .cvw video{max-height:58vh}
       raf = requestAnimationFrame(step);
     });
   }
-  const okConsent = () => { if (S.mode == 'tren' && !$('#consent').checked) { toast('Centang dulu pernyataan izin foto di langkah ②', 4500); $('#consentBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); return false; } return true; };
+  const okConsent = () => { if ((S.mode == 'tren' || FACE) && !$('#consent').checked) { toast('Centang dulu pernyataan izin foto di langkah ②', 4500); $('#consentBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); return false; } return true; };
   $('#playBtn').onclick = async () => { if (playing || !S.img) return; $('#vid').hidden = true; cv.hidden = false; await run(false); track('pratinjau'); };
   $('#mkBtn').onclick = async () => {
     if (playing || !S.img || !okConsent()) return;
