@@ -3,11 +3,11 @@
 //   yang diisi Head Admin, versi aplikasi) → kalau datanya tidak ada, AI bilang tidak tahu & meneruskan ke tim (tidak mengarang).
 // - Menjual: rekomendasi produk, estimasi biaya dihitung SERVER (bukan oleh AI), arahkan ke form pesan / WhatsApp sales.
 // - Eskalasi: kasus sensitif/negosiasi → riwayat dirangkum AI, diteruskan ke Head Admin; AI diam selama manusia menangani.
-import { PRODS } from './agent.js';
+import { PRODS, aiRun } from './agent.js';
 export const CSSCHEMA = [
   "CREATE TABLE IF NOT EXISTS cs_esc(cid TEXT PRIMARY KEY,t INTEGER,reason TEXT,summary TEXT,phone TEXT,name TEXT,st TEXT DEFAULT 'baru',upd INTEGER)",
 ];
-const MODEL = '@cf/meta/llama-3.1-8b-instruct', clip = (s, n) => String(s == null ? '' : s).slice(0, n);
+const MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast'], clip = (s, n) => String(s == null ? '' : s).slice(0, n);
 const MONTHS = [1, 3, 6, 12], rp = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID');
 // pemicu eskalasi pasti (tanpa menunggu AI): marah, uang kembali, tuduhan, hukum, nego harga, data hilang, minta orang
 const ESC_RX = /(refund|uang (saya )?kembali|balikin (duit|uang)|kecewa|marah|kesal|penipu|nipu|tipu|scam|lapor(kan)? (polisi|ke)|pengacara|somasi|hukum|data (saya )?hilang|hilang semua|\brugi\b|\bnego(siasi)?\b|\btawar\b|diskon (khusus|besar)|harga (khusus|spesial|teman)|kontrak|invoice perusahaan|tender|bicara (dengan|sama) (orang|admin|manusia|cs)|minta (admin|manusia|cs)|admin dong|cs dong)/i;
@@ -42,7 +42,7 @@ export function csEstimate(text, pk) {
 async function aiSummary(env, hist) {
   const conv = hist.map((m) => (m.who == 'v' ? 'Pelanggan: ' : m.who == 'a' ? 'Admin: ' : 'AI: ') + m.txt).join('\n').slice(-5000);
   if (!env.AI) return clip(hist.filter((m) => m.who == 'v').map((m) => m.txt).join(' / '), 600);
-  try { const r = await env.AI.run(MODEL, { messages: [{ role: 'system', content: 'Rangkum percakapan customer service ini untuk agen manusia dalam bahasa Indonesia, maks 5 poin singkat: siapa pelanggan & kontaknya (jika ada), produk/kebutuhan, masalah/keluhan utama, apa yang sudah dijawab, apa yang harus dilakukan agen berikutnya.' }, { role: 'user', content: conv }], max_tokens: 300, temperature: 0.2 }); return clip(r && r.response, 1500) || clip(conv, 600); } catch (e) { return clip(conv, 600); }
+  try { const r = await aiRun(env, MODELS, { messages: [{ role: 'system', content: 'Rangkum percakapan customer service ini untuk agen manusia dalam bahasa Indonesia, maks 5 poin singkat: siapa pelanggan & kontaknya (jika ada), produk/kebutuhan, masalah/keluhan utama, apa yang sudah dijawab, apa yang harus dilakukan agen berikutnya.' }, { role: 'user', content: conv }], max_tokens: 300, temperature: 0.2 }); return clip(r, 1500) || clip(conv, 600); } catch (e) { return clip(conv, 600); }
 }
 async function escalate(env, cid, reason, hist, name) {
   const phone = ((hist.filter((m) => m.who == 'v').map((m) => m.txt).join(' ').match(/(?:\+?62|0)8\d{7,12}/) || [])[0] || '');
@@ -87,8 +87,7 @@ ${ctx}`;
   for (const m of hist.slice(-10)) msgs.push({ role: m.who == 'v' ? 'user' : 'assistant', content: clip(m.txt, 600) });
   if (!hist.length || hist[hist.length - 1].txt !== txt) msgs.push({ role: 'user', content: txt });
   try {
-    const out = await env.AI.run(MODEL, { messages: msgs, max_tokens: 380, temperature: 0.25 });
-    const raw = String(out && out.response || ''), mm = raw.match(/\{[\s\S]*\}/);
+    const raw = await aiRun(env, MODELS, { messages: msgs, max_tokens: 380, temperature: 0.25 }), mm = raw.match(/\{[\s\S]*\}/);
     let j; try { j = mm ? JSON.parse(mm[0]) : null; } catch (e) { j = null; }
     let ans = clip(j ? j.jawab : raw.replace(/\{[\s\S]*\}/, ''), 900).trim();
     // pengaman zero-hallucination: angka rupiah di jawaban harus ada di konteks resmi

@@ -8,7 +8,13 @@ export const ASCHEMA = [
   'CREATE TABLE IF NOT EXISTS agent_runs(id INTEGER PRIMARY KEY AUTOINCREMENT,t INTEGER,how TEXT,seen INTEGER,added INTEGER,ai INTEGER,err TEXT)',
 ];
 const DAY = 864e5, clip = (s, n) => String(s == null ? '' : s).slice(0, n);
-const MODEL = '@cf/meta/llama-3.1-8b-instruct';
+const MODELS = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
+// model aktif Workers AI (model lama dihentikan 30 Mei 2026); dicoba berurutan bila satu gagal
+export async function aiRun(env, models, input) {
+  let err; for (const m of models) { try { const o = await env.AI.run(m, input); const r = o && (o.response != null ? o.response : o.result && o.result.response); return typeof r == 'string' ? r : JSON.stringify(r || ''); } catch (e) { err = e; } }
+  throw err || new Error('AI gagal');
+}
+
 // katalog produk HomeTech — kata kunci dipakai saringan cepat & petunjuk untuk AI
 export const PRODS = {
   jpos: { n: 'J-POS', d: 'aplikasi kasir & stok untuk toko retail, grosir, trader dan distributor (sales kanvas, piutang, akuntansi otomatis, offline)', k: ['kasir', 'pos', 'point of sale', 'stok', 'stock', 'inventory', 'gudang', 'toko', 'grosir', 'retail', 'minimarket', 'distributor', 'sales kanvas', 'kanvas', 'piutang', 'pembukuan', 'struk', 'barcode'] },
@@ -45,8 +51,8 @@ async function aiJudge(env, text, ctx, origin) {
   const cat = Object.entries(PRODS).map(([id, p]) => `- ${id}: ${p.n} — ${p.d}`).join('\n');
   const sys = `Kamu analis penjualan HomeTech (software house Indonesia). Produk:\n${cat}\nTugas: baca teks dari internet/website lalu nilai apakah PENULISNYA sedang mencari/butuh solusi yang bisa dipenuhi produk kami (calon pembeli). Penjual, iklan, lowongan, berita dan artikel = skor rendah.\nBalas HANYA JSON satu baris: {"prod":"<id produk atau none>","score":<0-100 peluang jadi pembeli>,"intent":"cari|tanya|keluhan|iklan|berita|lain","ringkas":"<ringkasan kebutuhan maks 20 kata>","pesan":"<balasan ramah bahasa Indonesia maks 300 karakter, tidak memaksa, sebut produk yang relevan, sertakan tautan LINK>"}`;
   try {
-    const out = await env.AI.run(MODEL, { messages: [{ role: 'system', content: sys }, { role: 'user', content: `Sumber: ${ctx.src}${ctx.name ? '\nNama: ' + ctx.name : ''}\nTeks:\n${clip(text, 1500)}` }], max_tokens: 320, temperature: 0.2 });
-    const raw = String(out && (out.response || out.result && out.result.response) || ''), m = raw.match(/\{[\s\S]*\}/);
+    const raw = await aiRun(env, MODELS, { messages: [{ role: 'system', content: sys }, { role: 'user', content: `Sumber: ${ctx.src}${ctx.name ? '\nNama: ' + ctx.name : ''}\nTeks:\n${clip(text, 1500)}` }], max_tokens: 320, temperature: 0.2 });
+    const m = raw.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('bukan JSON');
     const j = JSON.parse(m[0]), prod = PRODS[j.prod] ? j.prod : (j.prod == 'none' ? (r.score >= 50 ? r.prod : 'none') : r.prod);
     const score = Math.max(0, Math.min(100, Math.round(+j.score || 0)));
