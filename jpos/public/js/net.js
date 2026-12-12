@@ -17,7 +17,7 @@ async function api(path, opt = {}, token, again) {
   const h = { 'Content-Type': 'application/json' }, tk = token === undefined ? TK() : token;
   if (tk) h.Authorization = 'Bearer ' + tk;
   let r;
-  try { r = await fetch(AP + path, { ...opt, headers: h, signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined }); }
+  try { r = await fetch(AP + path, { ...opt, headers: h, signal: AbortSignal.timeout ? AbortSignal.timeout(opt.ms || 25000) : undefined }); }
   catch (e) { if (!again && navigator.onLine !== false && (await apiSwitch())) return api(path, opt, token, 1); const er = new Error('Tidak bisa terhubung ke server'); er.net = true; throw er; }
   const ct = r.headers.get('content-type') || '';
   if (r.status == 404 && !/json/.test(ct) && !again && (await apiSwitch())) return api(path, opt, token, 1);

@@ -46,9 +46,23 @@ export async function gemAdmin(x) {
     return J({ ok: 1 });
   }
   if (p == '/api/admin/gemini/test' && M == 'POST') {
-    const C2 = await (async () => { const r = {}; (await env.DB.prepare('SELECT k,v FROM cfg').all()).results.forEach((x2) => (r[x2.k] = x2.v)); return r; })(), out = {};
-    try { out.chat = (await gemChat(env, C2, [{ role: 'user', content: 'Jawab satu kalimat: halo, kamu siap jadi CS HomeTech?' }], 60)).slice(0, 160); out.chatModel = OKCHAT; } catch (e) { out.chatErr = e.message; }
-    try { const a = await gemTTS(env, C2, 'Halo, ini suara AI HomeTech.', 'cewek'); out.tts = 'ok'; out.ttsModel = a.model; out.ttsKB = Math.round(a.pcm.length * .75 / 1024); } catch (e) { out.ttsErr = e.message; }
+    const C2 = await (async () => { const r = {}; (await env.DB.prepare('SELECT k,v FROM cfg').all()).results.forEach((x2) => (r[x2.k] = x2.v)); return r; })(), out = {}, key = gemKey(env, C2);
+    if (!key) return J({ keyErr: 'Belum ada API key' });
+    // 1) cek kunci lewat daftar model (cepat, tidak memakai kuota)
+    try {
+      let r = await fetch(API.replace(/\/$/, '') + '?pageSize=200', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) r = await fetch(API.replace(/\/$/, '') + '?pageSize=200&key=' + encodeURIComponent(key), { signal: AbortSignal.timeout(8000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) out.keyErr = (j.error && j.error.message || 'HTTP ' + r.status).slice(0, 200);
+      else { const ids = (j.models || []).map((m) => String(m.name || '').replace('models/', '')); out.key = 'ok'; out.models = ids.length; const tts = ids.filter((m) => /tts/i.test(m)); if (tts.length) { TTS_MODELS.unshift(...tts.filter((m) => !TTS_MODELS.includes(m)).slice(0, 2)); OKTTS = TTS_MODELS.find((m) => tts.includes(m)) || tts[0]; } out.ttsAvail = tts.slice(0, 4); const ch = CHAT_MODELS.find((m) => ids.includes(m)); if (ch) OKCHAT = ch; }
+    } catch (e) { out.keyErr = 'Google tidak merespons (' + e.message + ')'; }
+    if (out.keyErr) return J(out);
+    // 2) tes chat & suara bersamaan, maksimal ±18 detik agar tidak melewati batas waktu browser
+    const lim = (pr) => Promise.race([pr, new Promise((_, rj) => setTimeout(() => rj(new Error('Google lambat merespons — coba tes lagi sebentar')), 18000))]);
+    await Promise.all([
+      lim(gemChat(env, C2, [{ role: 'user', content: 'Jawab satu kalimat: halo, kamu siap jadi CS HomeTech?' }], 60)).then((t) => { out.chat = t.slice(0, 160); out.chatModel = OKCHAT; }, (e) => { out.chatErr = e.message; }),
+      lim(gemTTS(env, C2, 'Halo, ini suara AI HomeTech.', 'cewek')).then((a) => { out.tts = 'ok'; out.ttsModel = a.model; out.ttsKB = Math.round(a.pcm.length * .75 / 1024); }, (e) => { out.ttsErr = e.message; })
+    ]);
     return J(out);
   }
   return null;
