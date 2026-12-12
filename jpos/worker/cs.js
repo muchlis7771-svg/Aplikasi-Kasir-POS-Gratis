@@ -97,14 +97,14 @@ ${ctx}`;
     if (bad || !ans) { ans = est ? `Estimasinya: paket ${est.n} ${est.months} bulan = ${rp(est.total)} (${rp(est.per)}/bulan). Mau saya bantu proses pemesanannya? Boleh tulis nama & nomor WhatsApp Anda 🙏` : 'Untuk harga resmi paket J-POS:\n' + priceTable(pk) + '\nMau saya bantu pilihkan yang paling pas? Ceritakan jenis usaha & jumlah pengguna 🙏'; }
     if (j && j.eskalasi && S.esc) { await escalate(env, cid, j.alasan || 'AI meminta bantuan manusia', [...hist, { who: 'b', txt: ans, t: now }], name); ans += '\n\n(Percakapan ini sudah saya teruskan ke tim kami beserta ringkasannya, admin akan melanjutkan di sini.)'; }
     return ans;
-  } catch (e) { return null; }
+  } catch (e) { try { await env.DB.prepare('INSERT INTO cfg(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('cs_err', new Date().toISOString().slice(0, 16) + ' ' + clip(e && e.message, 200)).run(); } catch (e2) { } return null; }
 }
 export async function csAdmin(x) {
   const { env, p, M, b, J, C, cfgSet, origin } = x;
   if (p == '/api/admin/cs' && M == 'GET') {
     const esc = (await env.DB.prepare("SELECT * FROM cs_esc ORDER BY CASE st WHEN 'baru' THEN 0 ELSE 1 END, upd DESC LIMIT 100").all()).results;
     const n = await env.DB.prepare("SELECT (SELECT COUNT(DISTINCT cid) FROM wchat WHERE t>?) conv,(SELECT COUNT(*) FROM wchat WHERE who='b' AND t>?) ai,(SELECT COUNT(*) FROM cs_esc WHERE st='baru') esc").bind(Date.now() - 7 * 864e5, Date.now() - 7 * 864e5).first();
-    return J({ cfg: csCfg(C), esc, n, ai: !!env.AI });
+    return J({ cfg: csCfg(C), esc, n, ai: !!env.AI, err: C.cs_err || '' });
   }
   if (p == '/api/admin/cs' && M == 'PUT') {
     if (b.on != null) await cfgSet(env, 'cs_on', b.on ? '1' : '0');
