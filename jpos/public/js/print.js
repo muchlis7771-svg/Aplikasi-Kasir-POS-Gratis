@@ -71,8 +71,29 @@ const linesText = (L) => L.map((l) => (l.c ? center(l.t) : ascii(l.t))).join('\n
 
 /* ---- BLE langsung (printer thermal yang mendukung Bluetooth Low Energy) ---- */
 const BLE = () => plug('BluetoothLe');
+// HP Android yang membuka J-POS lewat browser (Chrome/Firefox): tidak ada dialog printer thermal → pakai RawBT / Bluetooth web, bukan cetak sistem
+const andWeb = () => !isNative() && /Android/i.test(navigator.userAgent || '');
+const thSys = () => sysPrint() && !andWeb();
+/* ---- Bluetooth BLE lewat browser (Web Bluetooth: Chrome/Edge Android & desktop; Firefox belum mendukung) ---- */
+let WBLE = null;
+const BLE_SV = ['000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455', '0000ff00-0000-1000-8000-00805f9b34fb', '0000ffe0-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb'];
+async function webBlePick() {
+  if (!navigator.bluetooth) throw new Error(/Firefox/i.test(navigator.userAgent) ? 'Firefox belum mendukung Bluetooth langsung. Pakai mode RawBT, atau buka J-POS di Chrome / aplikasi J-POS (APK).' : 'Browser ini belum mendukung Bluetooth langsung. Pakai mode RawBT atau aplikasi J-POS (APK).');
+  const dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SV });
+  const g = await dev.gatt.connect(); let ch = null;
+  for (const sv of await g.getPrimaryServices().catch(() => [])) { for (const c of await sv.getCharacteristics().catch(() => [])) if (!ch && (c.properties.write || c.properties.writeWithoutResponse)) ch = c; if (ch) break; }
+  if (!ch) throw new Error('Printer ini bukan Bluetooth BLE (kemungkinan Bluetooth klasik). Pakai mode RawBT — mendukung semua printer Bluetooth & USB.');
+  WBLE = { dev, ch }; PRN.ble = { web: 1, name: dev.name || 'Printer BLE' }; prnSave(); return PRN.ble;
+}
+async function webBleWrite(u8) {
+  if (!WBLE) await webBlePick(); // pertama kali setelah halaman dibuka: browser minta pilih printer lagi (aturan keamanan Web Bluetooth)
+  if (!WBLE.dev.gatt.connected) { await WBLE.dev.gatt.connect(); const sv = await WBLE.dev.gatt.getPrimaryServices(); for (const x of sv) for (const c of await x.getCharacteristics().catch(() => [])) if (c.uuid == WBLE.ch.uuid) WBLE.ch = c; }
+  const c = WBLE.ch, nr = c.properties.writeWithoutResponse;
+  for (let i = 0; i < u8.length; i += 100) { const part = u8.slice(i, i + 100); if (nr && c.writeValueWithoutResponse) await c.writeValueWithoutResponse(part); else await c.writeValue(part); await new Promise((r) => setTimeout(r, 15)); }
+}
 async function bleInit() { const B = BLE(); if (!B) throw new Error('Bluetooth langsung hanya tersedia di aplikasi Android (APK)'); await B.initialize({ androidNeverForLocation: true }); return B; }
 async function blePick() {
+  if (!BLE()) return webBlePick();
   const B = await bleInit();
   const d = await B.requestDevice({ services: [], optionalServices: ['000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455', '0000ff00-0000-1000-8000-00805f9b34fb', '0000ffe0-0000-1000-8000-00805f9b34fb'] });
   await B.connect({ deviceId: d.deviceId });
@@ -82,6 +103,7 @@ async function blePick() {
   PRN.ble = { deviceId: d.deviceId, name: d.name || d.deviceId, ...w }; prnSave(); return PRN.ble;
 }
 async function bleWrite(u8) {
+  if (!BLE()) return webBleWrite(u8);
   const B = await bleInit(), p = PRN.ble; if (!p) throw new Error('Pilih printer Bluetooth dulu (Pengaturan → Printer)');
   try { await B.connect({ deviceId: p.deviceId }); } catch (e) { }
   const hex = (a) => Array.from(a, (x) => x.toString(16).padStart(2, '0')).join(' ');
@@ -99,7 +121,13 @@ async function rawbt(u8) {
     if (!ok) { if (confirm('Aplikasi RawBT (penghubung printer Bluetooth) belum terpasang. Buka Play Store untuk memasangnya?')) location.href = 'https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter'; return; }
     try { await AL.openUrl({ url }); return; } catch (e) { }
   }
-  if (isNative()) location.href = url; else { const a = document.createElement('a'); a.href = url; a.click(); }
+  if (isNative()) { location.href = url; return; }
+  if (andWeb()) { // Chrome/Firefox Android: intent → buka RawBT; bila belum terpasang langsung ke Play Store
+    toast('Membuka RawBT untuk mencetak…', 3000);
+    location.href = 'intent:base64,' + u8b64(u8) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;S.browser_fallback_url=' + encodeURIComponent('https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter') + ';end;';
+    return;
+  }
+  const a = document.createElement('a'); a.href = url; a.click();
 }
 
 /* ---- faktur besar (A4 / A5) PDF ---- */
@@ -123,7 +151,7 @@ function invoicePdf(s, size) {
 
 /* ---- pintu utama ---- */
 async function printReceipt(s, how, doc) {
-  how = how || PRN.mode; if (!sysPrint() && how == 'tw') how = 'rawbt'; if (sysPrint() && (how == 'rawbt' || how == 'ble')) how = 'tw';
+  how = how || PRN.mode; if (!thSys() && how == 'tw') how = 'rawbt'; if (thSys() && how == 'rawbt') how = 'tw';
   const L = receiptLines(s, doc);
   try {
     if (how == 'a4' || how == 'a5' || how == 'cf' || how == 'cf2') return printFaktur(s, how, false, doc);
@@ -143,7 +171,7 @@ function printMenu(s, doc) {
   doc = doc || 'faktur'; s = S.sales.find((x) => x.no == s.no) || s;
   const c = s.cu ? cust(s.cu) : null;
   const sys = sysPrint(), G = [
-    ['📶 Printer thermal (kertas 58 / 80 mm)', sys ? [['tw', '🧾', 'Thermal USB / Bluetooth', 'printer terpasang di Windows']] : [['rawbt', '🧾', 'Thermal Bluetooth', 'lewat RawBT · semua merek'], ['ble', '📡', 'Thermal BLE', PRN.ble ? esc(PRN.ble.name) : 'langsung dari aplikasi']]],
+    ['📶 Printer thermal (kertas 58 / 80 mm)', thSys() ? [['tw', '🧾', 'Thermal USB / Bluetooth', 'printer terpasang di Windows']] : [['rawbt', '🧾', 'Thermal Bluetooth', 'lewat RawBT · semua merek'], ['ble', '📡', 'Thermal BLE', PRN.ble ? esc(PRN.ble.name) : 'langsung dari aplikasi']]],
     ['🖨️ Printer tinta / laser (cartridge)', [['a4', '📄', 'A4', sys ? 'langsung ke printer' : 'PDF → cetak'], ['a5', '📃', 'A5', sys ? 'setengah A4' : 'PDF setengah A4']]],
     ['🧮 Printer dot matrix (continuous form)', [['cf', '🗒️', '9½ × 11 inci', sys ? 'kertas penuh · rangkap' : 'PDF ukuran CF'], ['cf2', '📑', '9½ × 5½ inci', sys ? 'setengah · hemat' : 'PDF ½ CF']]],
     ['📤 Kirim', [...(c && c.ph ? [['wa', '🟢', 'WhatsApp ' + c.n, 'langsung ke ' + c.ph + ', tanpa cari kontak']] : []), ['pdf', '📎', 'PDF', 'WA, email, Drive'], ['text', '💬', 'Teks', 'WA / SMS']]],
@@ -161,15 +189,15 @@ ${G.map((g) => `<b style="font-size:12px;margin-top:4px">${g[0]}</b><div class="
 }
 function printerSettings() {
   const m = modal(`<h3>🖨️ Pengaturan printer</h3><small class="mu">Pilih sekali, lalu struk/faktur langsung cetak ke printer ini — tidak perlu pilih ulang setiap transaksi.</small>
-<label><small class="mu">Cara cetak utama</small><select id="pm">${sysPrint() ? '<option value="tw">Thermal USB / Bluetooth (printer Windows)</option>' : '<option value="rawbt">Thermal via RawBT (Bluetooth klasik / USB / LAN)</option><option value="ble">Thermal Bluetooth BLE langsung</option>'}<option value="a4">Faktur A4 · printer tinta/laser</option><option value="a5">Faktur A5 · printer tinta/laser</option><option value="cf">Faktur dot matrix 9½×11" (continuous form)</option><option value="cf2">Faktur dot matrix ½ (9½×5½")</option><option value="text">Bagikan teks</option></select></label>
-<div class="cd info" style="padding:10px"><small><b>Printer tinta / laser / dot matrix di laptop</b>: pasang driver printer di Windows (mis. Epson LX-310 / LQ-2190), lalu pilih format faktur di atas — dialog printer langsung terbuka. Untuk dot matrix pilih ukuran kertas <i>Fanfold 9½ × 11 in</i> di pengaturan printer Windows.<br><b>Di HP</b>: faktur A4/A5/dot matrix dibuat PDF, lalu bagikan ke aplikasi printer (mis. aplikasi bawaan printer Epson/Canon/HP) atau pilih <i>Cetak</i>.<br><b>Printer thermal Bluetooth biasa</b>: pasang aplikasi gratis RawBT dari Play Store, sambungkan printer di RawBT sekali, lalu pilih mode RawBT di atas.</small></div>
+<label><small class="mu">Cara cetak utama</small><select id="pm">${thSys() ? '<option value="tw">Thermal USB / Bluetooth (printer Windows)</option><option value="ble">Thermal Bluetooth BLE langsung (Chrome)</option>' : '<option value="rawbt">Thermal via RawBT (Bluetooth klasik / USB / LAN)</option><option value="ble">Thermal Bluetooth BLE langsung</option>'}<option value="a4">Faktur A4 · printer tinta/laser</option><option value="a5">Faktur A5 · printer tinta/laser</option><option value="cf">Faktur dot matrix 9½×11" (continuous form)</option><option value="cf2">Faktur dot matrix ½ (9½×5½")</option><option value="text">Bagikan teks</option></select></label>
+<div class="cd info" style="padding:10px"><small><b>Printer tinta / laser / dot matrix di laptop</b>: pasang driver printer di Windows (mis. Epson LX-310 / LQ-2190), lalu pilih format faktur di atas — dialog printer langsung terbuka. Untuk dot matrix pilih ukuran kertas <i>Fanfold 9½ × 11 in</i> di pengaturan printer Windows.<br><b>Di HP</b>: faktur A4/A5/dot matrix dibuat PDF, lalu bagikan ke aplikasi printer (mis. aplikasi bawaan printer Epson/Canon/HP) atau pilih <i>Cetak</i>.<br><b>Printer thermal Bluetooth/USB (mis. POS-58)</b>: pasang aplikasi gratis RawBT dari Play Store, sambungkan printer di RawBT sekali, lalu pilih mode RawBT di atas — bisa dari aplikasi J-POS maupun browser Chrome/Firefox di HP Android.${andWeb() ? '<br><b>Anda membuka J-POS lewat browser HP</b>: mode "Thermal BLE" hanya untuk printer Bluetooth BLE dan hanya di Chrome; printer Bluetooth klasik & USB pakai RawBT.' : ''}</small></div>
 <label id="ppw"><small class="mu">Lebar kertas thermal</small><select id="pp"><option value="58">58 mm (32 karakter)</option><option value="80">80 mm (48 karakter)</option></select></label>
 <details><summary style="cursor:pointer;padding:6px 0"><small class="mu">⚙️ Pengaturan lanjutan (opsional)</small></summary>
 <label><small class="mu">Jumlah salinan</small><input id="pc" type="number" min="1" max="5" value="${PRN.copies}"></label>
 <label><small class="mu">Kalimat penutup struk</small><input id="pf" value="${esc(PRN.foot)}"></label>
 <label class="row"><span>Cetak otomatis setelah transaksi</span><input type="checkbox" id="pa" ${PRN.auto ? 'checked' : ''}></label>
 <button class="gh" id="pb">📶 Pilih printer BLE ${PRN.ble ? '(' + esc(PRN.ble.name) + ')' : ''}</button><a class="gh" target="_blank" href="https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter">⬇ RawBT di Play Store</a>
-<b style="font-size:12px">🧪 Cetak tes</b><div class="wrap">${(sysPrint() ? [['tw', 'Thermal']] : [['rawbt', 'Thermal RawBT'], ['ble', 'Thermal BLE']]).concat([['a4', 'A4'], ['cf', 'Dot matrix']]).map((x) => `<button class="gh" data-t="${x[0]}">${x[1]}</button>`).join('')}</div>
+<b style="font-size:12px">🧪 Cetak tes</b><div class="wrap">${(thSys() ? [['tw', 'Thermal'], ['ble', 'Thermal BLE']] : [['rawbt', 'Thermal RawBT'], ['ble', 'Thermal BLE']]).concat([['a4', 'A4'], ['cf', 'Dot matrix']]).map((x) => `<button class="gh" data-t="${x[0]}">${x[1]}</button>`).join('')}</div>
 </details><button class="pr" id="ok">Simpan</button>`);
   $('#pm', m).value = PRN.mode; $('#pp', m).value = String(PRN.paper);
   const thermalModes = ['tw', 'rawbt', 'ble'];
