@@ -221,7 +221,7 @@ export default {
         if (rc2.tg_sec && sec2 !== rc2.tg_sec) return J({ ok: 1 });
         return tgHook(env, b, rc2.tg_tok, J);
       }
-      if (p == '/api/ping') return J({ ok: 1, v: 5, ai: !!env.AI });
+      if (p == '/api/ping') return J({ ok: 1, v: 5, ai: !!env.AI, cserr: u.searchParams.has('d') ? ((await cfgAll(env)).cs_err || '') : undefined });
       if (p == '/api/time') return J({ t: Date.now() });
       if (p == '/api/info') { const c = await cfgAll(env); const pk = pkgAll(), pkg = {}; for (const t of Object.keys(pk)) pkg[t] = { n: pk[t].n, max: pk[t].max, f: pk[t].f, pr: pk[t].pr }; return J({ wa: c.wa || '', price: c.price || '', trial: +(c.trial_days || 30), app: c.app_name || 'J-POS', pkg, ts: c.ts_secret ? (c.ts_site || '') : '', th: UI_THEMES.includes(c.login_theme) ? c.login_theme : '' }); } // ts: site key Turnstile (publik), hanya dikirim bila server punya secret key (anti-bot aktif); th: tema layar login/registrasi yang diatur Head Admin, berlaku utk semua pengguna sebelum login
       if (p == '/api/register' && M == 'POST') {
