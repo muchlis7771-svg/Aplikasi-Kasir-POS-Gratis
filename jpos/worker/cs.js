@@ -71,7 +71,7 @@ export async function csReply(env, C, pk, cid, txt, name, origin, appsInfo) {
     appsInfo ? 'VERSI APLIKASI:\n' + appsInfo : '',
     'DOKUMEN KEBIJAKAN/SOP/FAQ:\n' + docs.map((d) => `# ${d.t}\n${d.x}`).join('\n'),
     est ? `ESTIMASI DARI SISTEM (pakai angka ini persis): paket ${est.n}, ${est.months} bulan${est.users ? ', ' + est.users + ' pengguna' : ''} = ${rp(est.per)}/bulan × ${est.months} = ${rp(est.total)}` : '',
-    'LINK: website ' + origin + '/promo/ · formulir pesan ' + origin + '/promo/#pesan' + (waUrl ? ' · WhatsApp sales ' + waUrl : ''),
+    'LINK: website ' + origin + '/promo/ · daftar / perpanjang SEMUA aplikasi (dipandu sampai selesai) ' + origin + '/promo/#daftar · formulir pesan ' + origin + '/promo/#pesan' + (waUrl ? ' · WhatsApp sales ' + waUrl : ''),
   ].filter(Boolean).join('\n\n');
   const sys = `Kamu ${S.persona}, customer service HomeTech (software house Indonesia). Gaya: ramah, empatik, singkat (maks 4 kalimat), bahasa Indonesia santai-sopan; pahami singkatan & bahasa gaul (mis. "brp"=berapa, "gk"=tidak, "hp"=handphone).
 ATURAN KETAT:

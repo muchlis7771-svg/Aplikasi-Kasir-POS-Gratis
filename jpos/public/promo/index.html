@@ -153,6 +153,24 @@ dialog label{display:block;font-size:14px;font-weight:600;color:var(--ink2);marg
 #chM{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}.cm{max-width:84%;padding:9px 13px;border-radius:14px;font-size:14px;white-space:pre-wrap;word-break:break-word;line-height:1.5}.cm.v{align-self:flex-end;background:var(--acc);color:#fff}.cm.a{align-self:flex-start;background:#fff;border:1px solid var(--line)}.cm.b{align-self:flex-start;background:#fff;border:1px dashed #cfd5e0;color:var(--ink2)}.cm small{display:block;font-size:11px;opacity:.7;margin-bottom:2px}
 #chQ{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;background:var(--bg)}#chQ:empty{display:none}#chQ button{background:#fff;border:1px solid #cfd5e0;color:var(--acc);border-radius:99px;padding:6px 12px;font:600 13px var(--f);cursor:pointer}
 #chF{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}#chF input{flex:1;background:#fff;color:var(--ink);border:1px solid #cfd5e0;border-radius:99px;padding:10px 15px;font:inherit;min-height:42px}#chF button{border:0;background:var(--acc);color:#fff;border-radius:99px;padding:0 16px;font:700 14px var(--f);cursor:pointer}
+/* wizard daftar/perpanjang */
+.wz{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:26px;max-width:860px}
+.wzs{display:flex;gap:6px;list-style:none;margin-bottom:22px;counter-reset:s;flex-wrap:wrap}.wzs li{counter-increment:s;font-size:13.5px;font-weight:700;color:var(--mu);display:flex;align-items:center;gap:7px;padding-right:10px}.wzs li:before{content:counter(s);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--line);color:var(--ink2);font-size:12.5px}.wzs li.on{color:var(--ink)}.wzs li.on:before{background:var(--acc);color:#fff}.wzs li.ok:before{content:"✓";background:var(--ok);color:#fff}
+.wzb h3{font-size:19px;margin-bottom:14px;letter-spacing:-.2px}
+.wzp{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.wzp button,.wzk button{font:inherit;text-align:left;background:var(--sf);border:1.5px solid var(--line);border-radius:12px;padding:13px 14px;cursor:pointer;display:flex;flex-direction:column;gap:3px;color:var(--ink)}.wzp button:hover,.wzk button:hover{border-color:var(--acc)}.wzp b,.wzk b{font-size:15.5px}.wzp span,.wzk span{font-size:13.5px;color:var(--mu);line-height:1.4}
+.wzk{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}@media(max-width:560px){.wzk{grid-template-columns:1fr}}
+.wzf{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:12px}.wzf label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}.wzf small{font-weight:500;color:var(--mu)}
+.wzf input,.wzf select{font:inherit;font-size:16px;padding:11px 12px;border:1.5px solid #cfd5e0;border-radius:10px;background:var(--sf);color:var(--ink)}.wzf input:focus,.wzf select:focus{border-color:var(--acc);outline:none}
+.wztot{font-size:17px;font-weight:800;margin:4px 0}.wzhint{font-size:14px;color:var(--mu)}.wzerr{color:#b91c1c;font-size:14.5px;font-weight:600;min-height:1em;margin:6px 0}
+.wza{display:flex;gap:10px;justify-content:space-between;margin-top:10px}.hp{position:absolute;left:-9999px;width:1px;height:1px}
+.wzr ol{margin:4px 0 16px 20px;display:grid;gap:7px}.wzr li{font-size:15.5px}.wzr .act{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.wzinv{background:var(--sf);border:1.5px dashed var(--acc);border-radius:14px;padding:16px 18px;margin:12px 0}.wzinv .amt{font-size:30px;font-weight:800;letter-spacing:-.5px;font-family:var(--mono)}.wzinv p{font-size:14.5px;color:var(--ink2);white-space:pre-line}
+.wzst{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:14.5px;padding:8px 12px;border-radius:10px;background:var(--accs);color:var(--acc2)}.wzst.ok{background:#dcfce7;color:#166534}
+.wzpick label{display:flex;gap:10px;align-items:center;background:var(--sf);border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:15px;cursor:pointer}
+/* galeri */
+.gal{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:start}.gal figure{background:var(--sf);border:1px solid var(--line);border-radius:16px;overflow:hidden}.gal img,.gal video{width:100%;display:block;background:#000}.gal figcaption{font-size:14px;color:var(--mu);padding:12px 14px}.gal .gv,.gal .gt{grid-row:span 2}
+@media(max-width:860px){.gal{grid-template-columns:1fr 1fr}}@media(max-width:520px){.gal{grid-template-columns:1fr}.gal .gv,.gal .gt{grid-row:auto}}
 </style>
 </head>
 <body>
@@ -183,7 +201,7 @@ dialog label{display:block;font-size:14px;font-weight:600;color:var(--ink2);marg
 </script>
 <header class="hd"><div class="wrap nav">
   <a class="brand" href="#top" aria-label="HomeTech, ke atas"><span class="lg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M13.5 4 10.5 20" stroke="#7aa2ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>HomeTech</a>
-  <nav class="nv" aria-label="Menu utama"><a href="#layanan">Layanan</a><a href="#aplikasi">Produk</a><a href="#proses">Cara kerja</a><a href="#cara">Instal</a><a href="#faq">FAQ</a></nav>
+  <nav class="nv" aria-label="Menu utama"><a href="#layanan">Layanan</a><a href="#aplikasi">Produk</a><a href="#daftar">Daftar / Perpanjang</a><a href="#proses">Cara kerja</a><a href="#cara">Instal</a><a href="#faq">FAQ</a></nav>
   <div class="nact"><button type="button" class="btn o s" id="emBtn1">Masuk / Daftar</button><a class="btn p s" href="#projek">Konsultasi projek</a></div>
 </div></header>
 
@@ -284,6 +302,24 @@ dialog label{display:block;font-size:14px;font-weight:600;color:var(--ink2);marg
   <div class="shots" aria-label="Tangkapan layar J-POS"><figure><img src="img/s-kasir.jpg" alt="Layar kasir J-POS" loading="lazy"></figure><figure><img src="img/s-dash.jpg" alt="Dashboard pemilik J-POS" loading="lazy"></figure><figure><img src="img/s-laporan.jpg" alt="Laporan keuangan J-POS" loading="lazy"></figure></div>
 </div></section>
 
+<section id="daftar" class="alt"><div class="wrap">
+  <div class="sh"><div class="k">Daftar &amp; perpanjang</div><h2>Mulai pakai atau perpanjang paket dalam beberapa langkah</h2><p>Pilih aplikasinya, kami pandu sampai selesai. Panduannya juga dikirim ke WhatsApp Anda, dan tim kami membantu kalau ada kendala.</p></div>
+  <div class="wz" id="wz">
+    <ol class="wzs" aria-label="Tahapan"><li class="on">Aplikasi</li><li>Tujuan</li><li>Data</li><li>Selesaikan</li></ol>
+    <div class="wzb" id="wz1"><h3>Aplikasi apa yang Anda pakai atau ingin pakai?</h3><div class="wzp" id="wzProds"></div></div>
+    <div class="wzb" id="wz2" hidden><h3>Apa yang ingin Anda lakukan?</h3><div class="wzk"><button type="button" data-k="daftar"><b>Daftar baru</b><span>Belum punya akun, ingin mulai memakai</span></button><button type="button" data-k="perpanjang"><b>Perpanjang paket</b><span>Sudah memakai, masa aktif mau/sudah habis</span></button></div><button type="button" class="btn o s wzback" data-to="1">Kembali</button></div>
+    <form class="wzb" id="wz3" hidden novalidate><h3 id="wz3t"></h3>
+      <div class="wzf"><label>Nama Anda<input name="name" autocomplete="name" required maxlength="60"></label><label>Nomor WhatsApp<input name="phone" inputmode="tel" autocomplete="tel" placeholder="0812…" required maxlength="20"></label></div>
+      <div id="wzRenew" hidden><div class="wzf"><label>Kode toko <small>(opsional — lihat di Pengaturan aplikasi)</small><input name="store" maxlength="40"></label><label>Paket<select name="tier" id="wzTier"></select></label><label>Lama langganan<select name="months" id="wzMo"></select></label></div><p class="wztot" id="wzTot"></p><p class="wzhint">Isi nomor WhatsApp pemilik yang dipakai saat mendaftar toko.</p></div>
+      <div id="wzPick" hidden></div>
+      <input name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
+      <p class="wzerr" id="wzErr" role="alert"></p>
+      <div class="wza"><button type="button" class="btn o s wzback" data-to="2">Kembali</button><button class="btn p" id="wzGo">Lanjut</button></div>
+    </form>
+    <div class="wzb" id="wz4" hidden></div>
+  </div>
+</div></section>
+
 <section id="video"><div class="wrap">
   <div class="sh"><div class="k">Demo</div><h2>Lihat aplikasinya bekerja</h2><p>Rekaman langsung dari HP sungguhan, tanpa animasi tambahan.</p></div>
   <div class="vgrid">
@@ -291,6 +327,17 @@ dialog label{display:block;font-size:14px;font-weight:600;color:var(--ink2);marg
       <div class="vb"><div class="tg">J-POS · Kasir &amp; usaha</div><h3>Transaksi, stok, sampai laporan dalam satu aplikasi</h3><p>Alur kasir dari transaksi, cetak struk, cek stok, sampai laporan keuangan harian yang masuk otomatis ke WhatsApp pemilik.</p><a class="btn o s" href="jpos.html">Detail &amp; harga J-POS</a></div></article>
     <article class="vcard"><video controls preload="metadata" poster="video/jdata-demo-poster.jpg" playsinline><source src="video/jdata-demo.mp4" type="video/mp4"></video>
       <div class="vb"><div class="tg">J-DATA Report · Laporan distributor</div><h3>File Excel distributor jadi laporan siap kirim</h3><p>Mengolah file penjualan jadi omset, Aktif Outlet, Efektif Call dan grafik RO vs Actual secara otomatis.</p><a class="btn o s" href="#app-jdata">Unduh J-DATA Report</a></div></article>
+  </div>
+</div></section>
+
+<section id="galeri"><div class="wrap">
+  <div class="sh"><div class="k">Contoh tampilan</div><h2>Seperti ini aplikasi HomeTech di tangan pengguna</h2><p>Cuplikan promosi dan layar asli aplikasi yang sedang dipakai pelanggan kami.</p></div>
+  <div class="gal">
+    <figure class="gv"><video controls preload="metadata" poster="video/jcoffe-promo-poster.jpg" playsinline muted loop><source src="video/jcoffe-promo.mp4" type="video/mp4"></video><figcaption>JCOFFE POS — tim rapi, akses sesuai tugas, untung hari ini langsung kelihatan</figcaption></figure>
+    <figure class="gt"><img src="img/g-jt-rencana.jpg" alt="JTRADING: trading dengan rencana, bukan tebakan" loading="lazy" width="600" height="1067"><figcaption>JTRADING — entry, target &amp; stop-loss dalam satu kartu</figcaption></figure>
+    <figure><img src="img/g-jt-layak.jpg" alt="JTRADING: saham mana yang layak hari ini" loading="lazy" width="800" height="800"><figcaption>JTRADING — Layak, Pantau, Hindari</figcaption></figure>
+    <figure><img src="img/g-jt-ketat.jpg" alt="JTRADING Mode Ketat: lindungi modal dulu" loading="lazy" width="800" height="800"><figcaption>JTRADING — Mode Ketat melindungi modal</figcaption></figure>
+    <figure><img src="img/g-jt-belajar.jpg" alt="JTRADING: mesin yang belajar setiap hari" loading="lazy" width="800" height="800"><figcaption>JTRADING — mesin belajar 4× sehari</figcaption></figure>
   </div>
 </div></section>
 
@@ -507,6 +554,47 @@ const tsReset = (id) => { try { if (window.turnstile && TS_WIDGETS[id] != null) 
   $('#chX').onclick = () => { open = false; $('#chP').classList.remove('on'); poll(); };
   $('#chF').addEventListener('submit', (e) => { e.preventDefault(); const i = $('#chI'), t = i.value; i.value = ''; if (!ls.g('ht_name')) { const m = /(?:nama (?:saya|aku)|saya|aku)\s+([A-Za-zÀ-ÿ' ]{2,30})/i.exec(t); if (m) ls.s('ht_name', m[1].trim()); } send(t); });
   poll();
+})();
+</script>
+<script>
+(function () {
+  var $ = function (s, r) { return (r || document).querySelector(s); }, W = { prod: '', kind: '', D: null }, esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }, rp = function (n) { return 'Rp' + Math.round(n || 0).toLocaleString('id-ID'); };
+  var FALLBACK = { jpos: 'J-POS', jcoffe: 'JCOFFE POS', jdata: 'J-DATA Report', jparc: 'JParc (JagaAnak)', jkam: 'JKam', jvc: 'JVC', jtrading: 'JTRADING' };
+  function pn() { return ((W.D && W.D.prods && W.D.prods[W.prod]) || { n: FALLBACK[W.prod] }).n; }
+  function go(n) { for (var i = 1; i <= 4; i++) { $('#wz' + i).hidden = i != n; var li = document.querySelectorAll('.wzs li')[i - 1]; li.className = i == n ? 'on' : i < n ? 'ok' : ''; } }
+  function prods() {
+    var P = (W.D && W.D.prods) || {}, keys = Object.keys(P).length ? Object.keys(P) : Object.keys(FALLBACK);
+    $('#wzProds').innerHTML = keys.map(function (k) { var p = P[k] || { n: FALLBACK[k], d: '' }; return '<button type="button" data-p="' + k + '"><b>' + esc(p.n) + '</b><span>' + esc((p.d || '').split('(')[0].slice(0, 70)) + '</span></button>'; }).join('');
+  }
+  function tot() { var pk = (W.D && W.D.pkg) || {}, t = pk[$('#wzTier').value], m = +$('#wzMo').value; $('#wzTot').textContent = t ? 'Total: ' + rp(t.pr * m) + ' (' + rp(t.pr) + '/bulan, maks ' + t.max + ' pengguna)' : ''; }
+  fetch('/api/hs/products').then(function (r) { return r.json(); }).then(function (d) { W.D = d; prods(); var pk = d.pkg || {}; $('#wzTier').innerHTML = Object.keys(pk).map(function (k) { return '<option value="' + k + '"' + (k == 'standar' ? ' selected' : '') + '>' + esc(pk[k].n) + ' — ' + rp(pk[k].pr) + '/bln</option>'; }).join(''); $('#wzMo').innerHTML = (d.months || [1, 3, 6, 12]).map(function (m) { return '<option value="' + m + '">' + m + ' bulan</option>'; }).join(''); tot(); }).catch(prods);
+  prods();
+  $('#wzProds').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; W.prod = b.dataset.p; go(2); });
+  document.querySelectorAll('.wzk button').forEach(function (b) { b.onclick = function () { W.kind = b.dataset.k; var n = pn(); $('#wz3t').textContent = (W.kind == 'perpanjang' ? 'Perpanjang ' : 'Daftar ') + n; $('#wzRenew').hidden = !(W.prod == 'jpos' && W.kind == 'perpanjang'); $('#wzPick').hidden = true; $('#wzPick').innerHTML = ''; $('#wzErr').textContent = ''; go(3); }; });
+  document.querySelectorAll('.wzback').forEach(function (b) { b.onclick = function () { go(+b.dataset.to); }; });
+  $('#wzTier').onchange = tot; $('#wzMo').onchange = tot;
+  try { var h = new URLSearchParams(location.search); if (h.get('daftar') && FALLBACK[h.get('daftar')]) { W.prod = h.get('daftar'); setTimeout(function () { go(2); }, 300); } } catch (e) { }
+  $('#wz3').onsubmit = function (e) {
+    e.preventDefault(); var f = e.target.elements, btn = $('#wzGo'), pick = e.target.querySelector('input[name=sid]:checked');
+    var body = { prod: W.prod, kind: W.kind, name: f['name'].value, phone: f['phone'].value, store: f['store'].value, tier: f['tier'].value, months: f['months'].value, website: f['website'].value, sid: pick ? pick.value : '' };
+    $('#wzErr').textContent = ''; btn.disabled = true; btn.textContent = 'Memproses…';
+    fetch('/api/hs/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.e) { $('#wzErr').textContent = d.e; return; }
+      if (d.pick) { $('#wzPick').hidden = false; $('#wzPick').innerHTML = '<p class="wzhint">Ada beberapa toko dengan nomor ini. Pilih yang ingin diperpanjang:</p><div class="wzpick">' + d.pick.map(function (s, i) { return '<label><input type="radio" name="sid" value="' + esc(s.id) + '"' + (i ? '' : ' checked') + '> ' + esc(s.name) + ' · kode ' + esc(s.id) + '</label>'; }).join('') + '</div>'; return; }
+      done(d);
+    }).catch(function () { $('#wzErr').textContent = 'Gagal terhubung. Periksa internet lalu coba lagi.'; }).then(function () { btn.disabled = false; btn.textContent = 'Lanjut'; });
+  };
+  function done(d) {
+    var n = pn(), h = '<div class="wzr"><h3>' + (W.kind == 'perpanjang' ? 'Perpanjang ' : 'Daftar ') + esc(n) + '</h3>';
+    if (d.inv) h += '<div class="wzinv"><p>Paket ' + esc(d.inv.tier) + ' · ' + d.inv.months + ' bulan' + (d.store ? ' · ' + esc(d.store.name) : '') + '</p><div class="amt">' + rp(d.inv.amount) + '</div><p>Transfer <b>persis</b> nominal di atas (3 digit terakhir = kode unik) ke:\n' + esc(d.inv.bank) + '</p><p>' + (d.inv.auto ? 'Paket aktif <b>otomatis</b> begitu transfer terdeteksi — tidak perlu kirim bukti.' : 'Setelah transfer, tim kami mengaktifkan paket Anda.') + ' Tagihan berlaku 3 hari.</p><button type="button" class="btn o s" id="wzCp">Salin nominal</button></div><p><span class="wzst" id="wzSt">⏳ Menunggu pembayaran…</span></p>';
+    else h += '<p>Ikuti langkah berikut:</p><ol>' + (d.steps || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' + (d.note ? '<p class="wzerr">' + esc(d.note) + '</p>' : '') + '<div class="act"><a class="btn p" href="' + esc(d.link) + '" target="_blank" rel="noopener">' + (W.kind == 'perpanjang' ? 'Buka aplikasi' : 'Buka pendaftaran') + '</a>' + (d.apk ? '<a class="btn o" href="' + esc(d.apk) + '" target="_blank" rel="noopener">Unduh APK Android</a>' : '') + '</div><p><span class="wzst" id="wzSt">⏳ Menunggu Anda menyelesaikan langkah di atas</span></p>';
+    h += '<p class="wzhint">' + (d.wa ? '✅ Panduan ini juga sudah kami kirim ke WhatsApp Anda. Balas pesannya kalau ada kendala — kami bantu sampai selesai.' : 'Tim kami akan menghubungi lewat WhatsApp untuk membantu sampai selesai.') + '</p><div class="act"><button type="button" class="btn d s" id="wzClaim">Saya sudah selesai</button>' + (d.adminWa ? '<a class="btn o s" target="_blank" rel="noopener" href="https://wa.me/' + String(d.adminWa).replace(/\D/g, '').replace(/^0/, '62') + '">Tanya lewat WhatsApp</a>' : '') + '</div></div>';
+    $('#wz4').innerHTML = h; go(4); $('#daftar').scrollIntoView({ behavior: 'smooth' });
+    if ($('#wzCp')) $('#wzCp').onclick = function () { try { navigator.clipboard.writeText(String(d.inv.amount)); this.textContent = 'Tersalin ✓'; } catch (e) { } };
+    var st = function (s) { var el = $('#wzSt'); if (!el) return; if (s == 'selesai') { el.className = 'wzst ok'; el.textContent = W.kind == 'perpanjang' ? '✅ Pembayaran diterima — paket sudah aktif. Terima kasih!' : '✅ Pendaftaran terdeteksi. Selamat memakai!'; clearInterval(W.t); } else if (s == 'cek') { el.textContent = '🔎 Terima kasih, sedang kami cek.'; } };
+    $('#wzClaim').onclick = function () { fetch('/api/hs/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, tk: d.tk }) }).then(function (r) { return r.json(); }).then(function (r) { st(r.st); }); };
+    clearInterval(W.t); if (W.prod == 'jpos') W.t = setInterval(function () { fetch('/api/hs/status?id=' + d.id + '&tk=' + d.tk).then(function (r) { return r.json(); }).then(function (r) { st(r.st); }).catch(function () { }); }, 15000);
+  }
 })();
 </script>
 </body>

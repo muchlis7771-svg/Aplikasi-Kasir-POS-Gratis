@@ -6,6 +6,7 @@ import { RSCHEMA, RALTER, rptCfg, cleanCfg, dayRange, buildDaily, sendOut, cronD
 import { TGSCHEMA, tgHook, tgLinkCode, tgSetWebhook } from './tg.js';
 import { ASCHEMA, agentAdmin, agentCron } from './agent.js';
 import { CSSCHEMA, csAdmin } from './cs.js';
+import { LSCHEMA, lifePublic, lifeHook, lifeAdmin, lifeCron } from './life.js';
 import { backupDaily, backupList, backupGet, backupPreReset } from './backup.js';
 // J-POS API v4 — Cloudflare Worker + D1 (SQLite)
 // Multi-tenant: 1 toko = 1 tenant. Data bisnis = LOG KEJADIAN (tabel ev) yang diputar ulang tiap perangkat (offline-first).
@@ -81,7 +82,7 @@ const SCHEMA = [
 let READY = null;
 function ready(env) {
   if (!READY) READY = (async () => {
-    await env.DB.batch([...SCHEMA, ...MSCHEMA, ...SSCHEMA, ...RSCHEMA, ...MSCH2, ...HSCHEMA, ...TGSCHEMA, ...ASCHEMA, ...CSSCHEMA].map((q) => env.DB.prepare(q)));
+    await env.DB.batch([...SCHEMA, ...MSCHEMA, ...SSCHEMA, ...RSCHEMA, ...MSCH2, ...HSCHEMA, ...TGSCHEMA, ...ASCHEMA, ...CSSCHEMA, ...LSCHEMA].map((q) => env.DB.prepare(q)));
     for (const c of [...SALTER, ...RALTER]) { try { await env.DB.prepare('ALTER TABLE ' + c).run(); } catch (e) { } }
     for (const c of ['phone TEXT', 'exp INTEGER', "plan TEXT DEFAULT 'trial'", 'note TEXT', "tier TEXT DEFAULT 'high'", 'perm TEXT', 'ref_by TEXT']) { try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN ' + c).run(); } catch (e) { } }
     for (const c of ['sess TEXT']) { try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN ' + c).run(); } catch (e) { } }
@@ -185,7 +186,7 @@ export default {
     const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     if (M == 'OPTIONS') return new Response(null, { headers: cors });
     let b = {};
-    if ((M == 'POST' || M == 'PUT' || M == 'PATCH') && p != '/api/pay/hook' && p != '/api/admin/apk/chunk' && p != '/api/admin/media/chunk') { try { b = await req.json(); } catch { } }
+    if ((M == 'POST' || M == 'PUT' || M == 'PATCH') && p != '/api/pay/hook' && !p.startsWith('/api/wa/hook/') && p != '/api/admin/apk/chunk' && p != '/api/admin/media/chunk') { try { b = await req.json(); } catch { } }
     const bearer = (req.headers.get('Authorization') || '').slice(7);
     try {
       if (!env.DB) return J({ e: 'Database D1 belum terhubung ke Worker (binding DB)' }, 500);
@@ -201,6 +202,8 @@ export default {
       if (p == '/api/apk/dl' && M == 'POST') return apkDlCount(env, ip, J, limited);
       if (p == '/api/dl/lead' && M == 'POST') return dlLead(env, b, ip, J, limited, await cfgAll(env)); // pengunduh APK mengisi nama & WA (HomeTech)
       if (p == '/api/pesan' && M == 'POST') return leadPost(env, b, ip, J, await cfgAll(env), pkgAll, limited); // pemesanan dari website promo
+      if (p.startsWith('/api/hs/')) { const r = await lifePublic({ env, p, M, b, u, ip, J, limited, pkgAll, C: await cfgAll(env), origin: u.origin }); if (r) return r; } // wizard daftar/perpanjang website HomeTech
+      if (p.startsWith('/api/wa/hook/') && M == 'POST') return lifeHook(env, req, p, J, await cfgAll(env), pkgAll); // WA masuk (Fonnte) → AI follow-up
       if (p == '/api/projek' && M == 'POST') return projPost(env, b, ip, J, limited, await cfgAll(env)); // permintaan projek custom (app/web/bot) dari website HomeTech
       if (p.startsWith('/api/chat/') || p == '/api/ulasan') { const r = await webPublic({ env, p, M, b, u, ip, J, limited, pkgAll, C: await cfgAll(env), origin: u.origin }); if (r) return r; }
       if (p == '/api/media' || p == '/api/media/chunk') { const r = await mediaPublic({ env, p, M, u, ip, J, limited }); if (r) return r; }
@@ -409,7 +412,7 @@ export default {
           }
         }
         { const hr = await hqAdmin({ env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req }); if (hr) return hr; }
-        { const ax = { env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req, pkgAll }; const hr = (await agentAdmin(ax)) || (await csAdmin(ax)); if (hr) return hr; }
+        { const ax = { env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req, pkgAll }; const hr = (await agentAdmin(ax)) || (await csAdmin(ax)) || (await lifeAdmin(ax)); if (hr) return hr; }
         if (p == '/api/admin/announce' && M == 'POST') {
           const tx = String(b.text || '').trim().slice(0, 500);
           if (!tx) return J({ e: 'Pesan kosong' }, 400);
@@ -722,5 +725,5 @@ export default {
     } catch (x) { console.error(x && x.stack || x); return J({ e: 'Server error' }, 500); }
   },
   // Cron Trigger (tiap jam): laporan harian otomatis ke WA & email pemilik toko
-  async scheduled(ev, env, ctx) { await ready(env); const now = ev.scheduledTime || Date.now(), CFG = await cfgAll(env); ctx.waitUntil(Promise.all([cronDaily(env, CFG, now), dueCronCheck(env, CFG, now).catch((e) => console.error('dueCronCheck', e && e.stack || e)), backupDaily(env, now).catch((e) => console.error('backupDaily', e && e.stack || e)), notifRetryRun(env, now).catch((e) => console.error('notifRetryRun', e && e.stack || e)), pruneTrail(env, Date.now()).catch(() => { }), pruneVisits(env, Date.now()).catch(() => { }), agentCron(env, CFG, cfgSet, now).catch((e) => console.error('agentCron', e && e.stack || e))])); }, // tiap jam: laporan harian + pengingat piutang/stok cadangan (kalau HP tidak aktif) + backup harian ke R2 (1×/hari per toko) + retry notifikasi gagal + hapus riwayat > 30 hari
+  async scheduled(ev, env, ctx) { await ready(env); const now = ev.scheduledTime || Date.now(), CFG = await cfgAll(env); ctx.waitUntil(Promise.all([cronDaily(env, CFG, now), dueCronCheck(env, CFG, now).catch((e) => console.error('dueCronCheck', e && e.stack || e)), backupDaily(env, now).catch((e) => console.error('backupDaily', e && e.stack || e)), notifRetryRun(env, now).catch((e) => console.error('notifRetryRun', e && e.stack || e)), pruneTrail(env, Date.now()).catch(() => { }), pruneVisits(env, Date.now()).catch(() => { }), agentCron(env, CFG, cfgSet, now).catch((e) => console.error('agentCron', e && e.stack || e)), lifeCron(env, CFG, pkgAll, now).catch((e) => console.error('lifeCron', e && e.stack || e))])); }, // tiap jam: laporan harian + pengingat piutang/stok cadangan (kalau HP tidak aktif) + backup harian ke R2 (1×/hari per toko) + retry notifikasi gagal + hapus riwayat > 30 hari
 };
