@@ -173,6 +173,57 @@ dialog label{display:block;font-size:14px;font-weight:600;color:var(--ink2);marg
 /* galeri */
 .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:start}.gal figure{background:var(--sf);border:1px solid var(--line);border-radius:16px;overflow:hidden}.gal img,.gal video{width:100%;display:block;background:#000}.gal figcaption{font-size:14px;color:var(--mu);padding:12px 14px}.gal .gv,.gal .gt{grid-row:span 2}
 @media(max-width:860px){:where(html:not(.zm)) .gal{grid-template-columns:1fr 1fr}}:where(html.zm.le-860) .gal{grid-template-columns:1fr 1fr}@media(max-width:520px){:where(html:not(.zm)) .gal{grid-template-columns:1fr}:where(html:not(.zm)) .gal .gv,:where(html:not(.zm)) .gal .gt{grid-row:auto}}:where(html.zm.le-520) .gal{grid-template-columns:1fr}:where(html.zm.le-520) .gal .gv,:where(html.zm.le-520) .gal .gt{grid-row:auto}
+
+/* ===== Tata letak per perangkat (device.js: html[data-lay=m|t|d], data-dv, data-inch) ===== */
+html{-webkit-tap-highlight-color:transparent;scroll-padding-top:76px}
+.mbar{display:none}
+.gal figure{cursor:zoom-in}
+/* galeri rata: semua kotak sama tinggi (tidak ada celah bolong) */
+html[data-lay=t] .gal,html[data-lay=d] .gal{align-items:stretch}
+html[data-lay=t] .gal .gv,html[data-lay=t] .gal .gt,html[data-lay=d] .gal .gv,html[data-lay=d] .gal .gt{grid-row:auto}
+html[data-lay=t] .gal figure,html[data-lay=d] .gal figure{display:flex;flex-direction:column}
+html[data-lay=t] .gal :is(img,video),html[data-lay=d] .gal :is(img,video){aspect-ratio:1/1;height:auto;object-fit:cover;object-position:top center}
+html[data-lay=t] .gal figcaption,html[data-lay=d] .gal figcaption{flex:1}
+html[data-lay=t] .gal{grid-template-columns:repeat(2,1fr)}
+html[data-lay=t][data-or=l] .gal,html[data-lay=d] .gal{grid-template-columns:repeat(3,1fr)}
+html.big[data-lay=d] .gal{grid-template-columns:repeat(5,1fr)}
+html[data-lay=d] .gal figure,html[data-lay=d] .app{transition:transform .18s,box-shadow .18s}
+html[data-lay=d] .gal figure:hover,html[data-lay=d] .app:hover{transform:translateY(-3px);box-shadow:0 18px 40px -22px #0b1f4d55}
+/* monitor besar: konten lebih lebar & huruf sedikit lebih besar */
+html.big .wrap{max-width:1360px}
+html.big body{font-size:17px}
+html.huge .wrap{max-width:1480px}
+html.huge body{zoom:1.08}
+/* HP & tablet: bilah navigasi bawah ala aplikasi */
+html[data-lay=m] .mbar,html[data-lay=t] .mbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;z-index:40;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0));background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:6px 4px;box-shadow:0 16px 36px -14px #0b1f4d66}
+html[data-lay=t] .mbar{left:50%;right:auto;transform:translateX(-50%);width:min(560px,calc(100% - 40px))}
+.mbar a,.mbar button{all:unset;cursor:pointer;display:grid;justify-items:center;gap:2px;padding:6px 2px;border-radius:15px;font-size:11px;font-weight:700;color:var(--mu);transition:background .15s,color .15s,transform .12s}
+.mbar svg{width:22px;height:22px}
+.mbar .a{color:var(--acc);background:#1f4fd814}.mbar a:active,.mbar button:active{transform:scale(.92)}
+.mbar .pri{color:#fff;background:var(--acc)}
+.mbar b{position:absolute;margin:-4px 0 0 18px;background:#e5484d;color:#fff;border-radius:99px;min-width:17px;height:17px;line-height:17px;font-size:10px;padding:0 4px}.mbar b[hidden]{display:none}
+html[data-lay=m] body,html[data-lay=t] body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0))}
+html[data-lay=m] #chBtn,html[data-lay=t] #chBtn{display:none}
+html[data-lay=m] #chP,html[data-lay=t] #chP{bottom:calc(88px + env(safe-area-inset-bottom,0))}
+html[data-lay=m] #chP{left:8px;right:8px;width:auto;height:min(560px,calc(100vh - 130px))}
+/* HP: galeri digeser ke samping, fitur produk diringkas */
+html[data-lay=m] .gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin:0 -22px;padding:4px 22px 14px;scrollbar-width:none}
+html[data-lay=m] .gal::-webkit-scrollbar{display:none}
+html[data-lay=m] .gal figure{flex:0 0 80%;scroll-snap-align:center;display:flex;flex-direction:column}
+html[data-lay=m] .gal :is(img,video){aspect-ratio:1/1;height:auto;object-fit:cover;object-position:top center}
+html[data-lay=m] .gal figcaption{flex:1}
+.galhint{display:none;font-size:13px;color:var(--mu);margin:-4px 0 6px}html[data-lay=m] .galhint{display:block}
+.galdots{display:none;justify-content:center;gap:6px;margin-top:2px}html[data-lay=m] .galdots{display:flex}
+.galdots i{width:7px;height:7px;border-radius:9px;background:var(--line);transition:width .2s,background .2s}.galdots i.a{width:20px;background:var(--acc)}
+html[data-lay=m] .app ul li.more{display:none}html[data-lay=m] .app ul.open li.more{display:list-item}
+.fmore{display:none;all:unset;cursor:pointer;color:var(--acc);font-weight:700;font-size:14px;margin:-4px 0 10px}html[data-lay=m] .fmore{display:inline-block}
+html[data-lay=m] :is(input,select,textarea){font-size:16px}
+html[data-lay=m] .app{scroll-margin-top:80px}
+/* penampil gambar layar penuh */
+.lbx{position:fixed;inset:0;z-index:60;background:#05070dee;display:none;place-items:center;padding:16px}
+.lbx.on{display:grid}.lbx img{max-width:100%;max-height:calc(100vh - 90px);border-radius:12px;box-shadow:0 30px 80px #000}
+.lbx p{color:#cfd6e6;text-align:center;margin-top:10px;font-size:14px}.lbx button{position:absolute;top:14px;right:14px;all:unset;cursor:pointer;color:#fff;font-size:30px;line-height:1;padding:8px 14px;position:absolute}
+.dvnote{font-size:12px;color:var(--mu);margin-top:8px}
 </style>
 </head>
 <body>
@@ -597,6 +648,32 @@ const tsReset = (id) => { try { if (window.turnstile && TS_WIDGETS[id] != null) 
     $('#wzClaim').onclick = function () { fetch('/api/hs/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, tk: d.tk }) }).then(function (r) { return r.json(); }).then(function (r) { st(r.st); }); };
     clearInterval(W.t); if (W.prod == 'jpos') W.t = setInterval(function () { fetch('/api/hs/status?id=' + d.id + '&tk=' + d.tk).then(function (r) { return r.json(); }).then(function (r) { st(r.st); }).catch(function () { }); }, 15000);
   }
+})();
+</script>
+<nav class="mbar" aria-label="Navigasi cepat"><a href="#top" data-s="top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</a><a href="#aplikasi" data-s="aplikasi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Produk</a><a href="#daftar" data-s="daftar" class="pri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Daftar</a><a href="/index.html?m=login"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Masuk</a><button type="button" id="mbChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2V15a2 2 0 0 1-2 2H9l-4.5 3.5V17H6a2 2 0 0 1-2-2z"/></svg>Tanya<b id="mbN" hidden>0</b></button></nav><div class="lbx" id="lbx" role="dialog" aria-label="Gambar"><button type="button" aria-label="Tutup">×</button><div><img alt=""><p></p></div></div>
+<script>
+/* interaksi per perangkat untuk website HomeTech */
+(function () {
+  var H = document.documentElement, $ = function (q, r) { return (r || document).querySelector(q); }, $$ = function (q, r) { return [].slice.call((r || document).querySelectorAll(q)); };
+  function big() { var w = window.vwE ? vwE() : innerWidth; H.classList.toggle('big', H.dataset.lay == 'd' && w >= 1600); H.classList.toggle('huge', H.dataset.lay == 'd' && w >= 2200); }
+  big(); addEventListener('resize', function () { setTimeout(big, 200); });
+  if (!document.getElementById('top')) { var a = document.createElement('a'); a.id = 'top'; document.body.prepend(a); }
+  // tombol Tanya → buka chat yang sudah ada; angka pesan baru ikut tampil
+  var cb = $('#chBtn'), mb = $('#mbChat'); if (cb && mb) { mb.onclick = function () { cb.click(); }; var cn = $('#chN'), mn = $('#mbN'); if (cn && mn) new MutationObserver(function () { mn.hidden = cn.hidden; mn.textContent = cn.textContent; }).observe(cn, { attributes: true, childList: true }); }
+  // tandai bagian yang sedang dilihat
+  if ('IntersectionObserver' in window) { var L = $$('.mbar a[data-s]'), io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) L.forEach(function (a) { a.classList.toggle('a', a.dataset.s == e.target.id && !a.classList.contains('pri')); }); }); }, { rootMargin: '-45% 0px -50% 0px' }); ['aplikasi', 'daftar'].forEach(function (id) { var el = document.getElementById(id); if (el) io.observe(el); }); var hero = $('.hero'); if (hero) { hero.id = hero.id || 'top-hero'; new IntersectionObserver(function (es) { if (es[0].isIntersecting) L.forEach(function (a) { a.classList.toggle('a', a.dataset.s == 'top'); }); }, { rootMargin: '-45% 0px -50% 0px' }).observe(hero); } }
+  // fitur produk diringkas di HP: 3 poin pertama + tombol "lihat semua"
+  $$('.app ul').forEach(function (ul) { var li = $$('li', ul); if (li.length <= 3) return; li.slice(3).forEach(function (x) { x.classList.add('more'); }); var b = document.createElement('button'); b.type = 'button'; b.className = 'fmore'; b.textContent = '+ ' + (li.length - 3) + ' fitur lainnya'; b.onclick = function () { var o = ul.classList.toggle('open'); b.textContent = o ? '− Ringkas' : '+ ' + (li.length - 3) + ' fitur lainnya'; }; ul.after(b); });
+  // galeri: petunjuk geser + titik penanda di HP, penampil layar penuh di semua perangkat
+  var g = $('.gal'); if (g) {
+    var hint = document.createElement('p'); hint.className = 'galhint'; hint.textContent = 'Geser ke samping untuk melihat lainnya →'; g.before(hint);
+    var dots = document.createElement('div'); dots.className = 'galdots'; var F = $$('figure', g); F.forEach(function (_, i) { var d = document.createElement('i'); if (!i) d.className = 'a'; dots.appendChild(d); }); g.after(dots);
+    g.addEventListener('scroll', function () { var i = Math.round(g.scrollLeft / (F[0].offsetWidth + 12)); $$('i', dots).forEach(function (d, k) { d.classList.toggle('a', k == i); }); }, { passive: true });
+    var lb = $('#lbx'); F.forEach(function (f) { var im = $('img', f); if (!im) return; f.addEventListener('click', function () { $('img', lb).src = im.currentSrc || im.src; $('p', lb).textContent = ($('figcaption', f) || {}).textContent || ''; lb.classList.add('on'); }); });
+    lb.addEventListener('click', function () { lb.classList.remove('on'); }); addEventListener('keydown', function (e) { if (e.key == 'Escape') lb.classList.remove('on'); });
+  }
+  // catatan kecil di footer: perangkat yang terdeteksi
+  var ft = $('footer .wrap') || $('footer'); if (ft && window.devInfo) { var d = devInfo(), nm = { phone: 'HP', tablet: 'tablet', laptop: 'laptop', desktop: 'monitor' }[d.dv]; var p = document.createElement('p'); p.className = 'dvnote'; p.textContent = 'Tampilan otomatis disesuaikan untuk ' + nm + ' ±' + d.inch + '″'; ft.appendChild(p); }
 })();
 </script>
 </body>
