@@ -25,16 +25,26 @@
   function layFor(d) {
     var o = ''; try { o = localStorage.getItem('jpos:lay') || ''; } catch (e) { }
     if (o == 'm' || o == 't' || o == 'd') return o;
-    var vw = window.innerWidth || H.clientWidth;
+    var vw = EW || window.innerWidth || H.clientWidth;
     if (d.dv == 'phone') return 'm';
     if (d.dv == 'tablet') return vw < 600 ? 'm' : 't';
     return vw < 720 ? 'm' : vw < 1000 ? 't' : 'd'; // jendela browser laptop dikecilkan → ikut menyesuaikan
   }
-  var D = detect(), last = '';
+  // HP/tablet yang membuka "situs desktop" (lebar palsu ±980px) → halaman diperkecil-ulang ke ukuran asli layar
+  // supaya tampilan HP tetap rapi. CSS media query diemulasikan lewat kelas ge-N / le-N (lihat scripts/zoomcss.py — jalankan lagi bila menambah @media baru: python3 scripts/zoomcss.py public/css/app.css public/promo/index.html public/promo/jpos.html).
+  var BPS = [380, 480, 520, 560, 600, 620, 760, 860, 899, 900, 940, 1000, 1199, 1400, 1560];
+  function fixZoom() {
+    H.style.zoom = ''; var vw = window.innerWidth, real = Math.min(screen.width, (window.outerWidth || screen.width * (window.devicePixelRatio || 1)) / (window.devicePixelRatio || 1) || screen.width);
+    if ((D.dv == 'phone' || D.dv == 'tablet') && real > 200 && vw > real * 1.15) { var z = Math.round(vw / real * 100) / 100; H.style.zoom = z; H.classList.add('zm'); return vw / z; }
+    H.classList.remove('zm'); return vw;
+  }
+  function bpClass(ew) { var c = H.className.replace(/\b(ge|le)-\d+\b/g, '').trim(); if (H.classList.contains('zm')) BPS.forEach(function (n) { c += ' ' + (ew >= n ? 'ge-' : '') + (ew >= n ? n : '') + (ew <= n ? ' le-' + n : ''); }); H.className = c.replace(/\s+/g, ' ').trim(); }
+  var D = detect(), last = '', EW = 0;
   function apply() {
+    EW = fixZoom(); bpClass(EW);
     var lay = layFor(D), o = H.getAttribute('data-lay');
     H.setAttribute('data-dv', D.dv); H.setAttribute('data-inch', D.inch); H.setAttribute('data-touch', D.touch ? '1' : '0'); H.setAttribute('data-lay', lay);
-    H.setAttribute('data-or', (window.innerWidth > window.innerHeight) ? 'l' : 'p');
+    H.setAttribute('data-or', (screen.width > screen.height || window.innerWidth > window.innerHeight * 1.05) ? 'l' : 'p');
     if (o && o != lay && last && typeof window.R == 'function') { try { window.R(); } catch (e) { } }
     last = lay;
   }
@@ -42,6 +52,7 @@
   var tm; function later() { clearTimeout(tm); tm = setTimeout(function () { D = detect(); apply(); }, 120); }
   window.addEventListener('resize', later); window.addEventListener('orientationchange', later);
   // dipakai halaman Pengaturan
-  window.devInfo = function () { return { dv: D.dv, inch: D.inch, lay: H.getAttribute('data-lay'), touch: D.touch, w: window.innerWidth, h: window.innerHeight, sw: screen.width, sh: screen.height, dpr: window.devicePixelRatio || 1, ov: (function () { try { return localStorage.getItem('jpos:lay') || ''; } catch (e) { return ''; } })() }; };
+  window.vwE = function () { return EW || window.innerWidth; }; // lebar efektif (sudah memperhitungkan koreksi zoom)
+  window.devInfo = function () { return { dv: D.dv, inch: D.inch, lay: H.getAttribute('data-lay'), touch: D.touch, w: Math.round(EW || window.innerWidth), h: window.innerHeight, zoom: H.classList.contains('zm') ? H.style.zoom : '', sw: screen.width, sh: screen.height, dpr: window.devicePixelRatio || 1, ov: (function () { try { return localStorage.getItem('jpos:lay') || ''; } catch (e) { return ''; } })() }; };
   window.setLay = function (v) { try { if (v) localStorage.setItem('jpos:lay', v); else localStorage.removeItem('jpos:lay'); } catch (e) { } D = detect(); last = ''; apply(); if (typeof window.R == 'function') try { window.R(); } catch (e) { } };
 })();
