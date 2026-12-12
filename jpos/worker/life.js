@@ -34,6 +34,7 @@ const GUIDE = {
 };
 const abs = (u, origin) => (u && u.startsWith('/') ? origin + u : u || '');
 export function lifeCfg(C) { return { on: C.life_on !== '0', dl: C.life_dl !== '0', exp: C.life_exp !== '0', all: C.life_all === '1', max: Math.max(1, Math.min(6, +C.life_max || 5)), key: C.life_key || '' }; }
+export const lifeGuide = (prod, origin) => guideOf(prod, 'daftar', origin);
 function guideOf(prod, kind, origin) { const g = GUIDE[prod] || GUIDE.jpos; return { link: abs(kind == 'perpanjang' && prod == 'jpos' ? '/promo/#daftar' : g.reg, origin), apk: abs(g.apk, origin), steps: g[kind == 'perpanjang' ? 'perpanjang' : 'daftar'] }; }
 export async function waSend(C, phone, text) {
   const tok = C.wa_tok; if (!tok) return { ok: 0, e: 'Gerbang WhatsApp (token Fonnte) belum diatur di Head Admin' };
@@ -76,7 +77,7 @@ async function compose(env, C, x, origin, pk, extra) {
     x.exp0 ? `Masa aktif paket ${x.exp0 < Date.now() ? 'sudah habis sejak' : 'habis pada'} ${new Date(x.exp0 + 288e5).toISOString().slice(0, 10)}` : '',
     iv && iv.status == 'tunggu' ? `Tagihan menunggu dibayar: ${rp(iv.amount)} (transfer persis nominal ini) ke ${clip(C.pay_bank, 200)}; aktif otomatis setelah transfer terdeteksi` : '',
     x.prod == 'jpos' && x.kind == 'perpanjang' && !(iv && iv.status == 'tunggu') ? 'Harga resmi J-POS per bulan: ' + Object.values(pk).map((p) => `${p.n} ${rp(p.pr)}`).join(', ') : '',
-    `Link: ${g.link}`, `Langkah: ${g.steps.map((s, i) => i + 1 + ') ' + s).join(' ')}`, `Ini follow-up ke-${(x.fu_n || 0) + 1}`, extra || ''].filter(Boolean).join('\n');
+    `Link: ${g.link}`, `Toko online HomeTech (lynk.id): ${C.lynk || 'https://lynk.id/mucus'}`, `Langkah: ${g.steps.map((s, i) => i + 1 + ') ' + s).join(' ')}`, `Ini follow-up ke-${(x.fu_n || 0) + 1}`, extra || ''].filter(Boolean).join('\n');
   const tpl = `Halo${x.name ? ' ' + x.name : ''} 👋 dari HomeTech.\n${x.kind == 'perpanjang' ? `Paket ${P.n} Anda ${x.exp0 && x.exp0 < Date.now() ? 'sudah habis' : 'akan segera habis'}. ` : `Terima kasih sudah tertarik dengan ${P.n}. `}${iv && iv.status == 'tunggu' ? `Tagihan: *${rp(iv.amount)}* ke ${clip(C.pay_bank, 160)} — aktif otomatis setelah transfer.` : 'Langkahnya:\n' + g.steps.map((s, i) => i + 1 + '. ' + s).join('\n') + '\n' + g.link}\nAda yang bisa kami bantu? Balas pesan ini ya 🙏`;
   let msg = tpl;
   if (env.AI) try {
@@ -182,7 +183,7 @@ export async function lifeInbound(env, C, pkgAll, x, text, ch) {
   if (await done(env, x)) { await env.DB.prepare("UPDATE hs_cust SET st='selesai',upd=? WHERE id=?").bind(now, x.id).run(); x.st = 'selesai'; }
   const hist = (await env.DB.prepare('SELECT who,txt FROM hs_msg WHERE cid=? ORDER BY id DESC LIMIT 10').bind(x.id).all()).results.reverse();
   const P = PRODS[x.prod] || PRODS.jpos, g = guideOf(x.prod, x.kind, origin), iv = await invInfo(env, x.inv), kb = csCfg(C).kb.slice(0, 8).map((k) => `# ${k.t}\n${k.x}`).join('\n');
-  const facts = `KASUS: ${x.kind} ${P.n}; status ${x.st}; nama ${x.name || '-'}${x.exp0 ? '; masa aktif sampai ' + new Date(x.exp0 + 288e5).toISOString().slice(0, 10) : ''}${iv ? `; tagihan ${rp(iv.amount)} status ${iv.status}` : ''}\nREKENING: ${clip(C.pay_bank || '-', 200)}\nWA HOMETECH: ${C.wa || '-'}\nLINK: ${g.link} · APK ${g.apk} · daftar/perpanjang semua aplikasi ${origin}/promo/#daftar\nLANGKAH: ${g.steps.join(' / ')}\nPRODUK LAIN: ${Object.values(PRODS).map((v) => v.n + ' (' + v.d + ')').join('; ')}\nHARGA J-POS/bln: ${Object.values(pk).map((v) => v.n + ' ' + rp(v.pr)).join(', ')}\nKEBIJAKAN:\n${kb}`;
+  const facts = `KASUS: ${x.kind} ${P.n}; status ${x.st}; nama ${x.name || '-'}${x.exp0 ? '; masa aktif sampai ' + new Date(x.exp0 + 288e5).toISOString().slice(0, 10) : ''}${iv ? `; tagihan ${rp(iv.amount)} status ${iv.status}` : ''}\nREKENING: ${clip(C.pay_bank || '-', 200)}\nTOKO ONLINE (lynk.id): ${C.lynk || 'https://lynk.id/mucus'}\nWA HOMETECH: ${C.wa || '-'}\nLINK: ${g.link} · APK ${g.apk} · daftar/perpanjang semua aplikasi ${origin}/promo/#daftar\nLANGKAH: ${g.steps.join(' / ')}\nPRODUK LAIN: ${Object.values(PRODS).map((v) => v.n + ' (' + v.d + ')').join('; ')}\nHARGA J-POS/bln: ${Object.values(pk).map((v) => v.n + ' ' + rp(v.pr)).join(', ')}\nKEBIJAKAN:\n${kb}`;
   let ans = '', flag = 'lanjut';
   if (env.AI) try {
     const raw = await aiRun(env, MODELS, { messages: [{ role: 'system', content: `Kamu asisten HomeTech. Pandu pelanggan sampai selesai ${x.kind == 'perpanjang' ? 'perpanjang paket' : 'mendaftar'}. Jawab singkat (maks 4 kalimat), ramah, bahasa Indonesia santai-sopan, pahami singkatan. Jawab HANYA dari FAKTA; jangan mengarang harga/promo/janji. Bila pelanggan bilang sudah daftar/sudah bayar → status "klaim_selesai". Bila marah, minta refund, nego harga, masalah pembayaran atau minta bicara dengan orang → status "butuh_admin". Balas JSON satu baris: {"jawab":"...","status":"lanjut|klaim_selesai|butuh_admin"}\nFAKTA:\n${facts}` }, ...hist.slice(0, -1).map((m) => ({ role: m.who == 'u' ? 'user' : 'assistant', content: clip(m.txt, 500) })), { role: 'user', content: text }], max_tokens: 300, temperature: 0.3 });
@@ -229,6 +230,14 @@ export async function lifeApp(env, C, pkgAll, sid, text) {
 // tahapan proses untuk monitoring Head Admin
 const STAGES = { daftar: ['Masuk antrean', 'Panduan terkirim', 'Pelanggan merespons', 'Mengaku selesai', 'Terdaftar ✓'], perpanjang: ['Masuk antrean', 'Pengingat terkirim', 'Pelanggan merespons', 'Tagihan / klaim bayar', 'Aktif lagi ✓'], tanya: ['Pesan masuk', 'Dijawab AI', 'Pelanggan merespons', 'Diteruskan', 'Selesai ✓'] };
 function stageOf(x) { if (x.st == 'selesai') return 4; if (x.st == 'cek' || (x.kind == 'perpanjang' && x.inv)) return 3; if (x.replies > 0) return 2; if (x.sent > 0) return 1; return 0; }
+// calon pembeli dari grup Telegram menekan "Coba gratis" → masuk antrean follow-up (lewat Telegram) sampai berhasil mencoba
+export async function lifeTgStart(env, o) {
+  const now = Date.now(), cyc = 'tg:' + o.chat + ':' + o.prod;
+  await env.DB.prepare("INSERT INTO hs_cust(cyc,tk,prod,kind,name,tg,st,fu_n,fu_next,src,note,t,upd) VALUES(?,?,?,'daftar',?,?,'diarahkan',1,?,'Telegram',?,?,?) ON CONFLICT(cyc) DO UPDATE SET st=CASE WHEN hs_cust.st IN ('selesai','stop') THEN hs_cust.st ELSE 'diarahkan' END,fu_next=excluded.fu_next,upd=excluded.upd").bind(cyc, rndTk(), o.prod, o.name || (o.uname ? '@' + o.uname : ''), JSON.stringify([String(o.chat)]), now + DAY, o.uname ? '@' + o.uname : '', now, now).run();
+  const x = await env.DB.prepare('SELECT id FROM hs_cust WHERE cyc=?').bind(cyc).first();
+  if (x) { await log(env, x.id, 'u', '(Telegram) menekan "Coba gratis" dari grup', 1, 'Telegram'); await log(env, x.id, 'ai', o.text, 1, 'Telegram ✓'); }
+  if (o.lead) await env.DB.prepare("UPDATE agent_leads SET st='balas',upd=? WHERE id=? AND st IN ('baru','dikontak')").bind(now, o.lead).run();
+}
 // ===== Head Admin =====
 export async function lifeAdmin(x) {
   const { env, p, M, b, J, C, cfgSet, origin, u } = x, now = Date.now();

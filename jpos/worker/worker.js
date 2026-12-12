@@ -6,7 +6,9 @@ import { RSCHEMA, RALTER, rptCfg, cleanCfg, dayRange, buildDaily, sendOut, cronD
 import { TGSCHEMA, tgHook, tgLinkCode, tgSetWebhook } from './tg.js';
 import { ASCHEMA, agentAdmin, agentCron } from './agent.js';
 import { CSSCHEMA, csAdmin } from './cs.js';
-import { LSCHEMA, LALTER, lifePublic, lifeHook, lifeAdmin, lifeCron, lifeTg, lifeApp, hubIntake } from './life.js';
+import { LSCHEMA, LALTER, lifePublic, lifeHook, lifeAdmin, lifeCron, lifeTg, lifeApp, hubIntake, lifeGuide, lifeTgStart } from './life.js';
+import { GSCHEMA, tgGrow, growAdmin } from './growth.js';
+import { aiJudge } from './agent.js';
 import { backupDaily, backupList, backupGet, backupPreReset } from './backup.js';
 // J-POS API v4 — Cloudflare Worker + D1 (SQLite)
 // Multi-tenant: 1 toko = 1 tenant. Data bisnis = LOG KEJADIAN (tabel ev) yang diputar ulang tiap perangkat (offline-first).
@@ -82,7 +84,7 @@ const SCHEMA = [
 let READY = null;
 function ready(env) {
   if (!READY) READY = (async () => {
-    await env.DB.batch([...SCHEMA, ...MSCHEMA, ...SSCHEMA, ...RSCHEMA, ...MSCH2, ...HSCHEMA, ...TGSCHEMA, ...ASCHEMA, ...CSSCHEMA, ...LSCHEMA].map((q) => env.DB.prepare(q)));
+    await env.DB.batch([...SCHEMA, ...MSCHEMA, ...SSCHEMA, ...RSCHEMA, ...MSCH2, ...HSCHEMA, ...TGSCHEMA, ...ASCHEMA, ...CSSCHEMA, ...LSCHEMA, ...GSCHEMA].map((q) => env.DB.prepare(q)));
     for (const c of [...SALTER, ...RALTER, ...LALTER]) { try { await env.DB.prepare('ALTER TABLE ' + c).run(); } catch (e) { } }
     for (const c of ['phone TEXT', 'exp INTEGER', "plan TEXT DEFAULT 'trial'", 'note TEXT', "tier TEXT DEFAULT 'high'", 'perm TEXT', 'ref_by TEXT']) { try { await env.DB.prepare('ALTER TABLE stores ADD COLUMN ' + c).run(); } catch (e) { } }
     for (const c of ['sess TEXT']) { try { await env.DB.prepare('ALTER TABLE staff ADD COLUMN ' + c).run(); } catch (e) { } }
@@ -214,6 +216,7 @@ export default {
       if (p == '/api/tg/hook' && M == 'POST') { // webhook bot BERSAMA (Head Admin) — dipakai toko tanpa bot sendiri
         const C0 = await cfgAll(env); const sec = req.headers.get('X-Telegram-Bot-Api-Secret-Token');
         if (C0.tg_sec && sec !== C0.tg_sec) return J({ ok: 1 }); // token rahasia tidak cocok → diabaikan diam-diam
+        try { if (await tgGrow({ env, C: C0, b, cfgSet, origin: u.origin, limited, aiJudge, guide: lifeGuide, startLead: (o) => lifeTgStart(env, o) })) return J({ ok: 1 }); } catch (e) { console.error('tgGrow', e && e.message); } // grup Telegram → calon pembeli
         try { if (await lifeTg(env, C0, pkgAll, b)) return J({ ok: 1 }); } catch (e) { console.error('lifeTg', e && e.message); } // balasan pelanggan yang sedang dipandu AI
         return tgHook(env, b, C0.tg_tok, J);
       }
@@ -414,7 +417,7 @@ export default {
           }
         }
         { const hr = await hqAdmin({ env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req }); if (hr) return hr; }
-        { const ax = { env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req, pkgAll }; const hr = (await agentAdmin(ax)) || (await csAdmin(ax)) || (await lifeAdmin(ax)); if (hr) return hr; }
+        { const ax = { env, p, M, b, J, C: await cfgAll(env), cfgSet, origin: u.origin, u, req, pkgAll }; const hr = (await agentAdmin(ax)) || (await csAdmin(ax)) || (await lifeAdmin(ax)) || (await growAdmin(ax)); if (hr) return hr; }
         if (p == '/api/admin/announce' && M == 'POST') {
           const tx = String(b.text || '').trim().slice(0, 500);
           if (!tx) return J({ e: 'Pesan kosong' }, 400);

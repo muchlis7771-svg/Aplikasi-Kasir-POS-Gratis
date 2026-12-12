@@ -45,7 +45,7 @@ function tplDraft(prod, origin, name) {
   return `Halo${name ? ' ' + name : ''} 👋 saya dari HomeTech. Kebetulan kami punya ${p.n} — ${p.d}. Bisa dicoba dulu, info lengkapnya di ${siteLink(origin, prod)}. Kalau berkenan saya bantu jelaskan sesuai kebutuhan Anda 🙏`;
 }
 // nilai satu teks pakai Workers AI; gagal/tidak ada binding → aturan
-async function aiJudge(env, text, ctx, origin) {
+export async function aiJudge(env, text, ctx, origin) {
   const r = ruleScore(text);
   if (!env.AI) return { ...r, summary: clip(text, 140), draft: tplDraft(r.prod, origin, ctx.name), ai: 0 };
   const cat = Object.entries(PRODS).map(([id, p]) => `- ${id}: ${p.n} — ${p.d}`).join('\n');
