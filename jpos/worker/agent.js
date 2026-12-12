@@ -42,14 +42,14 @@ export function ruleScore(text) {
 const siteLink = (origin, prod) => origin + '/promo/?src=ai' + (prod && prod != 'none' ? '#' + prod : '');
 function tplDraft(prod, origin, name) {
   const p = PRODS[prod] || PRODS.custom;
-  return `Halo${name ? ' ' + name : ''} 👋 saya dari HomeTech. Kebetulan kami punya ${p.n} — ${p.d}. Bisa dicoba dulu, info lengkapnya di ${siteLink(origin, prod)}. Kalau berkenan saya bantu jelaskan sesuai kebutuhan Anda 🙏`;
+  return `Halo${name ? ' ' + name : ''} 👋 saya dari HomeTech. Kebetulan kami punya ${p.n} — ${p.d}. Bisa dicoba dulu, info lengkapnya di ${siteLink(origin, prod)} atau toko kami di lynk.id/mucus. Kalau berkenan saya bantu jelaskan sesuai kebutuhan Anda 🙏`;
 }
 // nilai satu teks pakai Workers AI; gagal/tidak ada binding → aturan
 export async function aiJudge(env, text, ctx, origin) {
   const r = ruleScore(text);
   if (!env.AI) return { ...r, summary: clip(text, 140), draft: tplDraft(r.prod, origin, ctx.name), ai: 0 };
   const cat = Object.entries(PRODS).map(([id, p]) => `- ${id}: ${p.n} — ${p.d}`).join('\n');
-  const sys = `Kamu analis penjualan HomeTech (software house Indonesia). Produk:\n${cat}\nTugas: baca teks dari internet/website lalu nilai apakah PENULISNYA sedang mencari/butuh solusi yang bisa dipenuhi produk kami (calon pembeli). Penjual, iklan, lowongan, berita dan artikel = skor rendah.\nBalas HANYA JSON satu baris: {"prod":"<id produk atau none>","score":<0-100 peluang jadi pembeli>,"intent":"cari|tanya|keluhan|iklan|berita|lain","ringkas":"<ringkasan kebutuhan maks 20 kata>","pesan":"<balasan ramah bahasa Indonesia maks 300 karakter, tidak memaksa, sebut produk yang relevan, sertakan tautan LINK>"}`;
+  const sys = `Kamu analis penjualan HomeTech (software house Indonesia). Produk:\n${cat}\nTugas: baca teks dari internet/website lalu nilai apakah PENULISNYA sedang mencari/butuh solusi yang bisa dipenuhi produk kami (calon pembeli). Penjual, iklan, lowongan, berita dan artikel = skor rendah.\nBalas HANYA JSON satu baris: {"prod":"<id produk atau none>","score":<0-100 peluang jadi pembeli>,"intent":"cari|tanya|keluhan|iklan|berita|lain","ringkas":"<ringkasan kebutuhan maks 20 kata>","pesan":"<balasan ramah bahasa Indonesia maks 300 karakter, tidak memaksa, sebut produk yang relevan, sertakan tautan LINK dan boleh tambahkan toko online lynk.id/mucus>"}`;
   try {
     const raw = await aiRun(env, MODELS, { messages: [{ role: 'system', content: sys }, { role: 'user', content: `Sumber: ${ctx.src}${ctx.name ? '\nNama: ' + ctx.name : ''}\nTeks:\n${clip(text, 1500)}` }], max_tokens: 320, temperature: 0.2 });
     const m = raw.match(/\{[\s\S]*\}/);
@@ -91,7 +91,7 @@ async function srcSite(env, C, cfgSet) {
 }
 export function agentCfg(C) {
   let q = QDEF; try { if (C.agent_q) q = JSON.parse(C.agent_q); } catch (e) { }
-  return { on: C.agent_on !== '0', every: Math.max(1, Math.min(24, +C.agent_every || 6)), min: Math.max(0, Math.min(100, +(C.agent_min == null ? 45 : C.agent_min))), q, web: C.agent_web !== '0', reddit: C.agent_reddit !== '0', last: +C.agent_last || 0, qi: +C.agent_qi || 0 };
+  return { on: C.agent_on !== '0', every: Math.max(1, Math.min(24, +C.agent_every || 2)), min: Math.max(0, Math.min(100, +(C.agent_min == null ? 45 : C.agent_min))), q, web: C.agent_web !== '0', reddit: C.agent_reddit !== '0', last: +C.agent_last || 0, qi: +C.agent_qi || 0 };
 }
 // satu putaran perburuan; dipanggil cron (berkala) atau tombol "Jalankan sekarang"
 export async function agentRun(env, C, cfgSet, origin, how) {
