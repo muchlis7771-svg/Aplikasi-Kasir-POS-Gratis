@@ -102,7 +102,7 @@ async function searchLinks(q) {
   return [...out];
 }
 export async function growCron(env, C, cfgSet, now, ruleScore, force) {
-  if (!force && now - (+C.tgc_last || 0) < 20 * 36e5) return null; await cfgSet(env, 'tgc_last', now);
+  if (!force && (C.tgc_on === '0' || now - (+C.tgc_last || 0) < 3 * 36e5 - 6e5)) return null; await cfgSet(env, 'tgc_last', now); // terus-menerus tiap ±3 jam sampai dimatikan owner
   let qi = +C.tgc_qi || 0; const Q = [0, 1, 2].map((i) => GQ[(qi + i) % GQ.length]); await cfgSet(env, 'tgc_qi', (qi + 3) % GQ.length);
   let found = 0, checked = 0; const seen = new Set();
   for (const q of Q) {
@@ -116,9 +116,10 @@ export async function growCron(env, C, cfgSet, now, ruleScore, force) {
 }
 export async function candAdmin(x, ruleScore) {
   const { env, p, M, b, J, C, cfgSet } = x;
-  if (p == '/api/admin/tgcand' && M == 'GET') return J({ n: await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN kind='grup' THEN 1 ELSE 0 END) grup,SUM(CASE WHEN score>=70 AND st!='abaikan' THEN 1 ELSE 0 END) hot,SUM(CASE WHEN st='gabung' THEN 1 ELSE 0 END) gabung FROM tg_cand").first(), bot: (await env.DB.prepare('SELECT COUNT(*) n FROM tg_groups WHERE on1=1').first()).n, list: (await env.DB.prepare("SELECT * FROM tg_cand WHERE st!='abaikan' ORDER BY CASE st WHEN 'baru' THEN 0 WHEN 'gabung' THEN 1 ELSE 2 END, score DESC LIMIT 60").all()).results, last: +C.tgc_last || 0 });
+  if (p == '/api/admin/tgcand' && M == 'GET') return J({ on: C.tgc_on !== '0', n: await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN kind='grup' THEN 1 ELSE 0 END) grup,SUM(CASE WHEN score>=70 AND st!='abaikan' THEN 1 ELSE 0 END) hot,SUM(CASE WHEN st='gabung' THEN 1 ELSE 0 END) gabung FROM tg_cand").first(), bot: (await env.DB.prepare('SELECT COUNT(*) n FROM tg_groups WHERE on1=1').first()).n, list: (await env.DB.prepare("SELECT * FROM tg_cand WHERE st!='abaikan' ORDER BY CASE st WHEN 'baru' THEN 0 WHEN 'gabung' THEN 1 ELSE 2 END, score DESC LIMIT 60").all()).results, last: +C.tgc_last || 0 });
   if (p == '/api/admin/tgcand' && M == 'POST') { const u = normTg(String(b.url || '').trim()); if (!u) return J({ e: 'Tempel link grup Telegram, mis. https://t.me/namagrup' }, 400); try { const r = await tgProbe(u, ruleScore); if (r.kind == 'lain') return J({ e: 'Link itu bukan grup/channel publik (mungkin akun orang atau link undangan kedaluwarsa)' }, 400); await saveCand(env, u, r, 'manual'); return J({ ok: 1, ...r, url: u }); } catch (e) { return J({ e: 'Tidak bisa membaca halaman grup: ' + e.message }, 400); } }
   if (p == '/api/admin/tgcand/run' && M == 'POST') return J({ ok: 1, ...(await growCron(env, C, cfgSet, Date.now(), ruleScore, true)) });
+  if (p == '/api/admin/tgcand/on' && M == 'POST') { await cfgSet(env, 'tgc_on', b.on ? '1' : '0'); return J({ ok: 1 }); }
   if (p == '/api/admin/tgcand/st' && M == 'POST') { const st = ['baru', 'gabung', 'abaikan'].includes(b.st) ? b.st : 'baru'; await env.DB.prepare('UPDATE tg_cand SET st=?,upd=? WHERE url=?').bind(st, Date.now(), String(b.url || '')).run(); return J({ ok: 1 }); }
   return null;
 }

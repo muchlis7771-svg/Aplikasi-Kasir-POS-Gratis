@@ -33,7 +33,7 @@ const GUIDE = {
   jtrading: { reg: 'https://trading-analisa.muchlis7771.workers.dev/daftar', apk: 'https://trading-analisa.muchlis7771.workers.dev/download/jtrading.apk', daftar: ['Buka link pendaftaran JTRADING', 'Isi nama, email & buat kata sandi', 'Login di web atau pasang aplikasi Android'], perpanjang: ['Login ke JTRADING', 'Buka menu langganan / paket', 'Lakukan pembayaran sesuai petunjuk'] },
 };
 const abs = (u, origin) => (u && u.startsWith('/') ? origin + u : u || '');
-export function lifeCfg(C) { return { on: C.life_on !== '0', dl: C.life_dl !== '0', exp: C.life_exp !== '0', all: C.life_all === '1', max: Math.max(1, Math.min(6, +C.life_max || 5)), key: C.life_key || '' }; }
+export function lifeCfg(C) { return { on: C.life_on !== '0', dl: C.life_dl !== '0', exp: C.life_exp !== '0', all: C.life_all === '1', forever: C.life_forever !== '0', max: Math.max(1, Math.min(6, +C.life_max || 5)), key: C.life_key || '' }; }
 export const lifeGuide = (prod, origin) => guideOf(prod, 'daftar', origin);
 function guideOf(prod, kind, origin) { const g = GUIDE[prod] || GUIDE.jpos; return { link: abs(kind == 'perpanjang' && prod == 'jpos' ? '/promo/#daftar' : g.reg, origin), apk: abs(g.apk, origin), steps: g[kind == 'perpanjang' ? 'perpanjang' : 'daftar'] }; }
 export async function waSend(C, phone, text) {
@@ -98,10 +98,11 @@ async function done(env, x) { // cek otomatis apakah sudah selesai (J-POS: masa 
 async function step(env, C, x, origin, pk, now) {
   const L = lifeCfg(C);
   if (await done(env, x)) { await env.DB.prepare("UPDATE hs_cust SET st='selesai',upd=? WHERE id=?").bind(now, x.id).run(); await log(env, x.id, 'sys', '✅ Selesai terdeteksi otomatis'); if (x.fu_n) { const m = x.kind == 'perpanjang' ? `Terima kasih ${x.name || ''} 🙏 paket ${(PRODS[x.prod] || {}).n || ''} Anda sudah aktif kembali. Semoga lancar usahanya!` : `Selamat ${x.name || ''} 🎉 akun ${(PRODS[x.prod] || {}).n || ''} Anda sudah terdaftar. Kalau butuh bantuan, balas pesan ini ya.`; const r = await deliver(env, C, x, m, 'Terima kasih dari HomeTech'); await log(env, x.id, 'ai', m, r.ok, r.ch); } return 'selesai'; }
-  if ((x.fu_n || 0) >= L.max) { await env.DB.prepare("UPDATE hs_cust SET st='gagal',upd=? WHERE id=?").bind(now, x.id).run(); await log(env, x.id, 'sys', 'Batas follow-up tercapai — perlu sentuhan manusia'); return 'gagal'; }
+  const over = (x.fu_n || 0) >= L.max; // setelah tahap intensif selesai: lanjut follow-up jarang (tiap 14 hari) sampai selesai / STOP / owner menghentikan
+  if (over && !L.forever) { await env.DB.prepare("UPDATE hs_cust SET st='gagal',upd=? WHERE id=?").bind(now, x.id).run(); await log(env, x.id, 'sys', 'Batas follow-up tercapai — perlu sentuhan manusia'); return 'gagal'; }
   const msg = await compose(env, C, x, origin, pk), r = await deliver(env, C, x, msg, x.kind == 'perpanjang' ? 'Pengingat perpanjang paket ' + ((PRODS[x.prod] || {}).n || '') : 'Panduan mulai memakai ' + ((PRODS[x.prod] || {}).n || '')); await log(env, x.id, 'ai', r.e ? msg + '\n\n[' + r.e + ']' : msg, r.ok, r.ch);
   const g = GAP[x.kind] || GAP.daftar, n = (x.fu_n || 0) + 1;
-  await env.DB.prepare("UPDATE hs_cust SET fu_n=?,fu_next=?,st=CASE WHEN st='baru' THEN 'diarahkan' ELSE st END,upd=? WHERE id=?").bind(n, now + (r.ok ? (g[n] || g[g.length - 1]) : 6 * 36e5), now, x.id).run();
+  await env.DB.prepare("UPDATE hs_cust SET fu_n=?,fu_next=?,st=CASE WHEN st='baru' THEN 'diarahkan' ELSE st END,upd=? WHERE id=?").bind(n, now + (r.ok ? (over ? 14 * DAY : g[n] || g[g.length - 1]) : 6 * 36e5), now, x.id).run();
   if (!r.ok && /tidak punya/.test(r.e)) await env.DB.prepare("UPDATE hs_cust SET st='gagal',upd=? WHERE id=?").bind(now, x.id).run();
   return r.ok ? 'kirim' : 'gagal kirim';
 }
@@ -257,7 +258,7 @@ export async function lifeAdmin(x) {
     const funnel = [0, 0, 0, 0, 0]; for (const r of (await env.DB.prepare(`SELECT c.st,c.kind,c.inv,(SELECT COUNT(*) FROM hs_msg m WHERE m.cid=c.id AND m.who='ai' AND m.ok=1) sent,(SELECT COUNT(*) FROM hs_msg m WHERE m.cid=c.id AND m.who='u') replies FROM hs_cust c WHERE c.t>? AND c.kind!='tanya'`).bind(now - 30 * DAY).all()).results) { const s = stageOf(r); for (let i = 0; i <= s; i++) funnel[i]++; }
     return J({ list: rows, n, feed: feed.results, funnel, stages: STAGES, hub: hubN.results, chs: ch.results, cfg: { ...L, wa: !!C.wa_tok, waNo: C.wa || '', mail: !!C.mail_key, tg: !!C.tg_tok, bank: !!C.pay_bank, auto: !!(C.pay_moota || C.pay_key), hook: origin + '/api/wa/hook/' + L.key, hubKey: hk, hubUrl: origin + '/api/hub/users' }, prods: Object.fromEntries(Object.entries(PRODS).map(([k, v]) => [k, v.n])) });
   }
-  if (p == '/api/admin/life/cfg' && M == 'PUT') { for (const k of ['on', 'dl', 'exp', 'all']) if (b[k] != null) await cfgSet(env, 'life_' + k, b[k] ? '1' : '0'); if (b.max != null) await cfgSet(env, 'life_max', Math.max(1, Math.min(6, +b.max || 5))); if (b.renewHub) await cfgSet(env, 'hub_key', rndTk()); return J({ ok: 1 }); }
+  if (p == '/api/admin/life/cfg' && M == 'PUT') { for (const k of ['on', 'dl', 'exp', 'all', 'forever']) if (b[k] != null) await cfgSet(env, 'life_' + k, b[k] ? '1' : '0'); if (b.max != null) await cfgSet(env, 'life_max', Math.max(1, Math.min(6, +b.max || 5))); if (b.renewHub) await cfgSet(env, 'hub_key', rndTk()); return J({ ok: 1 }); }
   let m = p.match(/^\/api\/admin\/life\/(\d+)$/);
   if (m && M == 'GET') { const c = await env.DB.prepare('SELECT * FROM hs_cust WHERE id=?').bind(+m[1]).first(); const iv = c && await invInfo(env, c.inv); return J({ c, inv: iv, stages: STAGES, msgs: (await env.DB.prepare('SELECT who,txt,ok,ch,t FROM hs_msg WHERE cid=? ORDER BY id LIMIT 200').bind(+m[1]).all()).results }); }
   if (m && M == 'POST') {
